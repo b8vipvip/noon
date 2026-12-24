@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Royal Ghutrah · AI 运营中心</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111c2e;--line:#24334a;--muted:#91a4bd;--text:#edf4ff;--accent:#56c5a5}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#0b1220,#101d30);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+.wrap{max-width:1120px;margin:auto;padding:28px 18px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px}
+h1{font-size:24px;margin:0}.sub{color:var(--muted);font-size:13px}.pill{border:1px solid #285c53;color:#8de2c6;background:#12352f;padding:5px 10px;border-radius:20px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card{background:rgba(17,28,46,.94);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 12px 36px #0002}.metric{font-size:28px;font-weight:700;margin-top:5px}.muted{color:var(--muted)}
+section{margin-top:18px}.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}h2{font-size:17px;margin:0}
+input,select,button{font:inherit;border-radius:9px;padding:10px 12px;border:1px solid var(--line);background:#0c1727;color:var(--text)}
+button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}button.secondary{background:#1a2a40;border-color:var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1;min-width:180px}.task{display:grid;grid-template-columns:1fr auto;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}.task:last-child{border:0}
+.status{font-size:12px;color:#9bdcc9}.notice{padding:12px;border-radius:10px;background:#182a3e;color:#b7c8dc;margin:12px 0}
+#login{max-width:520px;margin:12vh auto}.hidden{display:none}.small{font-size:12px}.danger{color:#ffb5a8}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<div id="login" class="card">
+<h1>Royal Ghutrah AI 运营中心</h1><p class="muted">管理员验证 · 访问令牌仅保存在当前浏览器会话</p>
+<div class="row"><input id="token" type="password" autocomplete="current-password" placeholder="输入服务器管理员访问令牌"><button id="loginBtn">连接</button></div>
+<p id="loginMsg" class="small muted">请使用服务器部署时生成的管理员令牌。不要通过聊天发送令牌。</p>
+</div>
+<main id="app" class="wrap hidden">
+<header class="top"><div><h1>Royal Ghutrah · AI 运营中心</h1><div class="sub">Noon 沙特站 · 运营控制台基础版</div></div><span class="pill">API 在线</span></header>
+<div class="grid">
+<div class="card"><div class="muted">系统状态</div><div class="metric" id="health">检查中</div><div class="small muted">noon.numbot.cn</div></div>
+<div class="card"><div class="muted">任务总数</div><div class="metric" id="count">—</div><div class="small muted">本地运营任务数据库</div></div>
+<div class="card"><div class="muted">待处理任务</div><div class="metric" id="pending">—</div><div class="small muted">当前仅支持任务登记和查询</div></div>
+</div>
+<section class="card"><div class="section-head"><h2>创建运营任务</h2><span class="small muted">任务先登记，不会自动执行店铺写操作</span></div>
+<div class="row"><input id="taskTitle" placeholder="任务名称，例如：整理首批头巾商品资料"><select id="taskType"><option value="research">选品研究</option><option value="product_draft">商品资料草稿</option><option value="pricing_analysis">定价分析</option><option value="inventory_check">库存检查</option><option value="system_check">系统巡检</option></select><button id="createBtn">创建任务</button></div><div id="createMsg" class="small muted" style="margin-top:8px"></div></section>
+<section class="card"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section>
+<footer class="sub" style="padding:22px 2px">安全提示：当前版本不执行商品上架、价格修改、库存修改或采购操作；这些能力将在审批与审计模块完成后开放。</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);let auth=sessionStorage.getItem("noon_admin_token")||"";
+async function api(path,options={}){const r=await fetch(path,{...options,headers:{"Authorization":"Bearer "+auth,"Content-Type":"application/json",...(options.headers||{})}});if(r.status===401)throw Error("令牌无效或已失效");if(!r.ok)throw Error("请求失败："+r.status+" "+(await r.text()));return r.json()}
+function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden");refresh()}
+async function refresh(){try{const [h,items]=await Promise.all([fetch("/healthz").then(r=>r.json()),api("/api/v1/tasks")]);$("health").textContent=h.status==="ok"?"正常":"异常";$("count").textContent=items.length;$("pending").textContent=items.filter(x=>x.status==="pending").length;const box=$("tasks");box.replaceChildren();if(!items.length){box.textContent="暂无任务";return}for(const t of items){const row=document.createElement("div");row.className="task";const left=document.createElement("div");const title=document.createElement("strong");title.textContent="#"+t.id+" · "+t.title;const meta=document.createElement("div");meta.className="small muted";meta.textContent=t.task_type+" · "+new Date(t.created_at).toLocaleString();left.append(title,meta);const status=document.createElement("span");status.className="status";status.textContent=t.status;row.append(left,status);box.append(row)}}catch(e){$("tasks").textContent=e.message;if(e.message.includes("令牌")){sessionStorage.removeItem("noon_admin_token");$("app").classList.add("hidden");$("login").classList.remove("hidden")}}}
+$("loginBtn").onclick=async()=>{auth=$("token").value.trim();try{const items=await api("/api/v1/tasks");sessionStorage.setItem("noon_admin_token",auth);$("loginMsg").textContent="连接成功";showApp()}catch(e){$("loginMsg").textContent=e.message}};
+$("createBtn").onclick=async()=>{const title=$("taskTitle").value.trim();if(!title){$("createMsg").textContent="请填写任务名称";return}try{await api("/api/v1/tasks",{method:"POST",body:JSON.stringify({title,task_type:$("taskType").value,payload:{source:"web-console"}})});$("taskTitle").value="";$("createMsg").textContent="任务已登记";refresh()}catch(e){$("createMsg").textContent=e.message}};
+$("refreshBtn").onclick=refresh;
+if(auth){$("token").value=auth;showApp()}
+</script>
+</body></html>
