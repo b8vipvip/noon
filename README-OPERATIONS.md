@@ -67,3 +67,11 @@ Worker 执行器见 [backend/worker/README.md](backend/worker/README.md)。任�
 - 新增 `backend/scripts/migrate_sqlite_to_postgres.py`：先在线备份 SQLite，拒绝非空 PostgreSQL 目标库，支持 dry-run、批量写入、表级行数与 SHA-256 校验、主键序列恢复。
 - 工具不会删除或修改 SQLite 源库，也不会切换线上 `DATABASE_URL`。必须在维护窗口停止写入并执行最终迁移；当前生产继续使用 SQLite。
 - 服务端完整测试：22 passed。尚未执行生产 PostgreSQL 迁移，避免在数据库容器未部署和无回滚验证的情况下切换。
+
+
+## 供应链基础 API（2026-12-24）
+
+- 新增供应商、SKU 商品、采购单和库存流水数据模型及管理员 API。
+- 采购单必须人工审批后才允许收货；支持部分收货，数据库条件更新防止并发超收。
+- 每次收货必须提供 Idempotency-Key，库存通过不可变流水累计，不直接覆盖库存数字。
+- 服务器完整测试：26 passed。当前功能仅是内部供应链登记，不会自动付款、下单或操作 Noon/FBN。

@@ -3,17 +3,18 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from typing import Any
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
-from sqlalchemy import inspect, select, update
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, inspect, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import AuditEvent, Task, TaskLog
+from .models import (AuditEvent, InventoryMovement, Product, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 
 
 @asynccontextmanager
@@ -310,3 +311,230 @@ def list_task_logs(task_id: int, limit: int = 100, before_id: int | None = None,
               "event_code": row.event_code, "message": row.message, "created_at": row.created_at}
              for row in rows]
     return {"items": items, "next_before_id": rows[-1].id if has_more and rows else None}
+
+
+# Procurement and stock ledger: no external Noon write operations are performed here.
+class SupplierCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=180)
+    country: str = Field(min_length=2, max_length=80)
+    website: str | None = Field(default=None, max_length=300)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class ProductCreate(BaseModel):
+    sku: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    name: str = Field(min_length=2, max_length=180)
+    category: str = Field(default="Shemagh", min_length=2, max_length=80)
+    material: str | None = Field(default=None, max_length=120)
+    size: str | None = Field(default=None, max_length=80)
+    color_or_pattern: str | None = Field(default=None, max_length=100)
+
+
+class PurchaseOrderLineCreate(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=100000)
+    unit_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+
+
+class PurchaseOrderCreate(BaseModel):
+    order_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    supplier_id: int = Field(gt=0)
+    currency: str = Field(default="CNY", pattern=r"^(CNY|SAR|USD)$")
+    lines: list[PurchaseOrderLineCreate] = Field(min_length=1, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class ReceiptLine(BaseModel):
+    purchase_order_line_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=100000)
+
+
+class PurchaseReceipt(BaseModel):
+    lines: list[ReceiptLine] = Field(min_length=1, max_length=100)
+    note: str | None = Field(default=None, max_length=500)
+
+
+def supplier_dict(item: Supplier):
+    return {"id": item.id, "name": item.name, "country": item.country,
+            "website": item.website, "notes": item.notes, "status": item.status,
+            "created_at": item.created_at}
+
+
+def product_dict(item: Product):
+    return {"id": item.id, "sku": item.sku, "name": item.name, "category": item.category,
+            "material": item.material, "size": item.size, "color_or_pattern": item.color_or_pattern,
+            "status": item.status, "created_at": item.created_at}
+
+
+def purchase_order_dict(db: Session, order: PurchaseOrder):
+    lines = db.scalars(select(PurchaseOrderLine).where(
+        PurchaseOrderLine.purchase_order_id == order.id
+    ).order_by(PurchaseOrderLine.id)).all()
+    return {
+        "id": order.id, "order_no": order.order_no, "supplier_id": order.supplier_id,
+        "currency": order.currency, "status": order.status, "total_amount": str(order.total_amount),
+        "notes": order.notes, "created_at": order.created_at,
+        "lines": [{"id": line.id, "product_id": line.product_id, "quantity": line.quantity,
+                   "received_quantity": line.received_quantity,
+                   "unit_cost": str(line.unit_cost),
+                   "line_total": str(line.unit_cost * line.quantity)} for line in lines]
+    }
+
+
+@app.post("/api/v1/suppliers", status_code=201, dependencies=[Depends(require_admin)])
+def create_supplier(body: SupplierCreate, db: Session = Depends(get_db)):
+    existing = db.scalar(select(Supplier).where(func.lower(Supplier.name) == body.name.strip().lower()))
+    if existing:
+        raise HTTPException(status_code=409, detail="供应商名称已存在")
+    item = Supplier(name=body.name.strip(), country=body.country.strip(),
+                    website=body.website, notes=body.notes)
+    db.add(item)
+    db.flush()
+    audit(db, None, "supplier.created", None, None, {"supplier_id": item.id})
+    db.commit()
+    db.refresh(item)
+    return supplier_dict(item)
+
+
+@app.get("/api/v1/suppliers", dependencies=[Depends(require_admin)])
+def list_suppliers(limit: int = 100, db: Session = Depends(get_db)):
+    rows = db.scalars(select(Supplier).order_by(Supplier.id.desc()).limit(max(1, min(limit, 500)))).all()
+    return [supplier_dict(row) for row in rows]
+
+
+@app.post("/api/v1/products", status_code=201, dependencies=[Depends(require_admin)])
+def create_product(body: ProductCreate, db: Session = Depends(get_db)):
+    if db.scalar(select(Product).where(Product.sku == body.sku.strip())):
+        raise HTTPException(status_code=409, detail="SKU 已存在")
+    item = Product(sku=body.sku.strip(), name=body.name.strip(), category=body.category.strip(),
+                   material=body.material, size=body.size, color_or_pattern=body.color_or_pattern)
+    db.add(item)
+    db.flush()
+    audit(db, None, "product.created", None, None, {"product_id": item.id, "sku": item.sku})
+    db.commit()
+    db.refresh(item)
+    return product_dict(item)
+
+
+@app.get("/api/v1/products", dependencies=[Depends(require_admin)])
+def list_products(limit: int = 100, db: Session = Depends(get_db)):
+    rows = db.scalars(select(Product).order_by(Product.id.desc()).limit(max(1, min(limit, 500)))).all()
+    return [product_dict(row) for row in rows]
+
+
+@app.get("/api/v1/inventory", dependencies=[Depends(require_admin)])
+def list_inventory(db: Session = Depends(get_db)):
+    products = db.scalars(select(Product).order_by(Product.id)).all()
+    result = []
+    for product in products:
+        quantity = db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
+                              .where(InventoryMovement.product_id == product.id))
+        result.append({"product_id": product.id, "sku": product.sku, "name": product.name,
+                       "on_hand": int(quantity or 0)})
+    return result
+
+
+@app.post("/api/v1/purchase-orders", status_code=201, dependencies=[Depends(require_admin)])
+def create_purchase_order(body: PurchaseOrderCreate, db: Session = Depends(get_db)):
+    if db.scalar(select(PurchaseOrder).where(PurchaseOrder.order_no == body.order_no.strip())):
+        raise HTTPException(status_code=409, detail="采购单号已存在")
+    if db.get(Supplier, body.supplier_id) is None:
+        raise HTTPException(status_code=404, detail="供应商不存在")
+    product_ids = {line.product_id for line in body.lines}
+    existing_ids = set(db.scalars(select(Product.id).where(Product.id.in_(product_ids))).all())
+    if existing_ids != product_ids:
+        raise HTTPException(status_code=422, detail="采购单包含不存在的商品")
+    total = sum((line.unit_cost * line.quantity for line in body.lines), Decimal("0"))
+    order = PurchaseOrder(order_no=body.order_no.strip(), supplier_id=body.supplier_id,
+                          currency=body.currency, total_amount=total, notes=body.notes)
+    db.add(order)
+    db.flush()
+    for line in body.lines:
+        db.add(PurchaseOrderLine(purchase_order_id=order.id, product_id=line.product_id,
+                                 quantity=line.quantity, unit_cost=line.unit_cost))
+    audit(db, None, "purchase_order.created", None, "draft",
+          {"purchase_order_id": order.id, "order_no": order.order_no, "line_count": len(body.lines)})
+    db.commit()
+    db.refresh(order)
+    return purchase_order_dict(db, order)
+
+
+@app.get("/api/v1/purchase-orders", dependencies=[Depends(require_admin)])
+def list_purchase_orders(limit: int = 100, db: Session = Depends(get_db)):
+    rows = db.scalars(select(PurchaseOrder).order_by(PurchaseOrder.id.desc())
+                      .limit(max(1, min(limit, 500)))).all()
+    return [purchase_order_dict(db, row) for row in rows]
+
+
+@app.post("/api/v1/purchase-orders/{order_id}/approve", dependencies=[Depends(require_admin)])
+def approve_purchase_order(order_id: int, db: Session = Depends(get_db)):
+    order = db.get(PurchaseOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="采购单不存在")
+    changed = db.execute(update(PurchaseOrder).where(
+        PurchaseOrder.id == order_id, PurchaseOrder.status == "draft"
+    ).values(status="approved"))
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="采购单当前状态不允许审批")
+    audit(db, None, "purchase_order.approved", "draft", "approved",
+          {"purchase_order_id": order_id})
+    db.commit()
+    db.refresh(order)
+    return purchase_order_dict(db, order)
+
+
+@app.post("/api/v1/purchase-orders/{order_id}/receive", dependencies=[Depends(require_admin)])
+def receive_purchase_order(order_id: int, body: PurchaseReceipt,
+                           idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+                           db: Session = Depends(get_db)):
+    if not idempotency_key or len(idempotency_key) > 128 or not idempotency_key.strip():
+        raise HTTPException(status_code=422, detail="收货必须提供有效 Idempotency-Key")
+    duplicate = db.scalar(select(InventoryMovement).where(
+        InventoryMovement.idempotency_key == idempotency_key))
+    if duplicate:
+        order = db.get(PurchaseOrder, order_id)
+        if order is None or duplicate.reference_id != order_id:
+            raise HTTPException(status_code=409, detail="幂等键已用于其他收货")
+        return purchase_order_dict(db, order)
+    order = db.get(PurchaseOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="采购单不存在")
+    if order.status not in ("approved", "partially_received"):
+        raise HTTPException(status_code=409, detail="采购单必须先审批才能收货")
+    previous_status = order.status
+    lines = {line.id: line for line in db.scalars(select(PurchaseOrderLine).where(
+        PurchaseOrderLine.purchase_order_id == order_id)).all()}
+    requested = {}
+    for receipt in body.lines:
+        if receipt.purchase_order_line_id not in lines:
+            raise HTTPException(status_code=422, detail="收货明细不属于当前采购单")
+        if receipt.purchase_order_line_id in requested:
+            raise HTTPException(status_code=422, detail="同一收货单不能重复提交同一采购明细")
+        requested[receipt.purchase_order_line_id] = receipt.quantity
+    for index, (line_id, quantity) in enumerate(requested.items()):
+        line = lines[line_id]
+        changed = db.execute(update(PurchaseOrderLine).where(
+            PurchaseOrderLine.id == line_id,
+            PurchaseOrderLine.purchase_order_id == order_id,
+            PurchaseOrderLine.received_quantity + quantity <= PurchaseOrderLine.quantity
+        ).values(received_quantity=PurchaseOrderLine.received_quantity + quantity))
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="收货数量超过采购数量或采购明细已被并发更新")
+        db.add(InventoryMovement(
+            product_id=line.product_id, quantity_delta=quantity, movement_type="purchase_receipt",
+            reference_type="purchase_order", reference_id=order_id,
+            idempotency_key=idempotency_key if index == 0 else f"{idempotency_key}:{line_id}",
+            note=body.note
+        ))
+    db.flush()
+    refreshed_lines = db.scalars(select(PurchaseOrderLine).where(
+        PurchaseOrderLine.purchase_order_id == order_id)).all()
+    complete = all(line.received_quantity == line.quantity for line in refreshed_lines)
+    order.status = "received" if complete else "partially_received"
+    audit(db, None, "purchase_order.received", previous_status, order.status,
+          {"purchase_order_id": order_id, "received_lines": len(requested)})
+    db.commit()
+    db.refresh(order)
+    return purchase_order_dict(db, order)
