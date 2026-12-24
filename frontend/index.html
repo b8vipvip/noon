@@ -115,7 +115,15 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <button class="secondary" id="exportFbnPlans">导出 FBN 入仓计划</button>
 <button class="secondary" id="exportProfitScenarios">导出利润方案</button>
 </div>
-<div id="reportMsg" class="small muted" style="margin-top:8px">导出仅读取本地运营数据，不会更改 Noon 店铺资料。</div>
+<div id="reportMsg" class="small muted" style="margin-top:8px">本地 CSV 导出仅读取运营数据，不会更改 Noon 店铺资料。</div>
+<div class="section-head" style="margin-top:18px"><h3>Noon 官方报表导出</h3><button class="secondary" id="loadNoonReportCategories">读取可用报表类别</button></div>
+<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+<div><label class="small muted">Noon 报表类别</label><select id="noonReportCategory"><option value="">先读取类别</option></select></div>
+<div><label class="small muted">导出参数 JSON</label><textarea id="noonReportParams" rows="3">{}</textarea><button class="secondary" id="noonReportTemplate" style="margin-top:6px">按类别生成参数模板</button></div>
+</div>
+<div id="noonReportCategoryInfo" class="small muted">先读取 Noon 账号实际开放的类别及参数定义；不同类别所需参数可能不同。</div>
+<div class="row" style="margin-top:8px"><button id="createNoonReport">创建 Noon 报表导出任务</button><button class="secondary" id="refreshNoonExports">刷新导出任务列表</button></div>
+<div id="noonExports" style="margin-top:10px">尚未加载 Noon 导出任务。</div>
 </section>
 <section class="card"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
 <footer class="sub" style="padding:22px 2px">安全边界：商品目录提交是独立的真实 Noon 写操作；价格、库存、订单和正式 FBN ASN 写操作仍未开放。采购与库存只在本地登记并保留审批/审计记录。</footer>
@@ -258,5 +266,88 @@ $("exportProducts").onclick=()=>downloadReport("/api/v1/reports/products.csv","n
 $("exportPurchaseOrders").onclick=()=>downloadReport("/api/v1/reports/purchase-orders.csv","noon-purchase-orders.csv");
 $("exportFbnPlans").onclick=()=>downloadReport("/api/v1/reports/fbn-inbound-plans.csv","noon-fbn-inbound-plans.csv");
 $("exportProfitScenarios").onclick=()=>downloadReport("/api/v1/reports/profit-scenarios.csv","noon-profit-scenarios.csv");
+
+let noonReportCategoriesCache=[];
+function renderNoonReportCategories(){
+  const select=$("noonReportCategory"),current=select.value;select.replaceChildren(new Option("选择 Noon 报表类别",""));
+  for(const item of noonReportCategoriesCache){
+    const code=item.export_category_code||"";
+    if(code)select.add(new Option(code,code));
+  }
+  if(current)select.value=current;
+  showNoonReportCategoryInfo();
+}
+function showNoonReportCategoryInfo(){
+  const code=$("noonReportCategory").value;
+  const item=noonReportCategoriesCache.find(x=>x.export_category_code===code);
+  if(!item){$("noonReportCategoryInfo").textContent="请选择类别查看 Noon 返回的参数定义。";return}
+  const defs=item.params&&item.params.fields?item.params.fields:{};
+  const required=Object.entries(defs).filter(([,spec])=>spec&&spec.required).map(([key])=>key);
+  const optional=Object.entries(defs).filter(([,spec])=>!spec||!spec.required).map(([key])=>key);
+  $("noonReportCategoryInfo").textContent="必填字段："+(required.join("、")||"无")+"；可选字段："+(optional.join("、")||"无")+"。参数结构以 Noon 实际返回为准。";
+}
+function generateNoonReportTemplate(){
+  const code=$("noonReportCategory").value;
+  const item=noonReportCategoriesCache.find(x=>x.export_category_code===code);
+  if(!item){$("noonReportCategoryInfo").textContent="请先选择 Noon 报表类别";return}
+  const defs=item.params&&item.params.fields?item.params.fields:{};
+  const required=Object.entries(defs).filter(([,spec])=>spec&&spec.required).map(([key])=>[key,""]);
+  $("noonReportParams").value=JSON.stringify({fields:Object.fromEntries(required)},null,2);
+  $("noonReportCategoryInfo").textContent="已生成必填字段模板，请填写字段值；可选字段可手动加入 fields 对象。";
+}
+async function loadNoonReportCategories(){
+  const box=$("noonReportCategoryInfo");box.textContent="正在读取 Noon 官方报表类别…";
+  try{
+    const result=await api("/api/v1/noon/reports/categories");
+    noonReportCategoriesCache=Array.isArray(result.export_categories)?result.export_categories:[];
+    renderNoonReportCategories();
+    if(!noonReportCategoriesCache.length)box.textContent="当前 Noon Service Account 未返回可用导出类别。";
+    else await refreshNoonExports();
+  }catch(e){box.textContent="读取 Noon 报表类别失败："+e.message}
+}
+async function refreshNoonExports(){
+  const box=$("noonExports");box.textContent="正在加载本地登记的 Noon 导出任务…";
+  try{
+    const jobs=await api("/api/v1/noon/reports/exports");box.replaceChildren();
+    if(!jobs.length){box.textContent="暂无 Noon 官方报表导出任务";return}
+    for(const job of jobs){
+      const row=document.createElement("div");row.className="task";
+      const left=document.createElement("div");
+      const title=document.createElement("strong");title.textContent=job.export_category_code+" · "+job.export_code;
+      const meta=document.createElement("div");meta.className="small muted";meta.textContent="状态："+job.export_status+" · "+new Date(job.created_at).toLocaleString();
+      left.append(title,meta);
+      const actions=document.createElement("div");actions.className="row";
+      const refresh=document.createElement("button");refresh.className="secondary";refresh.textContent="查询状态";
+      refresh.onclick=async()=>{
+        try{
+          const status=await api("/api/v1/noon/reports/exports/"+encodeURIComponent(job.export_code)+"/refresh",{method:"POST"});
+          meta.textContent="状态："+status.export_status+" · 最近更新 "+new Date(status.updated_at||Date.now()).toLocaleString();
+          if(status.download_url){
+            const link=document.createElement("a");link.href=status.download_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="下载 Noon 报表";link.className="small";actions.append(link);
+          }
+        }catch(e){meta.textContent="查询失败："+e.message}
+      };
+      actions.append(refresh);row.append(left,actions);box.append(row);
+    }
+  }catch(e){box.textContent="加载 Noon 导出任务失败："+e.message}
+}
+$("loadNoonReportCategories").onclick=loadNoonReportCategories;
+$("noonReportTemplate").onclick=generateNoonReportTemplate;
+$("noonReportCategory").onchange=showNoonReportCategoryInfo;
+$("refreshNoonExports").onclick=refreshNoonExports;
+$("createNoonReport").onclick=async()=>{
+  const category=$("noonReportCategory").value,box=$("noonReportCategoryInfo");
+  if(!category){box.textContent="请先选择 Noon 官方报表类别";return}
+  let params;
+  try{params=JSON.parse($("noonReportParams").value||"{}")}catch(e){box.textContent="导出参数不是有效 JSON："+e.message;return}
+  if(!params||typeof params!=="object"||Array.isArray(params)){box.textContent="导出参数必须是 JSON 对象";return}
+  if(!confirm("将向 Noon 官方 Reports API 创建真实导出任务："+category+"。这会在 Noon 账号生成一个报表导出任务，但不会修改商品、价格、库存或订单。确认继续？"))return;
+  box.textContent="正在创建 Noon 官方报表导出任务…";
+  try{
+    const result=await api("/api/v1/noon/reports/exports",{method:"POST",body:JSON.stringify({export_category_code:category,params,confirm:true})});
+    box.textContent="Noon 已接受导出任务："+result.export_code+" · 状态："+result.export_status;
+    await refreshNoonExports();
+  }catch(e){box.textContent="创建 Noon 报表导出任务失败："+e.message}
+};
 </script>
 </body></html>

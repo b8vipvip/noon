@@ -162,3 +162,41 @@ def test_get_content_uses_authenticated_session_without_project_header(monkeypat
     assert result["sku_parent"] == "PARENT-1"
     assert calls == [("session", "POST", "/content/v1/product/content/get",
                       {"sku_parent": "PARENT-1"}, None)]
+
+
+def test_noon_reports_category_list_uses_documented_read_endpoint(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path, payload, headers))
+        return 200, {"export_categories": [{"export_category_code": "SALES_REPORT", "params": {}}]}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    result = noon_client.list_export_categories()
+    assert result["export_categories"][0]["export_category_code"] == "SALES_REPORT"
+    assert calls == [("session", "GET", "/impex/v1/export/category/list", None, None)]
+
+
+def test_noon_reports_create_export_uses_documented_payload(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path, payload, headers))
+        return 200, {"export_code": "EXP-001"}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    result = noon_client.create_export("SALES_REPORT", {"from_date": "2026-12-01"})
+    assert result["export_code"] == "EXP-001"
+    assert calls == [("session", "POST", "/impex/v1/export/create",
+                      {"export_category_code": "SALES_REPORT", "params": {"from_date": "2026-12-01"}}, None)]
+
+
+def test_noon_reports_status_uses_documented_export_code(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path, payload, headers))
+        return 200, {"export_code": "EXP-001", "export_status": "COMPLETED",
+                     "download_url": "https://downloads.example.test/report.csv"}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    result = noon_client.get_export_status("EXP-001")
+    assert result["export_status"] == "COMPLETED"
+    assert calls == [("session", "POST", "/impex/v1/export/status", {"export_code": "EXP-001"}, None)]

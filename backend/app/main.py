@@ -21,8 +21,8 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnInboundPlan, FbnInboundPlanLine, InventoryMovement, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
-from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product)
+from .models import (AuditEvent, FbnInboundPlan, FbnInboundPlanLine, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
 @asynccontextmanager
@@ -1191,3 +1191,88 @@ def export_profit_scenarios_csv(db: Session = Depends(get_db)):
         "estimated_net_revenue", "estimated_total_cost", "estimated_profit",
         "estimated_margin_percent", "break_even_price", "created_at"
     ], rows)
+
+
+# Noon Reports API. Creating an export is a live API write and requires an explicit UI/API confirmation.
+@app.get("/api/v1/noon/reports/categories", dependencies=[Depends(require_admin)])
+def noon_report_categories():
+    try:
+        return list_export_categories()
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+@app.get("/api/v1/noon/reports/exports", dependencies=[Depends(require_admin)])
+def list_noon_report_exports(db: Session = Depends(get_db)):
+    rows = db.scalars(select(NoonExportJob).order_by(NoonExportJob.id.desc()).limit(200)).all()
+    return [{
+        "id": row.id, "export_code": row.export_code,
+        "export_category_code": row.export_category_code,
+        "params": json.loads(row.params_json), "export_status": row.export_status,
+        "created_at": row.created_at, "updated_at": row.updated_at
+    } for row in rows]
+
+
+class NoonExportCreateInput(BaseModel):
+    export_category_code: str = Field(min_length=1, max_length=128)
+    params: dict[str, Any] = Field(default_factory=dict)
+    confirm: bool = False
+
+
+@app.post("/api/v1/noon/reports/exports", status_code=201, dependencies=[Depends(require_admin)])
+def create_noon_report_export(body: NoonExportCreateInput, db: Session = Depends(get_db)):
+    if not body.confirm:
+        raise HTTPException(status_code=409, detail={
+            "code": "CONFIRMATION_REQUIRED",
+            "message": "创建 Noon 导出任务会调用真实 Reports API，请明确确认后再提交"
+        })
+    if len(json.dumps(body.params, ensure_ascii=False)) > 12000:
+        raise HTTPException(status_code=422, detail="导出参数过大")
+    try:
+        result = create_export(body.export_category_code, body.params)
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+    export_code = result["export_code"]
+    if db.scalar(select(NoonExportJob).where(NoonExportJob.export_code == export_code)):
+        raise HTTPException(status_code=409, detail="Noon 返回的 export_code 已存在")
+    row = NoonExportJob(
+        export_code=export_code, export_category_code=body.export_category_code,
+        params_json=json.dumps(body.params, ensure_ascii=False, separators=(",", ":")),
+        export_status=str(result.get("export_status") or "REQUESTED")
+    )
+    db.add(row)
+    audit(db, None, "noon.report_export.created", None, row.export_status, {
+        "export_code": export_code, "export_category_code": body.export_category_code
+    })
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "export_code": row.export_code,
+            "export_category_code": row.export_category_code,
+            "export_status": row.export_status, "created_at": row.created_at,
+            "upstream": result}
+
+
+@app.post("/api/v1/noon/reports/exports/{export_code}/refresh", dependencies=[Depends(require_admin)])
+def refresh_noon_report_export(export_code: str, db: Session = Depends(get_db)):
+    row = db.scalar(select(NoonExportJob).where(NoonExportJob.export_code == export_code))
+    if row is None:
+        raise HTTPException(status_code=404, detail="本地未登记该 Noon 导出任务")
+    try:
+        result = get_export_status(export_code)
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+    before = row.export_status
+    row.export_status = str(result.get("export_status") or before)
+    audit(db, None, "noon.report_export.refreshed", before, row.export_status, {
+        "export_code": export_code, "has_download_url": bool(result.get("download_url"))
+    })
+    db.commit()
+    db.refresh(row)
+    return {
+        "export_code": row.export_code, "export_category_code": row.export_category_code,
+        "export_status": row.export_status, "download_url": result.get("download_url"),
+        "created_at": result.get("created_at"), "updated_at": result.get("updated_at")
+    }

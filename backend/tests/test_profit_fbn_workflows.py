@@ -188,3 +188,55 @@ def test_operational_csv_exports_are_authenticated_and_excel_friendly(client):
         assert response.headers["content-type"].startswith("text/csv")
         assert "attachment;" in response.headers["content-disposition"]
         assert response.content.startswith(b"\xef\xbb\xbf")
+
+
+def test_noon_report_category_discovery_is_authenticated_and_read_only(client, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "list_export_categories", lambda: {
+        "export_categories": [{"export_category_code": "SELLER_SALES", "params": {"date_range": "required"}}]
+    })
+    assert client.get("/api/v1/noon/reports/categories").status_code == 401
+    response = client.get("/api/v1/noon/reports/categories", headers=headers())
+    assert response.status_code == 200
+    assert response.json()["export_categories"][0]["export_category_code"] == "SELLER_SALES"
+
+
+def test_noon_report_export_creation_requires_explicit_confirmation_and_is_audited(client, monkeypatch):
+    from app import main
+    calls = []
+    monkeypatch.setattr(main, "create_export", lambda category, params: (
+        calls.append((category, params)) or {"export_code": "EXP-TEST-001", "export_status": "REQUESTED"}
+    ))
+    payload = {"export_category_code": "SELLER_SALES", "params": {"from_date": "2026-12-01"}}
+    denied = client.post("/api/v1/noon/reports/exports", headers=headers(), json=payload)
+    assert denied.status_code == 409
+    assert calls == []
+    created = client.post("/api/v1/noon/reports/exports", headers=headers(), json={**payload, "confirm": True})
+    assert created.status_code == 201
+    assert created.json()["export_code"] == "EXP-TEST-001"
+    assert calls == [("SELLER_SALES", {"from_date": "2026-12-01"})]
+    rows = client.get("/api/v1/noon/reports/exports", headers=headers())
+    assert rows.status_code == 200 and rows.json()[0]["export_code"] == "EXP-TEST-001"
+    events = client.get("/api/v1/audit-events", headers=headers()).json()
+    assert any(x["action"] == "noon.report_export.created" for x in events)
+
+
+def test_noon_report_export_refresh_updates_status_and_returns_download_url(client, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "create_export", lambda category, params: {
+        "export_code": "EXP-TEST-002", "export_status": "REQUESTED"
+    })
+    created = client.post("/api/v1/noon/reports/exports", headers=headers(), json={
+        "export_category_code": "SELLER_SALES", "params": {}, "confirm": True
+    })
+    assert created.status_code == 201
+    monkeypatch.setattr(main, "get_export_status", lambda code: {
+        "export_code": code, "export_category_code": "SELLER_SALES",
+        "export_status": "COMPLETED", "download_url": "https://downloads.example.test/report.csv"
+    })
+    refreshed = client.post("/api/v1/noon/reports/exports/EXP-TEST-002/refresh", headers=headers())
+    assert refreshed.status_code == 200
+    assert refreshed.json()["export_status"] == "COMPLETED"
+    assert refreshed.json()["download_url"] == "https://downloads.example.test/report.csv"
+    rows = client.get("/api/v1/noon/reports/exports", headers=headers()).json()
+    assert rows[0]["export_status"] == "COMPLETED"
