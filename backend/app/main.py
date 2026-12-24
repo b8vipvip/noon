@@ -502,6 +502,7 @@ def receive_purchase_order(order_id: int, body: PurchaseReceipt,
         raise HTTPException(status_code=404, detail="采购单不存在")
     if order.status not in ("approved", "partially_received"):
         raise HTTPException(status_code=409, detail="采购单必须先审批才能收货")
+    previous_status = order.status
     lines = {line.id: line for line in db.scalars(select(PurchaseOrderLine).where(
         PurchaseOrderLine.purchase_order_id == order_id)).all()}
     requested = {}
@@ -515,19 +516,19 @@ def receive_purchase_order(order_id: int, body: PurchaseReceipt,
         line = lines[line_id]
         if line.received_quantity + quantity > line.quantity:
             raise HTTPException(status_code=409, detail="收货数量超过采购数量")
-    for line_id, quantity in requested.items():
+    for index, (line_id, quantity) in enumerate(requested.items()):
         line = lines[line_id]
         line.received_quantity += quantity
         db.add(InventoryMovement(
             product_id=line.product_id, quantity_delta=quantity, movement_type="purchase_receipt",
             reference_type="purchase_order", reference_id=order_id,
-            idempotency_key=f"{idempotency_key}:{line_id}", note=body.note
+            idempotency_key=idempotency_key if index == 0 else f"{idempotency_key}:{line_id}",
+            note=body.note
         ))
     complete = all(line.received_quantity == line.quantity for line in lines.values())
     order.status = "received" if complete else "partially_received"
-    audit(db, None, "purchase_order.received", "approved" if not any(
-        line.received_quantity > 0 for line in lines.values()) else "partially_received",
-        order.status, {"purchase_order_id": order_id, "received_lines": len(requested)})
+    audit(db, None, "purchase_order.received", previous_status, order.status,
+          {"purchase_order_id": order_id, "received_lines": len(requested)})
     db.commit()
     db.refresh(order)
     return purchase_order_dict(db, order)
