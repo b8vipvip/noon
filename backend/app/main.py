@@ -56,7 +56,7 @@ def require_admin(authorization: str | None = Header(default=None)) -> None:
 def task_dict(t: Task):
     return {"id": t.id, "title": t.title, "task_type": t.task_type, "status": t.status,
             "payload": json.loads(t.payload_json), "result": json.loads(t.result_json) if t.result_json else None,
-            "worker_id": t.worker_id, "attempt_count": t.attempt_count,
+            "worker_id": t.worker_id, "claimed_at": t.claimed_at, "attempt_count": t.attempt_count,
             "created_at": t.created_at, "updated_at": t.updated_at}
 
 
@@ -241,3 +241,25 @@ def worker_fail(task_id: int, body: WorkerFailure, db: Session = Depends(get_db)
     db.commit()
     db.refresh(task)
     return task_dict(task)
+
+
+class WorkerHeartbeat(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+
+
+@app.post("/api/v1/worker/tasks/{task_id}/heartbeat", dependencies=[Depends(require_worker)])
+def worker_heartbeat(task_id: int, body: WorkerHeartbeat, db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    result = db.execute(update(Task).where(
+        Task.id == task_id, Task.status == "running", Task.worker_id == body.worker_id
+    ).values(claimed_at=now))
+    if result.rowcount != 1:
+        db.rollback()
+        task = db.get(Task, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        raise HTTPException(status_code=409, detail="任务租约已失效或不属于该 Worker")
+    db.commit()
+    task = db.get(Task, task_id)
+    return {"task_id": task_id, "status": "running", "lease_renewed_at": task.claimed_at,
+            "lease_seconds": max(60, min(settings.worker_lease_seconds, 3600))}
