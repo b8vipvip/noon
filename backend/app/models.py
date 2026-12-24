@@ -152,3 +152,14 @@ class FbnInboundPlanLine(Base):
     product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     __table_args__ = (CheckConstraint("quantity > 0"),)
+
+
+class NoonExportJob(Base):
+    __tablename__ = "noon_export_jobs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    export_code: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    export_category_code: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    params_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    export_status: Mapped[str] = mapped_column(String(48), nullable=False, default="REQUESTED", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

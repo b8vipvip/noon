@@ -82,3 +82,11 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 - GET /api/v1/reports/fbn-inbound-plans.csv — export internal FBN preparation plan lines and real Seller Lab ASN references.
 - GET /api/v1/reports/profit-scenarios.csv — export scenario inputs and calculated contribution results.
 - All exports require admin authentication, are read-only, and return UTF-8 BOM CSV for spreadsheet compatibility. They contain local operations data only; they do not represent a Noon settlement or live orders export.
+
+
+## Noon official Reports API integration
+- GET /api/v1/noon/reports/categories — read the export categories actually enabled for the connected Noon Service Account via GET /impex/v1/export/category/list.
+- GET /api/v1/noon/reports/exports — list locally tracked export requests.
+- POST /api/v1/noon/reports/exports — create an official Noon export using POST /impex/v1/export/create. Requires explicit `confirm: true`; request parameters are bounded and the export code is audited/persisted.
+- POST /api/v1/noon/reports/exports/{export_code}/refresh — query POST /impex/v1/export/status, persist the status and return the current download URL to the authenticated admin.
+- The export category list is authoritative for the connected project. Do not assume a sales/orders category exists until the API returns it. Official report export creation is a live Noon write that creates a report job; it does not alter listings, price, stock or orders.

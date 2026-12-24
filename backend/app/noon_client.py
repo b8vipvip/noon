@@ -260,3 +260,38 @@ def get_content_product(sku_parent: str) -> dict:
     _, result = _request(opener, "POST", "/content/v1/product/content/get",
                          {"sku_parent": sku_parent})
     return result
+
+
+# Noon Reports API: category discovery is read-only; export creation is an explicit live write.
+def list_export_categories() -> dict:
+    opener, _ = authenticated_session()
+    _, result = _request(opener, "GET", "/impex/v1/export/category/list")
+    categories = result.get("export_categories")
+    if not isinstance(categories, list):
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Reports API 未返回有效导出类别列表")
+    return {"export_categories": categories}
+
+
+def create_export(export_category_code: str, params: dict) -> dict:
+    if not isinstance(export_category_code, str) or not export_category_code.strip() or len(export_category_code) > 128:
+        raise NoonApiError("INVALID_EXPORT_CATEGORY", "export_category_code 格式不正确")
+    if not isinstance(params, dict):
+        raise NoonApiError("INVALID_EXPORT_PARAMS", "导出参数必须是 JSON 对象")
+    opener, _ = authenticated_session()
+    _, result = _request(opener, "POST", "/impex/v1/export/create", {
+        "export_category_code": export_category_code.strip(), "params": params
+    })
+    export_code = result.get("export_code")
+    if not isinstance(export_code, str) or not export_code.strip():
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 未返回 export_code，无法确认导出任务已创建")
+    return result
+
+
+def get_export_status(export_code: str) -> dict:
+    if not isinstance(export_code, str) or not export_code.strip() or len(export_code) > 128:
+        raise NoonApiError("INVALID_EXPORT_CODE", "export_code 格式不正确")
+    opener, _ = authenticated_session()
+    _, result = _request(opener, "POST", "/impex/v1/export/status", {"export_code": export_code})
+    if result.get("export_code") != export_code:
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的导出任务编号不匹配")
+    return result

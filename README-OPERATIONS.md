@@ -118,3 +118,11 @@ FBN ASN 预检批次：新增 `/api/v1/fbn/asn-readiness` 与控制台预检界�
 
 
 CSV reconciliation batch: four authenticated, read-only exports added for local SKU master, purchase order lines, FBN inbound plans and profitability scenarios. The console now downloads these reports as Excel-compatible UTF-8 CSV. No live Noon order data is implied.
+
+
+Noon Reports API integration:
+- [x] Read the connected account's live export category list.
+- [x] Create official Noon export jobs only with explicit confirmation.
+- [x] Persist export codes and statuses; refresh status and surface the official download URL.
+- [x] Keep report categories account-driven; never assume that a FBN sales/orders export exists before Noon returns that category.
+- [x] Backend regression suite: 62 passed.
