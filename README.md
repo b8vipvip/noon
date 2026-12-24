@@ -22,6 +22,13 @@
 6. **NGS**：Noon 中国卖家项目说明，订单产生后卖家将货交深圳集运点，Noon 负责后续跨境物流、清关和目的国 VAT；页面称卖家无需在目的国注册 VAT 或管理 VAT 缴款。此模式按订单跨境履约，不是提前把批量库存存入 KSA/UAE FBN 仓。
 7. FBN 成本不是只有佣金：至少要计入 referral fee、出库/履约费、仓储、跨境物流/保险、关税、进口 VAT、清关/文件费、退货和可能的长期仓储等。以 Noon 对应国家、品类、SKU 尺寸重量的最新费率表和 Seller Lab 计算器为准。
 
+## AI 运营系统开发
+
+- [运营系统开发状态与本地运行说明](README-OPERATIONS.md)
+- [AI 运营系统架构与安全边界](docs/ai-operations-architecture.md)
+
+当前已启动服务器直连运营平台建设：部署目标为 `noon.numbot.cn`，服务器通过 SentinelX 受控管理；GitHub 用于源码版本管理、PR、CI 和发布，不作为运行时任务中转。首批 API/Compose 基础代码位于 `backend/` 与 `deploy/`。生产部署前必须配置服务器专用密钥，不能将 `.env` 或真实凭证提交到仓库。
+
 ## 项目文档
 
 - [完整分析、经营策略与执行计划](docs/strategy-and-execution-plan.md)
