@@ -16,9 +16,9 @@
 - [x] 任务审批/取消状态迁移、操作审计日志和幂等创建 API
 - [x] 后端 pytest CI 工作流
 - [x] Worker 独立凭证、审批后领取、租约超时回收、完成/失败回执协议
-- [x] Worker API 协议已部署（0.3.0），独立凭证未配置时返回 503，保持 fail-closed
 - [ ] 常驻 Worker 进程及任务类型白名单执行器
-- [ ] Noon 官方 API 适配器
+- [x] Noon Service Account JWT 认证与 Content API 类目/属性读取适配器
+- [x] Noon Content API 新商品提交与审核状态查询适配器（仅商品目录；不写价格/库存/ASN）
 - [ ] FBN 采购和入仓工作流
 
 ## 本地开发
@@ -47,9 +47,37 @@ ENVIRONMENT=development uvicorn app.main:app --app-dir backend --reload
 
 Worker 协议详见 [backend/WORKER-PROTOCOL.md](backend/WORKER-PROTOCOL.md)。本版本只提供受控任务状态协议，不执行 shell 或 Noon 店铺写操作。
 
-## Worker API 部署验证（2026-12-24）
+## Noon API 认证首期（2026-12-24）
+- [x] 中文控制台增加 Service Account JSON 凭证安全录入界面
+- [x] 后端校验 key_id / project_code / RSA private_key
+- [x] 凭证 Fernet 加密落盘，私钥不回显，状态接口只返回脱敏信息
+- [x] RS256 JWT 登录适配器及 User-Agent
+- [x] /identity/v1/whoami 连接验证
+- [x] Warehouse Platform ListWarehouses 只读接口（最多 10 页）
+- [x] 管理员已上传真实 Noon Service Account JSON 凭证并完成真实认证
+- [x] Content API 实际类目读取：6815 个类目；Shemagh 类目 51 个属性，必填 product_title、department
+- [x] 接入 Content API 商品创建与 GetContent 审核状态查询；实际提交前仍须补齐真实货品资料和自有图片
+- [x] 商品目录提交单独开放并写入脱敏审计；价格、库存、订单、ASN 写操作仍关闭
 
-- API 版本 0.3.0 已部署，启动时对 SQLite 进行幂等字段、Worker 租约字段的增量迁移。
-- Worker 独立令牌未配置时，领取接口实测返回 HTTP 503；不会错误地复用管理员令牌。
-- Worker 任务领取仅限 approved 状态；支持租约超时回收、attempt_count、完成/失败回执及 Worker 身份审计。
-- 服务器完整 pytest：8 passed。GitHub Actions CI 的 PYTHONPATH 修复已提交；Hosted Actions 当前排队中。
+凭证录入入口：https://noon.numbot.cn/ 。登录后在“Noon Service Account 安全连接”区域上传 Noon Partners 下载的 JSON 文件。不要上传截图、不要粘贴私钥到聊天。
+
+
+本批次部署验收补充：28 项后端测试全部通过；noon-ops-api 重启后保持 active；`/healthz` 返回 ok；未带管理员令牌访问凭证接口返回 401。生产前端已同步到站点根目录。真实 Noon 凭证尚未上传，因此 Noon 登录与仓库数据仍待管理员完成录入后实测。
+
+
+## 2026-12-24 FBN API 批次
+- [x] 修正履约模型边界：FBN 不使用 FBPI 自有仓库列表/库存同步作为入仓流程。
+- [x] 新增 Partner SKU Offer 只读查询 `/api/v1/noon/offers/get`。
+- [x] 沙特/阿联酋价格只读查询 `/api/v1/noon/pricing/get` 接入运营控制台。
+- [x] 凭证更新写入脱敏审计事件，不记录 key_id 或私钥。
+- [x] FBN ASN 流程说明：Seller Lab 创建、封存、预约、打印、交仓、GRN 对账；应用不伪造尚未公开的 FBN ASN API。
+- [ ] 等待管理员录入真实 Noon JSON 凭证后完成真实 API 联调。
+- [ ] 获取 Partner SKU 清单后，验证 KSA/AE 商品 Offer、价格和上架状态。
+
+
+FBN 商品资料批次补充：Product 新增 PBarcode、长/宽/高（cm）、重量（kg）字段；生产 SQLite 已完成无损增量迁移；新增尺寸资料更新接口及前端资料完整度列表；37 项测试全部通过。此处维护的是本地入仓准备资料，不会修改 Noon 商品目录或库存。
+
+FBN ASN 预检批次：新增 `/api/v1/fbn/asn-readiness` 与控制台预检界面，检查本地 PBarcode、尺寸/重量、计划数量和本地库存；明确不调用 Noon ASN 写接口。全量回归提升至 39 项通过。
+
+
+真实 Noon Service Account 联调验收（2026-12-24）：服务器加密凭证实际解密成功，Project Code `PRJ688067`，JWT RS256 登录成功，Noon `/identity/v1/whoami` 返回成功；凭证标识仅记录脱敏值 `noon…7f46`。此项从待办移除。下一阶段真实商品 Offer/价格查询需先有 Noon Seller Lab 中实际创建/关联的 Partner SKU；当前本地 products 表为空，不以目录商品 ID 猜测 Partner SKU。
