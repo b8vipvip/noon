@@ -1,86 +1,67 @@
 # Noon 跨境电商项目
 
-## 项目目标与当前策略
+> 项目决策与执行总入口。当前阶段为入驻资料准备、履约/税务路径确认和头巾产品小批量验证；尚未完成 Noon 账户审核、VAT/进口商书面确认或首批发货。
 
-- 入驻主体：中国大陆公司（中国营业执照）。
-- 市场顺序：优先沙特（KSA），再拓展阿联酋（UAE）。
-- 首批商品方向：Shemagh / Ghutrah / Keffiyeh（中东头巾）。
-- 供应链：先小批量测试，可比较中国采购与沙特当地采购。
-- 先前拟定履约：FBN（Fulfilled by noon），首批每款约 10 件，发往 Noon 海外仓。
-- 本文记录 2026-12-24 对 Noon 入驻类别、VAT 门槛与履约模式的核验。政策和平台条款可能更新，执行前应再次向 Noon / 当地税务机关书面确认。
+## 已确认的经营方向
 
-## 2026-12-24：VAT 门槛与中国大陆公司适用性
+- **经营主体**：中国大陆公司，持有有效营业执照。
+- **市场顺序**：先沙特阿拉伯（KSA），再阿联酋（UAE）。
+- **产品方向**：Shemagh / Ghutrah / Keffiyeh（中东头巾），优先研究棉质、礼盒装、不同尺寸/图案等差异化款式。
+- **首批测试规模**：暂按每个 SKU 约 10 件做小批量模型；最终数量以供应商 MOQ、平台审核、物流/税务路径和毛利核算为准。
+- **供应链**：同时询价中国供应商（如 1688/工厂）与沙特当地供应商，比较到仓总成本、质量、交期、补货速度和合规责任。
+- **履约方向**：此前优先考虑 FBN（Fulfilled by noon）批量备货；同时必须比较 Noon Global Shipping（NGS）中国订单集运模式。两者不是同一种服务。
+- **执行原则**：先书面确认税务、进口商、入仓资格和费用，再采购/发货；先小批量验证，不因注册页文案推定税务豁免。
 
-### 1. 注册页面 AED 375,000 的含义
+## 核心结论（2026-12-24 核验）
 
-卖家注册页截图写明：年收入低于 AED 375,000 时通常不需要注册 UAE VAT，但仍需提交 Non-VAT Declaration。该表述不能理解为“所有外国公司只要销售额低于 AED 375,000 就免 VAT”。
+1. 中国大陆公司可按 Noon 的 **International Seller** 路径申请 UAE/KSA 市场；Noon 国际卖家文件清单当前标注当地 VAT Registration Certificate 为 Not Required，但这只是平台注册文件要求，不代表当地税法义务豁免。
+2. Noon 身份文件说明：护照应属于营业执照/Trade License 上列明的人；如果提交身份证明的人与执照上姓名不同，需要由授权人员出具 POA，授权该人员代表执照持有人及公司。中国公司应优先准备营业执照上列明的法定代表人护照；如实际账号管理员不是该人，先向 Noon 书面确认 POA 格式和签署主体。**不要把护照、营业执照或银行文件提交到公开 Git 仓库。**
+3. UAE FTA 规定：本地居民企业强制 VAT 注册门槛为 AED 375,000；但非居民企业在 UAE 发生应税供应时，原则上不论金额都须注册，除非 UAE 境内另有责任人承担该笔税款。因此注册页的 AED 375,000 不能直接视为中国公司 FBN 销售的免税额度。
+4. 沙特居民企业常见强制登记门槛为 SAR 375,000；非居民若依法承担沙特 VAT 缴税责任，则可能不论金额均须登记，并须关注税务代表要求。
+5. **FBN**：库存先进入 Noon 履约仓，Noon 管理仓储、订单履约、配送和退货；跨境国际 FBN 条款要求卖家承担合同列明的费用与税务义务，不能假设 Noon 自动代替卖家完成全部 VAT 注册/申报。
+6. **NGS**：Noon 中国卖家项目说明，订单产生后卖家将货交深圳集运点，Noon 负责后续跨境物流、清关和目的国 VAT；页面称卖家无需在目的国注册 VAT 或管理 VAT 缴款。此模式按订单跨境履约，不是提前把批量库存存入 KSA/UAE FBN 仓。
+7. FBN 成本不是只有佣金：至少要计入 referral fee、出库/履约费、仓储、跨境物流/保险、关税、进口 VAT、清关/文件费、退货和可能的长期仓储等。以 Noon 对应国家、品类、SKU 尺寸重量的最新费率表和 Seller Lab 计算器为准。
 
-UAE 联邦税务局（FTA）当前说明：
-- UAE 居民企业：过去 12 个月应税供应与进口额超过 AED 375,000，或预计未来 30 天超过该金额，须注册 VAT。
-- 非居民企业：在 UAE 发生应税供应时，原则上无论金额多少都须注册；例外是 UAE 境内另有责任人负责缴纳该笔 VAT。
-- UAE 居民企业可在超过 AED 187,500 的自愿登记门槛后申请自愿注册。
-官方来源：
-- https://tax.gov.ae/en/services/vat.registration.aspx
-- https://tax.gov.ae/en/taxes/Vat/vat.topics/registration.for.vat.aspx
+## 项目文档
 
-### 2. Noon 入驻资格与 VAT 文件要求（平台规则，不等于税法豁免）
+- [完整分析、经营策略与执行计划](docs/strategy-and-execution-plan.md)
+- [入驻资料与身份核验清单](docs/seller-onboarding-checklist.md)
 
-Noon 将卖家区分为 Local Seller 与 International Seller：
-- 中国大陆公司注册 UAE 店铺时属于 International Seller。
-- Noon 当前“Documents required to sell on noon”页面对 UAE 国际卖家列明：公司注册地可在 UAE 以外；注册时 VAT Registration Certificate 标为 Not Required；需要境外营业执照/商业登记文件、护照身份文件及可接受的收款账户资料。
-- KSA 国际卖家的注册资料表也标注 VAT Registration Certificate 为 Not Required。
-- Noon 的“Who can sell on noon”页面要求国际卖家提供注册国的有效 Trade License / Commercial Certificate；代表人身份与授权文件按实际情况提供。
-来源：
-- https://helpcenter.noon.partners/en/category/onboarding-and-registration/documents-required-to-sell-on-noon
-- https://helpcenter.noon.partners/en/category/onboarding-and-registration/who-can-sell-on-noon
+## 官方资料（执行前复核最新版本）
 
-注意：平台注册阶段“不要求上传 VAT 证书”，不等于实际经营、进口、仓储、销售过程中永远不产生当地 VAT 义务。
+### Noon 入驻、身份与履约
+- [Documents Required to Sell on noon](https://helpcenter.noon.partners/en/category/onboarding-and-registration/documents-required-to-sell-on-noon)
+- [Who can sell on noon?](https://helpcenter.noon.partners/en/category/onboarding-and-registration/who-can-sell-on-noon)
+- [UAE International Seller Terms](https://helpcenter.noon.partners/en/category/onboarding-and-registration/international-seller-terms-and-conditions-in-uae)
+- [What is FBN / noon Express](https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/what-is-fbn-or-noon-express)
+- [Noon Global Shipping: Selling from China to UAE/KSA](https://helpcenter.noon.partners/en/category/global-selling/noon-global-shipping-program)
+- [FBN fees in KSA](https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/fulfilled-by-noon-fbn-fees-in-ksa)
+- [FBN fees in UAE](https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/fulfilled-by-noon-fbn-fees-in-uae)
+- [Noon fees and revenue calculator](https://helpcenter.noon.partners/en/category/price-and-inventory/fees-and-revenue-calculator)
+- [FBN packing and delivery policy](https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/fbn-packing-and-delivery-policy)
 
-### 3. FBN 与 Noon Global Shipping 不能混为一谈
+### 官方税务资料
+- [UAE FTA VAT registration](https://tax.gov.ae/en/services/vat.registration.aspx)
+- [UAE FTA VAT registration rules](https://tax.gov.ae/en/taxes/Vat/vat.topics/registration.for.vat.aspx)
+- [ZATCA VAT Guideline for Electronic Contracts](https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/VAT-Guideline-for-Electronic-Contracts.pdf)
+- [ZATCA VAT Guideline for Digital Economy](https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/Guideline-For-the-Digital-Economy-Sector-under-VAT-Provisions.pdf)
+- [ZATCA Tax Agents / Representatives](https://zatca.gov.sa/en/RulesRegulations/VAT/Pages/tax-agentsrepresentatives.aspx)
 
-**FBN（库存入 Noon 仓）**
-- FBN 是把库存存入 Noon 仓，由 Noon 管理仓储、订单履约、配送及退货。
-- Noon 的 UAE International Seller Terms 写明：跨境 FBN 可能收取包含运费、保险、关税、VAT 和文件费用的按件物流费用；卖家仍需提供 VAT 信息、按 VAT 调整定价，并对相关税款承担责任。
-- 条款还写明：未提供 VAT 登记信息时，Noon 在特定情形下可选择向卖家采购再转售，并可能从付款中扣除 5%（除非可提供 VAT 发票）。这不是可直接视为“免 VAT”的方案。
-来源：
-- https://helpcenter.noon.partners/en/category/onboarding-and-registration/international-seller-terms-and-conditions-in-uae
-- https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/what-is-fbn-or-noon-express
+## 项目状态
 
-**Noon Global Shipping（NGS，中国订单发货模式）**
-- Noon 的中国卖家 Global Shipping 页面称，中国卖家可不设 UAE/KSA 当地公司或 VAT，订单产生后将商品交至深圳集运点，后续由 Noon 负责跨境物流。
-- 同一页面称 Noon 计算并向目的国税务机关缴纳适用 VAT，卖家无需在目的国注册 VAT 或管理 VAT 缴款。
-- 这是按订单从中国集运的模式，不等于把批量库存提前备入沙特/阿联酋 FBN 仓。
-来源：
-- https://helpcenter.noon.partners/en/category/global-selling/noon-global-shipping-program
+- [x] 明确中国大陆公司为经营主体。
+- [x] 明确 KSA 优先、UAE 第二阶段。
+- [x] 确定头巾为首批研究品类。
+- [x] 记录 FBN 与 NGS 的区别及 VAT 风险。
+- [x] 记录 Noon 身份文件规则：执照列名人员护照；姓名不匹配时需 POA。
+- [ ] 完成 Noon 国际卖家账户注册及审核。
+- [ ] 获得 Noon 对中国公司 KSA FBN 资格、Importer of Record、VAT 责任的书面答复。
+- [ ] 完成 KSA 非居民 VAT / 税务代表适用性确认。
+- [ ] 获得中国与沙特供应商报价、样品和质量对比。
+- [ ] 以实际费率完成每个 SKU 的单位经济模型。
+- [ ] 通过合规与毛利 Gate 后，首批每 SKU 约 10 件试销。
+- [ ] 完成 KSA 试销复盘后，再决定 UAE 扩张。
 
-### 4. 沙特 VAT 门槛的非居民例外
+## 重要边界
 
-沙特居民企业通常以 SAR 375,000 为强制 VAT 登记门槛，SAR 187,500 为自愿登记门槛。但 ZATCA 指引明确：非居民如果在沙特有应税供应且依法由其承担缴税责任，可能不论供应金额大小都必须登记。
-非居民 VAT 纳税人还需关注税务代表要求。
-来源：
-- https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/VAT-Guideline-for-Electronic-Contracts.pdf
-- https://zatca.gov.sa/en/RulesRegulations/VAT/Pages/tax-agentsrepresentatives.aspx
-
-### 5. 当前判断与待确认事项
-
-1. 中国大陆公司可按 Noon 的 International Seller 路径申请 UAE / KSA 店铺；平台当前公开清单显示注册时不要求提交当地 VAT 证书。
-2. 截图中的 AED 375,000 门槛主要针对 UAE 居民企业，不能直接套用到中国大陆非居民公司。
-3. 若坚持“批量备货到 KSA/UAE 的 FBN 仓”，必须先确认进口商（Importer of Record）、货权与进口 VAT 缴纳方、当地销售 VAT 开票主体、Noon 是否代扣代缴，以及非居民税务登记/代表要求。
-4. 若优先避免当地 VAT 注册和复杂进口责任，应评估 Noon Global Shipping（深圳集运、订单产生后发货）；但该模式与此前选定的 FBN 备货模式不同，需重新比较时效、成本、退货与转化。
-5. 不能仅凭 Seller Lab 可选择 Non-VAT 或 Noon 入驻资料标注 VAT certificate Not Required，就判断税务义务已经豁免。
-
-## 下一步核验清单
-
-- [ ] 向 Noon Seller Support 书面确认：中国大陆公司能否直接以 International Seller 参加 UAE/KSA FBN。
-- [ ] 确认首批头巾若从中国或沙特当地供应商采购，分别由谁作为进口商/清关主体。
-- [ ] 确认 FBN 入仓前进口关税、进口 VAT、清关服务费如何计价，是否在卖家结算单扣除。
-- [ ] 确认 UAE 与 KSA 非居民卖家的 VAT 登记、税务代表、开票及申报责任。
-- [ ] 在税务路径确认后，再锁定首批每款 10 件的采购地、SKU、售价、毛利与入仓方案。
-
-## 官方与平台资料
-
-- Noon 注册资料要求：https://helpcenter.noon.partners/en/category/onboarding-and-registration/documents-required-to-sell-on-noon
-- Noon 卖家类别与资格：https://helpcenter.noon.partners/en/category/onboarding-and-registration/who-can-sell-on-noon
-- Noon VAT FAQ：https://helpcenter.noon.partners/en/category/onboarding-and-registration/vat-frequently-asked-questions
-- UAE FTA VAT 登记：https://tax.gov.ae/en/services/vat.registration.aspx
-- Saudi ZATCA VAT 指引：https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/VAT-Guideline-for-Electronic-Contracts.pdf
+本仓库是经营研究和执行记录，不构成法律、税务或海关意见。VAT 责任取决于实际交易结构、货权、进口商身份、供应地点、平台合同和当地法规。Noon 页面、税法和费率会变化；在产生税务义务或发货前，应取得 Noon 书面答复，并由熟悉跨境电商的 KSA/UAE 税务与清关专业人士复核。
