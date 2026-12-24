@@ -11,7 +11,8 @@
 - [x] 宝塔 Nginx 已反代 /healthz 与 /api/，HTTPS 健康检查通过
 - [x] 生产环境 Bearer 管理令牌鉴权已启用
 - [ ] PostgreSQL / Redis 容器部署（Docker Hub 当前连接超时，暂用服务器本机 SQLite 运行 API）
-- [ ] 中文 React 控制台
+- [x] 中文 Web 控制台基础版（会话内令牌登录、任务创建/列表）已部署
+- [ ] React 组件化控制台与完整权限管理
 - [ ] Agent Worker 与审批状态机
 - [ ] Noon 官方 API 适配器
 - [ ] FBN 采购和入仓工作流
@@ -26,3 +27,15 @@ ENVIRONMENT=development uvicorn app.main:app --app-dir backend --reload
 
 ## 生产部署
 复制 deploy/.env.example 为服务器专用 .env，生成独立高强度随机密码，切勿提交真实凭证。Compose 将 API 仅绑定到 127.0.0.1:18082；PostgreSQL/Redis 不发布公网端口。部署前备份宝塔站点配置，并单独配置 Nginx 反向代理。
+
+## 已部署实例（2026-12-24）
+
+- 地址：https://noon.numbot.cn
+- API：systemd 服务 noon-ops-api，监听 127.0.0.1:18082。
+- 持久化：当前过渡阶段使用 SQLite，数据文件位于服务器 /var/lib/noon-ops/noon_ops.db。
+- Nginx：宝塔站点已增加 /healthz 和 /api/ 反向代理；原站点文件先备份后仅替换首页入口。
+- 鉴权：生产环境 Bearer ADMIN_TOKEN；未授权 API 请求实测返回 HTTP 401。
+- 健康检查：HTTPS /healthz 返回 status=ok。
+- 前端：静态中文任务工作台，令牌仅保存在浏览器 sessionStorage。
+- Docker Compose：配置已提交，但首次拉取 Docker Hub 镜像因服务器连接 registry-1.docker.io 超时而未能启动 PostgreSQL/Redis；API 暂以主机 Python venv + SQLite 运行，不能将 PostgreSQL/Redis 标记为已部署。
+- 真实管理员令牌不记录在此文档、不提交 GitHub，也不要粘贴到聊天中。后续通过安全的一次性凭证入口交付/轮换。
