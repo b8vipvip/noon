@@ -34,3 +34,13 @@ class AuditEvent(Base):
     to_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
     detail_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class TaskLog(Base):
+    __tablename__ = "task_logs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    worker_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    event_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
