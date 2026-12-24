@@ -58,3 +58,6 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 - A successful UpsertProduct response does not mean the product is live. Noon requires 100% mandatory content completeness, at least one image that passes review and is visible, and QC approval. status_id: 3 means the product was stored with content issues; keep the returned sku_parent and inspect GetContent.
 - The seller must provide a unique Partner SKU, valid brand/no-brand value, bilingual titles and original/authorized public product image. Material, size, origin and other facts must match the actual sourced item.
 - The Content API write endpoint is for catalog listing creation/update only. It does not create a price offer, set price, update stock or create an FBN ASN.
+
+
+- POST /api/v1/noon/product-images: authenticated supplier-image upload (JPEG/PNG/WebP only, 8 MB maximum); random server-side filename, image bytes checked by signature, audit event recorded. Public image serving is restricted to /product-images/ only; the credentials and database directories are not exposed.
