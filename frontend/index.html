@@ -292,8 +292,8 @@ function generateNoonReportTemplate(){
   if(!item){$("noonReportCategoryInfo").textContent="请先选择 Noon 报表类别";return}
   const defs=item.params&&item.params.fields?item.params.fields:{};
   const required=Object.entries(defs).filter(([,spec])=>spec&&spec.required).map(([key])=>[key,""]);
-  $("noonReportParams").value=JSON.stringify({fields:Object.fromEntries(required)},null,2);
-  $("noonReportCategoryInfo").textContent="已生成必填字段模板，请填写字段值；可选字段可手动加入 fields 对象。";
+  $("noonReportParams").value=JSON.stringify(Object.fromEntries(required),null,2);
+  $("noonReportCategoryInfo").textContent="已生成必填字段模板，请填写字段值；可选字段可直接加入参数 JSON 对象。";
 }
 async function loadNoonReportCategories(){
   const box=$("noonReportCategoryInfo");box.textContent="正在读取 Noon 官方报表类别…";
