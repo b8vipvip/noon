@@ -1,14 +1,17 @@
 import sys
 sys.path.insert(0, "/var/lib/noon-ops/python-packages")
 import json
+import os
 import re
 import secrets
+import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, inspect, select, update
 from sqlalchemy.exc import IntegrityError
@@ -745,6 +748,49 @@ class NoonCategoryAttributesQuery(BaseModel):
 
 class NoonContentStatusQuery(BaseModel):
     sku_parent: str = Field(min_length=1, max_length=128)
+
+
+NOON_PRODUCT_IMAGE_DIR = Path("/var/lib/noon-ops/product-images")
+NOON_PRODUCT_IMAGE_PUBLIC_BASE = "https://noon.numbot.cn/product-images/"
+NOON_PRODUCT_IMAGE_MAX_BYTES = 8 * 1024 * 1024
+
+
+@app.post("/api/v1/noon/product-images", status_code=201, dependencies=[Depends(require_admin)])
+async def upload_noon_product_image(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    content = await file.read(NOON_PRODUCT_IMAGE_MAX_BYTES + 1)
+    await file.close()
+    if not content or len(content) > NOON_PRODUCT_IMAGE_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="图片不能为空，且不能超过 8 MB")
+    if content.startswith(b"\xff\xd8\xff"):
+        extension, mime = ".jpg", "image/jpeg"
+    elif content.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension, mime = ".png", "image/png"
+    elif len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        extension, mime = ".webp", "image/webp"
+    else:
+        raise HTTPException(status_code=415, detail="只接受真实 JPEG、PNG 或 WebP 图片，不接受 SVG 或伪装文件")
+    NOON_PRODUCT_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(NOON_PRODUCT_IMAGE_DIR, 0o755)
+    filename = uuid.uuid4().hex + extension
+    destination = NOON_PRODUCT_IMAGE_DIR / filename
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        try:
+            destination.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+    public_url = NOON_PRODUCT_IMAGE_PUBLIC_BASE + filename
+    audit(db, None, "noon.product_image.uploaded", None, None, {
+        "filename": filename, "bytes": len(content), "mime": mime
+    })
+    db.commit()
+    return {"url": public_url, "filename": filename, "bytes": len(content), "mime": mime}
 
 
 @app.post("/api/v1/noon/content/categories/list", dependencies=[Depends(require_admin)])
