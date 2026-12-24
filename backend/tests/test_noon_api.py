@@ -238,3 +238,30 @@ def test_content_product_submit_blocks_reusing_previously_submitted_partner_sku(
     assert second.status_code == 409
     assert second.json()["detail"]["code"] == "PARTNER_SKU_ALREADY_SUBMITTED"
     assert len(calls) == 1
+
+
+def test_noon_product_image_upload_accepts_raster_and_rejects_svg(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "NOON_PRODUCT_IMAGE_DIR", tmp_path)
+    png = b"\x89PNG\r\n\x1a\n" + b"test-image-data"
+    response = client.post("/api/v1/noon/product-images", headers=admin_headers(),
+                           files={"file": ("supplier-photo.png", png, "image/png")})
+    assert response.status_code == 201
+    result = response.json()
+    assert result["url"].startswith("https://noon.numbot.cn/product-images/")
+    assert result["mime"] == "image/png"
+    saved = tmp_path / result["filename"]
+    assert saved.read_bytes() == png
+    assert saved.stat().st_mode & 0o777 == 0o644
+    invalid = client.post("/api/v1/noon/product-images", headers=admin_headers(),
+                          files={"file": ("fake.svg", b"<svg/>", "image/svg+xml")})
+    assert invalid.status_code == 415
+
+
+def test_noon_product_image_upload_enforces_size_limit(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "NOON_PRODUCT_IMAGE_DIR", tmp_path)
+    oversized = b"\x89PNG\r\n\x1a\n" + b"x" * (main.NOON_PRODUCT_IMAGE_MAX_BYTES + 1)
+    response = client.post("/api/v1/noon/product-images", headers=admin_headers(),
+                           files={"file": ("large.png", oversized, "image/png")})
+    assert response.status_code == 413
