@@ -1043,6 +1043,28 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
     }
     if body.status not in transitions.get(plan.status, set()):
         raise HTTPException(status_code=409, detail=f"不允许从 {plan.status} 转换到 {body.status}")
+    if body.status == "ready_for_seller_lab":
+        readiness_issues = []
+        lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan.id)).all()
+        for line in lines:
+            product = db.get(Product, line.product_id)
+            if product is None:
+                readiness_issues.append(f"商品 ID {line.product_id} 不存在")
+                continue
+            if not product.pbarcode or any(value is None or value <= 0 for value in (
+                product.length_cm, product.width_cm, product.height_cm, product.weight_kg
+            )):
+                readiness_issues.append(f"{product.sku} 缺少 PBarcode、有效长宽高或重量")
+            on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
+                                    .where(InventoryMovement.product_id == product.id)) or 0)
+            if on_hand < line.quantity:
+                readiness_issues.append(f"{product.sku} 本地库存 {on_hand}，低于计划数量 {line.quantity}")
+        if readiness_issues:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_PLAN_NOT_READY", "message": "入仓计划未通过本地预检",
+                "issues": readiness_issues
+            })
     if body.status == "seller_lab_created" and not (body.seller_lab_asn_ref or "").strip():
         raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
     before = plan.status

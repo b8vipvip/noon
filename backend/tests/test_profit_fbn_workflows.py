@@ -96,6 +96,25 @@ def test_fbn_inbound_plan_has_manual_seller_lab_lifecycle(client):
     plan = created.json()
     assert plan["total_units"] == 10
     assert plan["workflow_boundary"].startswith("LOCAL_PREPARATION_ONLY")
+
+    not_ready = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+                            headers=headers(), json={"status": "ready_for_seller_lab"})
+    assert not_ready.status_code == 409
+    assert not_ready.json()["detail"]["code"] == "FBN_PLAN_NOT_READY"
+
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "FBN test supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-FBN-TEST-001", "supplier_id": supplier["id"], "currency": "CNY",
+        "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "28"}]
+    }).json()
+    client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers())
+    received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+                           headers={**headers(), "Idempotency-Key": "FBN-RECEIPT-001"},
+                           json={"lines": [{"purchase_order_line_id": order["lines"][0]["id"], "quantity": 10}]})
+    assert received.status_code == 200
+
     ready = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
                         headers=headers(), json={"status": "ready_for_seller_lab"})
     assert ready.status_code == 200
