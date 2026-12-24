@@ -767,6 +767,20 @@ def noon_content_category_attributes(body: NoonCategoryAttributesQuery):
 
 @app.post("/api/v1/noon/content/products/upsert", dependencies=[Depends(require_admin)])
 def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_db)):
+    requested_skus = {
+        str(item.get("partner_sku")).strip()
+        for item in body.get("skus", []) if isinstance(item, dict) and item.get("partner_sku")
+    } if isinstance(body, dict) else set()
+    previous_submissions = db.scalars(select(AuditEvent).where(
+        AuditEvent.action == "noon.content_product.submitted"
+    )).all()
+    for previous in previous_submissions:
+        previous_skus = set(json.loads(previous.detail_json).get("partner_skus", []))
+        if requested_skus & previous_skus:
+            raise HTTPException(status_code=409, detail={
+                "code": "PARTNER_SKU_ALREADY_SUBMITTED",
+                "message": "该 Partner SKU 已通过本系统提交过；为避免将新建误操作为更新，已阻止重复提交。"
+            })
     try:
         result = upsert_content_product(body)
         sku_values = [str(item.get("partner_sku")) for item in body.get("skus", []) if isinstance(item, dict)]
