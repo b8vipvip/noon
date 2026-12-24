@@ -59,7 +59,7 @@ def test_worker_authentication_and_claim_only_approved(client):
                        headers=worker()).json() == {"task": None}
     approved_id = create_approved(client)
     claimed = client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"},
-                          headers=worker()).json()
+                          headers=worker()).json()["task"]
     assert claimed["id"] == approved_id
     assert claimed["status"] == "running"
     assert claimed["attempt_count"] == 1
@@ -69,7 +69,7 @@ def test_worker_authentication_and_claim_only_approved(client):
 def test_worker_cannot_finish_another_workers_task(client):
     task_id = create_approved(client)
     claimed = client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"},
-                          headers=worker()).json()
+                          headers=worker()).json()["task"]
     assert claimed["id"] == task_id
     denied = client.post(f"/api/v1/worker/tasks/{task_id}/complete",
                          json={"worker_id": "worker-b", "result": {"ok": True}},
