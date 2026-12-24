@@ -106,3 +106,16 @@ def test_worker_failure_records_sanitized_code(client):
     assert failed.status_code == 200
     assert failed.json()["status"] == "failed"
     assert failed.json()["result"]["error_code"] == "UPSTREAM_TIMEOUT"
+
+
+def test_worker_heartbeat_requires_current_owner(client):
+    task_id = create_approved(client)
+    client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}, headers=worker())
+    wrong = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
+                        json={"worker_id": "worker-b"}, headers=worker())
+    assert wrong.status_code == 409
+    renewed = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
+                          json={"worker_id": "worker-a"}, headers=worker())
+    assert renewed.status_code == 200
+    assert renewed.json()["status"] == "running"
+    assert renewed.json()["lease_seconds"] >= 60
