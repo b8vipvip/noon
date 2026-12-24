@@ -53,6 +53,12 @@ def main():
             task_id = int(task["id"])
             task_type = str(task["task_type"])
             payload = task.get("payload") or {}
+            try:
+                client.post(f"/api/v1/worker/tasks/{task_id}/logs",
+                            json={"worker_id": worker_id, "event_code": "TASK_STARTED",
+                                  "message": "Worker 已领取并开始处理任务"})
+            except httpx.HTTPError:
+                log.warning("could not append start log task_id=%s", task_id)
             heartbeat_stop = threading.Event()
 
             def heartbeat():
@@ -70,6 +76,12 @@ def main():
             thread.start()
             try:
                 result = execute_task(task_type, payload)
+                try:
+                    client.post(f"/api/v1/worker/tasks/{task_id}/logs",
+                                json={"worker_id": worker_id, "event_code": "TASK_HANDLER_COMPLETED",
+                                      "message": "本地任务处理器执行完成，等待状态回执"})
+                except httpx.HTTPError:
+                    log.warning("could not append completion log task_id=%s", task_id)
                 heartbeat_stop.set()
                 thread.join(timeout=2)
                 r = client.post(f"/api/v1/worker/tasks/{task_id}/complete",
@@ -80,6 +92,12 @@ def main():
                 heartbeat_stop.set()
                 thread.join(timeout=2)
                 code = str(exc) if isinstance(exc, ValueError) else "HANDLER_ERROR"
+                try:
+                    client.post(f"/api/v1/worker/tasks/{task_id}/logs",
+                                json={"worker_id": worker_id, "event_code": "TASK_HANDLER_FAILED",
+                                      "message": "任务处理器失败，错误码：" + code[:64]})
+                except httpx.HTTPError:
+                    log.warning("could not append failure log task_id=%s", task_id)
                 message = "任务参数或处理器执行失败" if code != "UNSUPPORTED_TASK_TYPE" else "任务类型不在允许列表中"
                 try:
                     r = client.post(f"/api/v1/worker/tasks/{task_id}/fail",
