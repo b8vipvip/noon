@@ -15,7 +15,8 @@
 - [ ] React 组件化控制台与完整权限管理
 - [x] 任务审批/取消状态迁移、操作审计日志和幂等创建 API
 - [x] 后端 pytest CI 工作流
-- [ ] Agent Worker 与受限任务执行引擎
+- [x] Worker 独立凭证、审批后领取、租约超时回收、完成/失败回执协议
+- [ ] 常驻 Worker 进程及任务类型白名单执行器
 - [ ] Noon 官方 API 适配器
 - [ ] FBN 采购和入仓工作流
 
@@ -41,3 +42,6 @@ ENVIRONMENT=development uvicorn app.main:app --app-dir backend --reload
 - 前端：静态中文任务工作台，令牌仅保存在浏览器 sessionStorage。
 - Docker Compose：配置已提交，但首次拉取 Docker Hub 镜像因服务器连接 registry-1.docker.io 超时而未能启动 PostgreSQL/Redis；API 暂以主机 Python venv + SQLite 运行，不能将 PostgreSQL/Redis 标记为已部署。
 - 真实管理员令牌不记录在此文档、不提交 GitHub，也不要粘贴到聊天中。后续通过安全的一次性凭证入口交付/轮换。
+
+
+Worker 协议详见 [backend/WORKER-PROTOCOL.md](backend/WORKER-PROTOCOL.md)。本版本只提供受控任务状态协议，不执行 shell 或 Noon 店铺写操作。
