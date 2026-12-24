@@ -273,9 +273,9 @@ class WorkerLog(BaseModel):
 
 
 def sanitize_log_message(message: str) -> str:
-    clean = re.sub(r"(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*", "Bearer [REDACTED]", message)
-    clean = re.sub(r"(?i)(token|password|secret|api[_-]?key)\\s*[:=]\\s*[^\\s,;]+", r"\\1=[REDACTED]", clean)
-    clean = re.sub(r"[\\r\\n\\t]+", " ", clean)
+    clean = re.sub(r"(?i)bearer\s+[A-Za-z0-9._~+/-]+=*", "Bearer [REDACTED]", message)
+    clean = re.sub(r"(?i)(token|password|secret|api[_-]?key)\s*[:=]\s*[^\s,;]+", r"\1=[REDACTED]", clean)
+    clean = re.sub(r"[\r\n\t]+", " ", clean)
     return clean[:500]
 
 
