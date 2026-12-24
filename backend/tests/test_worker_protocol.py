@@ -139,9 +139,27 @@ def test_worker_logs_are_owner_scoped_and_secrets_redacted(client):
     assert "secret2" not in message
     assert "\n" not in message
     rows = client.get(f"/api/v1/tasks/{task_id}/logs", headers=admin()).json()
-    assert len(rows) == 1
-    assert rows[0]["worker_id"] == "worker-a"
+    assert len(rows["items"]) == 1
+    assert rows["items"][0]["worker_id"] == "worker-a"
 
 
 def test_admin_task_logs_require_authentication(client):
     assert client.get("/api/v1/tasks/1/logs").status_code == 401
+
+
+def test_task_logs_use_stable_cursor_pagination(client):
+    task_id = create_approved(client)
+    client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}, headers=worker())
+    for index in range(3):
+        response = client.post(f"/api/v1/worker/tasks/{task_id}/logs",
+                               json={"worker_id": "worker-a", "event_code": "PROGRESS",
+                                     "message": f"step {index}"}, headers=worker())
+        assert response.status_code == 201
+    first = client.get(f"/api/v1/tasks/{task_id}/logs?limit=2", headers=admin()).json()
+    assert len(first["items"]) == 2
+    assert first["next_before_id"] is not None
+    second = client.get(f"/api/v1/tasks/{task_id}/logs?limit=2&before_id={first['next_before_id']}",
+                        headers=admin()).json()
+    assert len(second["items"]) == 1
+    assert second["next_before_id"] is None
+    assert first["items"][-1]["id"] > second["items"][0]["id"]
