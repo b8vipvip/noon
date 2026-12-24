@@ -44,24 +44,51 @@ Noon 当前国际卖家资料清单显示：
 
 重要：平台在开户时不要求 VAT 证书，不等于卖家后续交易不产生 VAT 义务。
 
-### 2.2 护照究竟是谁的？
+### 2.2 身份证明：护照还是中国居民身份证？
 
-Noon 的 Documents Required 页面重要说明写明：所需个人身份证明必须属于 Trade License 上列明的人；如果 ID 姓名与 Trade License 不同，需要由授权人员出具 POA，说明指定人员可代表执照持有人及其公司行事。
+截至 2026-12-24，Noon 官方帮助中心的不同页面存在**适用场景表述不完全一致**：
 
-对中国大陆公司，建议准备：
-1. 营业执照上列明的法定代表人护照信息页（通常是最直接匹配的身份文件）。
-2. 若日常操作 Seller Lab 的账号管理员不是执照列名人员，先向 Noon 确认 POA 模板、签署主体、是否需盖章/公证/翻译，再提交该管理员护照及 POA。
-3. 不要自行假定股东、董事、实际控制人或普通员工的护照可替代执照列名人员的证件。
+1. [Documents Required to Sell on noon](https://helpcenter.noon.partners/en/category/onboarding-and-registration/documents-required-to-sell-on-noon) 在 International Seller 的 UAE/KSA 表格中明确写 Passport。
+2. [Who can sell on noon?](https://helpcenter.noon.partners/en/category/onboarding-and-registration/who-can-sell-on-noon) 的 Identity Verification 部分列出：Passport (all sellers)、Saudi National ID (KSA)、Emirates ID (UAE)、Egyptian National ID (Egypt)，以及 **Chinese resident ID (for China)**。
+3. [Understanding application rejection reasons](https://helpcenter.noon.partners/en/category/onboarding-and-registration/understanding-the-application-rejections-reason-and-how-to-resolve-them) 的 Business Representative 拒绝原因部分进一步说明：Passport works everywhere；并接受 Chinese resident ID。该页还说明护照需提供完整 bio-data page，其他身份证件提供 front and back；身份文件至少应有 15 天有效期。
 
-Noon 的 Who Can Sell 页面进一步提及 Business Representative；若代表人不是 Trade License 上的 legal owner，需要 POA。由于不同帮助中心页面的术语和表述可能更新，实际提交前应向 Seller Support 确认中国营业执照中“法定代表人”是否就是其要求的 license-mentioned person，以及 POA 的确切要求。
+**对本项目的实际判断：**
+- 中国居民身份证并非网上卖家凭经验流传的未经证实说法；Noon 官方的 Who Can Sell 和 Application Rejections 页面都明确列出了 Chinese resident ID。
+- 但专门的 International Seller 文件清单仍只写 Passport，尚未在表格中明确把中国居民身份证列为国际卖家证件。
+- 因此，中国居民身份证有官方接受依据，但对于中国大陆公司注册 KSA/UAE International Seller，建议在提交前通过 seller@noon.com 或 Seller Lab 工单书面确认该证件能否用于该 Legal Entity 的 Business Representative 验证。未得到确认时，护照是更稳妥、在 International Seller 表格中明确列出的选项。
+- 如果使用中国居民身份证，按官方拒绝原因页面要求提供清晰完整的正反面扫描件；如页面要求翻译件或认证件，按审核提示补充。不要自行假定必须公证或翻译，先按 Noon 的实际要求。
+- 如果使用护照，提供完整个人资料页，姓名、照片、证件号码和有效期应清楚可见。
 
-**数据安全：** 护照、身份证、营业执照、银行账户证明、授权书均属于敏感资料。只通过 Noon 官方 Seller Lab / 官方客服安全渠道提交，不得上传到本公开仓库、Issue、PR、截图公开链接或代码仓库附件。
+### 2.3 身份证件属于谁？是否一定是公司法定代表人？
 
-### 2.3 账户与收款准备
+Noon Documents Required 页面重要说明写明：所需个人身份证明必须属于 Trade License 上列明的人；如果 ID 姓名与 Trade License 不同，需要由授权人员出具 POA，说明指定人员可代表执照持有人及其公司行事。
+
+Noon Who Can Sell 页面进一步说明，必须指定 Business Representative 管理账户；如果该代表人不是 Trade License 上列明的 legal owner，需要 POA。
+
+对中国大陆公司：
+1. 首先核对营业执照上列明的人员姓名，不要只凭口头称谓认定。
+2. 如果公司法定代表人是执照上列名人员，使用该人的护照或在 Noon 确认可用后使用其中国居民身份证。
+3. 如果实际 Seller Lab 管理员不是执照列名人员，先向 Noon 确认 POA 模板、签署主体、是否需盖章/公证/翻译，再提交管理员证件及 POA。
+4. 不要自行假定任意股东、董事、实际控制人或普通员工的证件可以替代执照列名人员的证件。
+
+### 2.4 给 Noon 的身份材料确认问题
+
+建议在正式提交前发送以下英文问题：
+
+> We are a Mainland China registered company applying as an International Seller for noon KSA and UAE. The International Seller document checklist mentions a passport, while the “Who can sell on noon?” and application rejection guidance also list Chinese resident ID as an accepted Business Representative ID. Can the Chinese resident ID card (front and back) of the person named on our Chinese business licence be used instead of a passport for our KSA/UAE International Seller Legal Entity verification? If yes, are an English translation, notarization or any additional documents required?
+
+请 Noon 书面确认：
+- 中国居民身份证能否用于中国公司 KSA International Seller；
+- 中国居民身份证能否用于中国公司 UAE International Seller；
+- 是否必须使用执照上列名的法定代表人，或可使用其他列名人员；
+- 账号管理员不是执照列名人员时的 POA 模板和签署要求；
+- 身份证是否需要英文翻译、公证或认证。
+
+### 2.5 账户与收款准备
 
 - 使用公司长期可控的业务邮箱和手机号（可接收 WhatsApp/验证码）。
 - 准备公司营业执照清晰彩色扫描件，检查经营范围、有效期和名称一致性。
-- 准备护照信息页；姓名拼写应与平台表单一致。
+- 身份证件准备：护照（国际卖家资料表格明确列出）或经 Noon 确认可接受的中国居民身份证；按证件类型提供完整页面/正反面。
 - 如使用非执照列名人员操作，准备经 Noon 确认格式的 POA。
 - 准备 Payoneer / LianLian 或 Seller Lab 当前允许的国际收款方式授权信。
 - 收款账户受益人名称、公司名称、营业执照名称和授权资料之间保持一致。
@@ -319,7 +346,7 @@ NGS 由 Noon 处理的跨境物流、关税、清关及目的国 VAT，不应重
 
 - [ ] 核对营业执照经营范围包含销售/贸易/电商/制造/分销中的适用活动。
 - [ ] 核对营业执照有效期和英文翻译/认证要求。
-- [ ] 确认执照列名人员护照；如账号管理员不同，向 Noon 获取 POA 要求。
+- [ ] 确认执照列名人员的护照或已获 Noon 确认的中国居民身份证；如账号管理员不同，向 Noon 获取 POA 要求。
 - [ ] 确认 KSA / UAE 国际卖家注册类别。
 - [ ] 确认公司收款账户/Payoneer/LianLian 可用性和名称一致性。
 - [ ] 向 Noon 书面确认中国公司参加 KSA FBN 的资格及对应的 VAT、进口商、开票结构。
@@ -380,7 +407,7 @@ Please confirm separately for KSA and UAE:
 7. How does the 5% deduction / purchase-and-resale clause in the UAE International Seller Terms apply to a Chinese company without local VAT registration?
 8. Can you provide the applicable FBN service annex, fee schedule, import process, and sample settlement/invoice flow for a Chinese seller?
 
-For identity verification, the company trade license lists its legal representative. Please confirm whether the passport of the listed legal representative is sufficient, and what POA is required if a separate employee manages the Seller Lab account.
+For identity verification, the company trade license lists its legal representative. Please confirm whether the passport or Chinese resident ID card (front and back) of the listed person is accepted for a Mainland China International Seller Legal Entity in both KSA and UAE. If a separate employee manages Seller Lab, please confirm the required POA format and whether translation or notarization is needed.
 
 We request written confirmation for both KSA and UAE before shipping inventory.
 
@@ -393,7 +420,7 @@ We request written confirmation for both KSA and UAE before shipping inventory.
 | 将本地居民 VAT 门槛套用于非居民 | 补税、罚款、账户/交易受限 | 以非居民供应责任分析，取得专业意见 |
 | FBN Importer of Record 不清楚 | 清关延误、货物扣留、税费争议 | 发货前书面确认进口商和单证 |
 | 误判 Noon 代缴 VAT | 发票/申报不合规 | 确认具体交易和合同税务结构 |
-| 身份证件姓名不匹配 | 入驻审核失败 | 执照列名人员护照；管理员不同先确认 POA |
+| 身份证件姓名不匹配 | 入驻审核失败 | 仅使用执照列名人员证件，或按 Noon 要求提供 POA |
 | 经营范围不含贸易/销售 | 注册拒绝 | 先核对营业执照经营范围 |
 | 头巾材质/尺寸描述不实 | 退货、差评、合规风险 | 样品检测、实物拍摄、准确属性 |
 | FBN 滞销库存 | 仓储和退仓成本 | 小批量、慢速补货、设置库存止损 |
@@ -418,6 +445,7 @@ We request written confirmation for both KSA and UAE before shipping inventory.
 - 供应商与采购地。
 - 是否需要 KSA/UAE VAT 注册、税务代表及进口商安排。
 - 首批预算、目标毛利、广告预算和补货点。
+- 中国居民身份证能否直接用于本公司 KSA/UAE International Seller 验证（已找到 Noon 官方接受依据，待平台书面确认适用类别）。
 
 ### 暂停条件
 只要 Noon 尚未书面确认 FBN 进口商、VAT 责任和发票结构，或当地专业税务意见尚未明确，就不要把中国库存批量发往 KSA/UAE FBN 仓。可以继续做注册资料准备、供应商询价、样品检测和 NGS 资格/条款核验。
@@ -427,7 +455,8 @@ We request written confirmation for both KSA and UAE before shipping inventory.
 ## 12. 主要官方来源
 
 - Noon 文件清单：https://helpcenter.noon.partners/en/category/onboarding-and-registration/documents-required-to-sell-on-noon
-- Noon 卖家资格：https://helpcenter.noon.partners/en/category/onboarding-and-registration/who-can-sell-on-noon
+- Noon 卖家资格及身份类型：https://helpcenter.noon.partners/en/category/onboarding-and-registration/who-can-sell-on-noon
+- Noon 申请拒绝原因及可接受证件：https://helpcenter.noon.partners/en/category/onboarding-and-registration/understanding-the-application-rejections-reason-and-how-to-resolve-them
 - Noon UAE 国际卖家条款：https://helpcenter.noon.partners/en/category/onboarding-and-registration/international-seller-terms-and-conditions-in-uae
 - Noon FBN 说明：https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/what-is-fbn-or-noon-express
 - Noon 中国 Global Shipping：https://helpcenter.noon.partners/en/category/global-selling/noon-global-shipping-program
