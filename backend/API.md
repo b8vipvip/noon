@@ -9,4 +9,4 @@
 - No Noon store write action is executed by this service yet.
 
 - `POST /api/v1/worker/tasks/{id}/logs`: worker-owned, running-task-only lifecycle log append. Event code and message are bounded; bearer/token/password/API-key patterns are redacted before storage.
-- `GET /api/v1/tasks/{id}/logs`: admin-only, newest-first bounded task log query (max 500).
+- `GET /api/v1/tasks/{id}/logs`: admin-only, newest-first bounded task log query (max 500) and cursor pagination using `before_id`/`next_before_id`.
