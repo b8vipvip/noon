@@ -24,7 +24,7 @@ def test_pricing_analysis_returns_sar_profit_and_margin():
 
 def test_pricing_rejects_invalid_rate():
     with pytest.raises(ValueError, match="INVALID_TASK_PAYLOAD"):
-        pricing_analysis({"selling_price": "100", "purchase_cost": "10", "vat_rate": "1.5"})
+        execute_task("pricing_analysis", {"selling_price": "100", "purchase_cost": "10", "vat_rate": "1.5"})
 
 
 def test_product_draft_never_claims_publishable():
