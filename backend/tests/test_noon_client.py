@@ -1,0 +1,164 @@
+import json
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from app import noon_client
+
+
+def test_credentials_are_encrypted_and_status_is_non_sensitive(tmp_path, monkeypatch):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("utf-8")
+    monkeypatch.setattr(noon_client, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(noon_client, "KEY_FILE", tmp_path / "key.fernet")
+    monkeypatch.setattr(noon_client, "CREDENTIAL_FILE", tmp_path / "credentials.enc")
+
+    result = noon_client.save_credentials({
+        "key_id": "service-key-id-123456",
+        "project_code": "PRJ688067",
+        "private_key": pem,
+    })
+
+    assert result["configured"] is True
+    assert result["project_code"] == "PRJ688067"
+    assert "private_key" not in result
+    assert noon_client.credential_status()["configured"] is True
+    ciphertext = (tmp_path / "credentials.enc").read_bytes()
+    assert pem.encode("utf-8") not in ciphertext
+    assert (tmp_path / "credentials.enc").stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "key.fernet").stat().st_mode & 0o777 == 0o600
+
+
+def test_rejects_missing_or_invalid_credential_fields():
+    try:
+        noon_client.validate_credentials({"key_id": "x", "project_code": "p", "private_key": "not-a-key"})
+    except noon_client.NoonApiError as exc:
+        assert exc.code == "INVALID_PRIVATE_KEY"
+    else:
+        raise AssertionError("invalid private key must be rejected")
+
+
+
+def test_batch_get_pricing_uses_documented_read_endpoint(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "project"))
+    def fake_request(session, method, path, payload=None):
+        calls.append((session, method, path, payload))
+        return 200, {"items": [{"partner_sku": "SHEMAGH-01", "country_code": "sa",
+                                "status": {"status_code": "OK"}, "price": 89.0}]}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+
+    result = noon_client.batch_get_pricing([
+        {"partner_sku": "SHEMAGH-01", "country_code": "sa"},
+        {"partner_sku": "SHEMAGH-01", "country_code": "ae"},
+    ])
+
+    assert result["items"][0]["price"] == 89.0
+    assert calls == [("session", "POST", "/pricing/v1/pricing/get", {"items": [
+        {"partner_sku": "SHEMAGH-01", "country_code": "sa"},
+        {"partner_sku": "SHEMAGH-01", "country_code": "ae"},
+    ]})]
+
+
+def test_product_offers_url_encodes_partner_sku(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "project"))
+    def fake_request(session, method, path, payload=None):
+        calls.append((session, method, path, payload))
+        return 200, {"offers": []}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+
+    assert noon_client.get_product_offers("SKU 01/RED") == {"offers": []}
+    assert calls == [("session", "GET", "/offer/v1/product/SKU%2001%2FRED", None)]
+
+
+def test_request_does_not_leak_upstream_error_body(monkeypatch):
+    from urllib.error import HTTPError
+    class BrokenOpener:
+        def open(self, request, timeout):
+            raise HTTPError(request.full_url, 403, "Forbidden", {}, None)
+    try:
+        noon_client._request(BrokenOpener(), "GET", "/identity/v1/whoami")
+    except noon_client.NoonApiError as exc:
+        assert exc.code == "UPSTREAM_HTTP_403"
+        assert "private" not in str(exc).lower()
+    else:
+        raise AssertionError("upstream HTTP errors must be sanitized")
+
+
+def test_content_category_attributes_uses_project_header(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path, payload, headers))
+        return 200, {"attributes": [{"attribute_code": "product_title", "is_mandatory": True}]}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    result = noon_client.list_content_category_attributes("apparel-traditional_wear-shemagh")
+    assert result["attributes"][0]["attribute_code"] == "product_title"
+    assert calls[0][4] == {"X-Project": "PRJ688067"}
+
+
+def test_content_upsert_uses_documented_endpoint_and_project_header(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((method, path, payload, headers))
+        return 200, {"sku_parent": "PARENT-1", "variants": [], "status": {"status_id": 0, "status_code": "OK"}}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-001"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/shemagh.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [{"value": "Shemagh", "language": "LANGUAGE_EN"}]}},
+    }
+    result = noon_client.upsert_content_product(payload)
+    assert result["sku_parent"] == "PARENT-1"
+    assert calls[0][0:2] == ("POST", "/content/v1/product/upsert")
+    assert calls[0][2] == payload
+    assert calls[0][3] == {"X-Project": "PRJ688067"}
+
+
+def test_content_upsert_rejects_duplicate_skus_and_missing_original_image(monkeypatch):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    payload = {
+        "skus": [{"partner_sku": "SAME"}, {"partner_sku": "SAME"}],
+        "brand": "Brand", "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/a.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [{"value": "Shemagh"}]}},
+    }
+    try:
+        noon_client.upsert_content_product(payload)
+    except noon_client.NoonApiError as exc:
+        assert exc.code == "INVALID_PRODUCT"
+        assert "重复" in exc.message
+    else:
+        raise AssertionError("duplicate partner SKU must be rejected")
+    payload["skus"] = [{"partner_sku": "NEW-SKU"}]
+    payload["images"] = []
+    try:
+        noon_client.upsert_content_product(payload)
+    except noon_client.NoonApiError as exc:
+        assert exc.code == "INVALID_PRODUCT"
+        assert "图片" in exc.message
+    else:
+        raise AssertionError("missing product image must be rejected")
+
+
+def test_get_content_uses_authenticated_session_without_project_header(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path, payload, headers))
+        return 200, {"sku_parent": "PARENT-1", "images": [], "statuses": []}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+
+    result = noon_client.get_content_product("PARENT-1")
+
+    assert result["sku_parent"] == "PARENT-1"
+    assert calls == [("session", "POST", "/content/v1/product/content/get",
+                      {"sku_parent": "PARENT-1"}, None)]

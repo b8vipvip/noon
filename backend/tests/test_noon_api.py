@@ -1,0 +1,267 @@
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.db import Base, get_db
+from app.main import app
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    testing_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(engine)
+
+    def override_db():
+        db = testing_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    from app import main
+    monkeypatch.setattr(main.settings, "environment", "test")
+    monkeypatch.setattr(main.settings, "admin_token", "noon-api-test-token")
+    app.dependency_overrides[get_db] = override_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def admin_headers():
+    return {"Authorization": "Bearer noon-api-test-token"}
+
+
+def test_noon_credentials_endpoint_requires_admin_and_never_returns_private_key(client, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "credential_status", lambda: {
+        "configured": True, "key_id_hint": "abcd…wxyz", "project_code": "PRJ123"
+    })
+    assert client.get("/api/v1/noon/credentials").status_code == 401
+    response = client.get("/api/v1/noon/credentials", headers=admin_headers())
+    assert response.status_code == 200
+    assert response.json() == {
+        "configured": True, "key_id_hint": "abcd…wxyz", "project_code": "PRJ123"
+    }
+    assert "private_key" not in response.text
+
+
+def test_noon_pricing_endpoint_validates_country_and_calls_read_adapter(client, monkeypatch):
+    from app import main
+    calls = []
+    monkeypatch.setattr(main, "batch_get_pricing", lambda items: calls.append(items) or {"items": []})
+    invalid = client.post("/api/v1/noon/pricing/get", headers=admin_headers(),
+                          json={"items": [{"partner_sku": "SKU-1", "country_code": "US"}]})
+    assert invalid.status_code == 422
+    response = client.post("/api/v1/noon/pricing/get", headers=admin_headers(),
+                           json={"items": [{"partner_sku": "SKU-1", "country_code": "sa"}]})
+    assert response.status_code == 200
+    assert calls == [[{"partner_sku": "SKU-1", "country_code": "sa"}]]
+
+
+def test_noon_offer_endpoint_rejects_invalid_sku_and_is_read_only(client, monkeypatch):
+    from app import main
+    calls = []
+    monkeypatch.setattr(main, "get_product_offers", lambda sku: calls.append(sku) or {"offers": []})
+    invalid = client.post("/api/v1/noon/offers/get", headers=admin_headers(),
+                          json={"partner_sku": "../other"})
+    assert invalid.status_code == 422
+    response = client.post("/api/v1/noon/offers/get", headers=admin_headers(),
+                           json={"partner_sku": "SHEMAGH-01"})
+    assert response.status_code == 200
+    assert response.json() == {"offers": []}
+    assert calls == ["SHEMAGH-01"]
+
+
+def test_credential_update_writes_audit_without_secret_material(client, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "save_credentials", lambda body: {
+        "configured": True, "key_id_hint": "abcd…wxyz", "project_code": "PRJ123"
+    })
+    response = client.put("/api/v1/noon/credentials", headers=admin_headers(),
+                          json={"key_id": "hidden-service-id", "project_code": "PRJ123",
+                                "private_key": "do-not-record-this-value"})
+    assert response.status_code == 200
+    events = client.get("/api/v1/audit-events", headers=admin_headers()).json()
+    event = next(item for item in events if item["action"] == "noon.credentials.updated")
+    assert event["detail"]["project_code"] == "PRJ123"
+    assert "do-not-record-this-value" not in str(event["detail"])
+    assert "hidden-service-id" not in str(event["detail"])
+
+
+def test_product_dimensions_are_saved_for_fbn_asn_preparation(client):
+    created = client.post("/api/v1/products", headers=admin_headers(), json={
+        "sku": "SHEMAGH-DIM-01", "name": "Royal Shemagh",
+        "pbarcode": "6291234567890", "length_cm": 30, "width_cm": 25,
+        "height_cm": 2.5, "weight_kg": 0.18
+    })
+    assert created.status_code == 201
+    product = created.json()
+    assert product["length_cm"] == "30.00"
+    assert product["weight_kg"] == "0.180"
+    updated = client.put(f"/api/v1/products/{product['id']}/dimensions", headers=admin_headers(),
+                         json={"length_cm": 31.5, "weight_kg": 0.2})
+    assert updated.status_code == 200
+    assert updated.json()["length_cm"] == "31.50"
+    assert updated.json()["width_cm"] == "25.00"
+    assert updated.json()["weight_kg"] == "0.200"
+
+
+def test_product_dimensions_reject_non_positive_values(client):
+    response = client.post("/api/v1/products", headers=admin_headers(), json={
+        "sku": "SHEMAGH-DIM-02", "name": "Invalid dimension", "length_cm": 0
+    })
+    assert response.status_code == 422
+
+
+def test_fbn_asn_readiness_reports_missing_dimensions_and_local_stock(client):
+    created = client.post("/api/v1/products", headers=admin_headers(), json={
+        "sku": "SHEMAGH-PRECHECK-01", "name": "Shemagh", "pbarcode": "6291234567891",
+        "length_cm": 30, "width_cm": 25, "height_cm": 2, "weight_kg": 0.18
+    })
+    product_id = created.json()["id"]
+    response = client.post("/api/v1/fbn/asn-readiness", headers=admin_headers(), json={
+        "items": [{"product_id": product_id, "quantity": 10}]
+    })
+    assert response.status_code == 200
+    result = response.json()
+    assert result["workflow"] == "FBN_ASN_PREPARATION_ONLY"
+    assert result["creates_or_submits_asn"] is False
+    assert result["ready"] is False
+    assert result["items"][0]["local_on_hand"] == 0
+    assert any("低于计划入仓数量" in message for message in result["items"][0]["warnings"])
+
+
+def test_fbn_asn_readiness_rejects_unknown_product_id(client):
+    response = client.post("/api/v1/fbn/asn-readiness", headers=admin_headers(), json={
+        "items": [{"product_id": 999999, "quantity": 10}]
+    })
+    assert response.status_code == 200
+    assert response.json()["items"][0]["ready"] is False
+    assert response.json()["items"][0]["errors"] == ["商品 SKU 不存在"]
+
+
+def test_content_category_and_attribute_discovery(client, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "list_content_categories", lambda: {
+        "categories": ["apparel-traditional_wear-shemagh"]
+    })
+    monkeypatch.setattr(main, "list_content_category_attributes", lambda code: {
+        "category_code": code,
+        "attributes": [
+            {"attribute_code": "product_title", "is_mandatory": True},
+            {"attribute_code": "department", "is_mandatory": True},
+        ],
+    })
+    categories = client.post("/api/v1/noon/content/categories/list", headers=admin_headers())
+    assert categories.status_code == 200
+    assert "apparel-traditional_wear-shemagh" in categories.json()["categories"]
+    attrs = client.post("/api/v1/noon/content/category-attributes", headers=admin_headers(),
+                        json={"category_code": "apparel-traditional_wear-shemagh"})
+    assert attrs.status_code == 200
+    assert len(attrs.json()["attributes"]) == 2
+    invalid = client.post("/api/v1/noon/content/category-attributes", headers=admin_headers(),
+                          json={"category_code": "../invalid"})
+    assert invalid.status_code == 422
+
+
+def test_content_product_submit_and_status_are_audited(client, monkeypatch):
+    from app import main
+    calls = []
+    monkeypatch.setattr(main, "upsert_content_product", lambda payload: calls.append(payload) or {
+        "sku_parent": "NOONPARENT1",
+        "variants": [{"partner_sku": "NB-SHEMAGH-001", "sku": "N123"}],
+        "status": {"status_id": 0, "status_code": "OK", "message": ""},
+    })
+    monkeypatch.setattr(main, "get_content_product", lambda parent: {
+        "sku_parent": parent, "statuses": [{"language": "LANGUAGE_EN", "overall_status": "OVERALL_STATUS_INACTIVE"}]
+    })
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-001"}],
+        "brand": "Example Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://images.example.test/shemagh.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [
+            {"value": "Men's Shemagh", "language": "LANGUAGE_EN"},
+            {"value": "شماغ رجالي", "language": "LANGUAGE_AR"},
+        ]}},
+    }
+    response = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert response.status_code == 200
+    assert response.json()["sku_parent"] == "NOONPARENT1"
+    assert response.json()["accepted"] is True
+    assert calls == [payload]
+    status = client.post("/api/v1/noon/content/products/status", headers=admin_headers(),
+                         json={"sku_parent": "NOONPARENT1"})
+    assert status.status_code == 200
+    assert status.json()["statuses"][0]["overall_status"] == "OVERALL_STATUS_INACTIVE"
+    events = client.get("/api/v1/audit-events", headers=admin_headers()).json()
+    assert any(e["action"] == "noon.content_product.submitted" for e in events)
+
+
+def test_content_product_submission_rejects_bad_payload_before_upstream(client, monkeypatch):
+    from app import main
+    def reject_payload(payload):
+        raise main.NoonApiError("INVALID_PRODUCT", "商品必须至少包含一张自有商品主图")
+    monkeypatch.setattr(main, "upsert_content_product", reject_payload)
+    response = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json={
+        "skus": [{"partner_sku": "NB-SHEMAGH-001"}],
+        "brand": "Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [],
+        "attributes": {"product_title": {"values": [{"value": "Title"}]}},
+    })
+    assert response.status_code == 422
+    assert "主图" in response.text
+
+
+def test_content_product_submit_blocks_reusing_previously_submitted_partner_sku(client, monkeypatch):
+    from app import main
+    calls = []
+    monkeypatch.setattr(main, "upsert_content_product", lambda payload: calls.append(payload) or {
+        "sku_parent": "PARENT-1", "variants": [], "status": {"status_id": 0, "status_code": "OK"}
+    })
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-REUSED"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/item.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [{"value": "Shemagh", "language": "LANGUAGE_EN"}]}},
+    }
+    first = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert first.status_code == 200
+    second = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert second.status_code == 409
+    assert second.json()["detail"]["code"] == "PARTNER_SKU_ALREADY_SUBMITTED"
+    assert len(calls) == 1
+
+
+def test_noon_product_image_upload_accepts_raster_and_rejects_svg(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "NOON_PRODUCT_IMAGE_DIR", tmp_path)
+    png = b"\x89PNG\r\n\x1a\n" + b"test-image-data"
+    response = client.post("/api/v1/noon/product-images", headers=admin_headers(),
+                           files={"file": ("supplier-photo.png", png, "image/png")})
+    assert response.status_code == 201
+    result = response.json()
+    assert result["url"].startswith("https://noon.numbot.cn/product-images/")
+    assert result["mime"] == "image/png"
+    saved = tmp_path / result["filename"]
+    assert saved.read_bytes() == png
+    assert saved.stat().st_mode & 0o777 == 0o644
+    invalid = client.post("/api/v1/noon/product-images", headers=admin_headers(),
+                          files={"file": ("fake.svg", b"<svg/>", "image/svg+xml")})
+    assert invalid.status_code == 415
+
+
+def test_noon_product_image_upload_enforces_size_limit(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "NOON_PRODUCT_IMAGE_DIR", tmp_path)
+    oversized = b"\x89PNG\r\n\x1a\n" + b"x" * (main.NOON_PRODUCT_IMAGE_MAX_BYTES + 1)
+    response = client.post("/api/v1/noon/product-images", headers=admin_headers(),
+                           files={"file": ("large.png", oversized, "image/png")})
+    assert response.status_code == 413
