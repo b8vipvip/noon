@@ -512,20 +512,26 @@ def receive_purchase_order(order_id: int, body: PurchaseReceipt,
         if receipt.purchase_order_line_id in requested:
             raise HTTPException(status_code=422, detail="同一收货单不能重复提交同一采购明细")
         requested[receipt.purchase_order_line_id] = receipt.quantity
-    for line_id, quantity in requested.items():
-        line = lines[line_id]
-        if line.received_quantity + quantity > line.quantity:
-            raise HTTPException(status_code=409, detail="收货数量超过采购数量")
     for index, (line_id, quantity) in enumerate(requested.items()):
         line = lines[line_id]
-        line.received_quantity += quantity
+        changed = db.execute(update(PurchaseOrderLine).where(
+            PurchaseOrderLine.id == line_id,
+            PurchaseOrderLine.purchase_order_id == order_id,
+            PurchaseOrderLine.received_quantity + quantity <= PurchaseOrderLine.quantity
+        ).values(received_quantity=PurchaseOrderLine.received_quantity + quantity))
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="收货数量超过采购数量或采购明细已被并发更新")
         db.add(InventoryMovement(
             product_id=line.product_id, quantity_delta=quantity, movement_type="purchase_receipt",
             reference_type="purchase_order", reference_id=order_id,
             idempotency_key=idempotency_key if index == 0 else f"{idempotency_key}:{line_id}",
             note=body.note
         ))
-    complete = all(line.received_quantity == line.quantity for line in lines.values())
+    db.flush()
+    refreshed_lines = db.scalars(select(PurchaseOrderLine).where(
+        PurchaseOrderLine.purchase_order_id == order_id)).all()
+    complete = all(line.received_quantity == line.quantity for line in refreshed_lines)
     order.status = "received" if complete else "partially_received"
     audit(db, None, "purchase_order.received", previous_status, order.status,
           {"purchase_order_id": order_id, "received_lines": len(requested)})
