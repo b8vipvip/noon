@@ -296,12 +296,17 @@ def append_worker_log(task_id: int, body: WorkerLog, db: Session = Depends(get_d
 
 
 @app.get("/api/v1/tasks/{task_id}/logs", dependencies=[Depends(require_admin)])
-def list_task_logs(task_id: int, limit: int = 100, db: Session = Depends(get_db)):
+def list_task_logs(task_id: int, limit: int = 100, before_id: int | None = None, db: Session = Depends(get_db)):
     if db.get(Task, task_id) is None:
         raise HTTPException(status_code=404, detail="任务不存在")
     limit = max(1, min(limit, 500))
-    rows = db.scalars(select(TaskLog).where(TaskLog.task_id == task_id)
-                      .order_by(TaskLog.id.desc()).limit(limit)).all()
-    return [{"id": row.id, "task_id": row.task_id, "worker_id": row.worker_id,
-             "event_code": row.event_code, "message": row.message, "created_at": row.created_at}
-            for row in rows]
+    query = select(TaskLog).where(TaskLog.task_id == task_id)
+    if before_id is not None:
+        query = query.where(TaskLog.id < before_id)
+    rows = db.scalars(query.order_by(TaskLog.id.desc()).limit(limit + 1)).all()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    items = [{"id": row.id, "task_id": row.task_id, "worker_id": row.worker_id,
+              "event_code": row.event_code, "message": row.message, "created_at": row.created_at}
+             for row in rows]
+    return {"items": items, "next_before_id": rows[-1].id if has_more and rows else None}
