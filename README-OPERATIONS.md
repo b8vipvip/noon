@@ -81,3 +81,14 @@ FBN ASN 预检批次：新增 `/api/v1/fbn/asn-readiness` 与控制台预检界�
 
 
 真实 Noon Service Account 联调验收（2026-12-24）：服务器加密凭证实际解密成功，Project Code `PRJ688067`，JWT RS256 登录成功，Noon `/identity/v1/whoami` 返回成功；凭证标识仅记录脱敏值 `noon…7f46`。此项从待办移除。下一阶段真实商品 Offer/价格查询需先有 Noon Seller Lab 中实际创建/关联的 Partner SKU；当前本地 products 表为空，不以目录商品 ID 猜测 Partner SKU。
+
+
+## 2026-12-24 Noon Content API 商品创建与图片上传
+- [x] 真实 Noon API 读取 6815 个目录类目及 Shemagh 类目 51 个属性。
+- [x] 控制台新增 Shemagh 商品目录创建表单：Partner SKU、品牌、英文/阿拉伯语标题、经核实属性、Noon 官方类目。
+- [x] 新增供应商自有图片安全上传：JPEG/PNG/WebP，最大 8 MB，校验文件签名、随机文件名、审计记录。
+- [x] 图片只通过 /product-images/ Nginx alias 公布；服务凭证与数据库目录仍不对公网开放。
+- [x] 商品 Partner SKU 重复提交防护，避免把新建流程误用成已有 listing 更新。
+- [x] API 与图片公网读取在生产域名完成实测；48 项后端测试通过。
+- [ ] 等待提供实际商品图片、品牌/无品牌值和准确规格后，提交第一条真实 Noon 商品目录记录。
+- [ ] 商品创建成功后查询 GetContent，跟踪图片审核、完整度与 QC；再单独准备 KSA 价格/Offer，不自动写价格或库存。
