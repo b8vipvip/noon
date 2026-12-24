@@ -19,6 +19,7 @@
 - [x] Worker API 协议已部署（0.3.0），独立凭证未配置时返回 503，保持 fail-closed
 - [x] 常驻 Worker 进程、systemd 单元、租约心跳和优雅退出
 - [x] 任务类型白名单及本地确定性处理器（商品草稿/利润估算/库存检查/证据摘要）
+- [x] 任务日志脱敏、限长和游标分页读取
 - [ ] 真实 Noon API 只读适配器
 - [ ] Noon 官方 API 适配器
 - [ ] FBN 采购和入仓工作流
@@ -52,9 +53,11 @@ Worker 协议详见 [backend/WORKER-PROTOCOL.md](backend/WORKER-PROTOCOL.md)。�
 ## Worker API 部署验证（2026-12-24）
 
 - API 版本 0.3.0 已部署，启动时对 SQLite 进行幂等字段、Worker 租约字段的增量迁移。
-- Worker 独立令牌未配置时，领取接口实测返回 HTTP 503；不会错误地复用管理员令牌。
+- Worker 使用独立 WORKER_TOKEN，凭证与管理员令牌分离，均仅存服务器权限受控文件。
 - Worker 任务领取仅限 approved 状态；支持租约超时回收、attempt_count、完成/失败回执及 Worker 身份审计。
-- 服务器完整 pytest：8 passed。GitHub Actions CI 的 PYTHONPATH 修复已提交；Hosted Actions 当前排队中。
+- 服务器完整 pytest：17 passed。Worker systemd 服务已运行，使用本机回环 API。
 
 
 Worker 执行器见 [backend/worker/README.md](backend/worker/README.md)。任务处理器只执行本地确定性计算/草稿整理，不访问 Noon 店铺、不执行任意命令，也不自动发布商品。
+
+任务执行日志接口支持 worker 身份校验、Bearer/Token/Password/Secret/API Key 脱敏、500 字符上限及 before_id 游标分页。前端任务列表提供日志展开入口。
