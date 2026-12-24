@@ -50,6 +50,8 @@ def main() -> int:
         raise SystemExit("Duplicate HTML id attributes: " + ", ".join(duplicates))
     if not parser.inline_scripts:
         raise SystemExit("Dashboard must contain its application script")
+    if "JSON.stringify({fields:Object.fromEntries(required)}" in source:
+        raise SystemExit("Noon CreateExport params must be flat; do not nest fields under params.fields")
 
     node = shutil.which("node")
     if node:

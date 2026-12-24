@@ -90,3 +90,6 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 - POST /api/v1/noon/reports/exports — create an official Noon export using POST /impex/v1/export/create. Requires explicit `confirm: true`; request parameters are bounded and the export code is audited/persisted.
 - POST /api/v1/noon/reports/exports/{export_code}/refresh — query POST /impex/v1/export/status, persist the status and return the current download URL to the authenticated admin.
 - The export category list is authoritative for the connected project. Do not assume a sales/orders category exists until the API returns it. Official report export creation is a live Noon write that creates a report job; it does not alter listings, price, stock or orders.
+
+
+Noon Reports parameter shape: the category response's `params.fields` object is a field schema. The `CreateExport` request's `params` value itself must be a flat object keyed by those field names, e.g. `{"from_date":"2026-12-23","to_date":"2026-12-23"}`; do not wrap request values in another `fields` object. A live one-day FBN order export completed successfully with this flat shape.

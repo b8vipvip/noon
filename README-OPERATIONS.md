@@ -126,3 +126,6 @@ Noon Reports API integration:
 - [x] Persist export codes and statuses; refresh status and surface the official download URL.
 - [x] Keep report categories account-driven; never assume that a FBN sales/orders export exists before Noon returns that category.
 - [x] Backend regression suite: 62 passed.
+
+
+Live FBN order export acceptance: the connected Noon account accepted a one-day `noon_noonoms_ordersexport` request and returned `COMPLETE` plus a download URL. The export job is recorded locally; the report contents were not downloaded to avoid handling buyer personal data. Important: category `params.fields` is a schema; CreateExport `params` must contain the field values directly (flat object), not nested under `fields`.
