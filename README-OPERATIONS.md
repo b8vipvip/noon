@@ -61,3 +61,9 @@ Worker 协议详见 [backend/WORKER-PROTOCOL.md](backend/WORKER-PROTOCOL.md)。�
 Worker 执行器见 [backend/worker/README.md](backend/worker/README.md)。任务处理器只执行本地确定性计算/草稿整理，不访问 Noon 店铺、不执行任意命令，也不自动发布商品。
 
 任务执行日志接口支持 worker 身份校验、Bearer/Token/Password/Secret/API Key 脱敏、500 字符上限及 before_id 游标分页。前端任务列表提供日志展开入口。
+
+## 数据库迁移工具（2026-12-24）
+
+- 新增 `backend/scripts/migrate_sqlite_to_postgres.py`：先在线备份 SQLite，拒绝非空 PostgreSQL 目标库，支持 dry-run、批量写入、表级行数与 SHA-256 校验、主键序列恢复。
+- 工具不会删除或修改 SQLite 源库，也不会切换线上 `DATABASE_URL`。必须在维护窗口停止写入并执行最终迁移；当前生产继续使用 SQLite。
+- 服务端完整测试：22 passed。尚未执行生产 PostgreSQL 迁移，避免在数据库容器未部署和无回滚验证的情况下切换。

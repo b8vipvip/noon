@@ -1,0 +1,26 @@
+# SQLite → PostgreSQL migration
+
+This tool is deliberately non-destructive. It never deletes or edits the SQLite source and never changes the application's `DATABASE_URL`.
+
+## Safety contract
+- Requires a file-backed SQLite source and PostgreSQL target.
+- Creates a SQLite online backup before reading source data.
+- Refuses any target that already contains tables.
+- Supports bounded batches (1–5000 rows).
+- Verifies every copied table using row counts and deterministic SHA-256 checksums.
+- Preserves integer primary-key sequence counters.
+- Does not switch the live API or stop services.
+- If verification fails, keep the API on SQLite and investigate; the source and backup remain available.
+
+## Usage
+Run on the server using the existing Python virtual environment:
+
+```bash
+cd /opt/noon-ops
+sudo -u root .venv/bin/python backend/scripts/migrate_sqlite_to_postgres.py \
+  --source 'sqlite:////var/lib/noon-ops/noon_ops.db' \
+  --target 'postgresql+psycopg://noon_ops:REDACTED@127.0.0.1:5432/noon_ops' \
+  --backup-dir /var/backups/noon-ops
+```
+
+Use `--dry-run` first. Supply credentials through a protected environment or secret manager in production; do not place real passwords in shell history. A successful copy still requires a separate maintenance-window cutover: stop API/worker writes, rerun migration to a fresh empty target or take a final delta strategy, compare the report, update `DATABASE_URL`, restart services, verify health and representative records, and retain SQLite for rollback. This script alone does not implement live dual-write or delta replication.
