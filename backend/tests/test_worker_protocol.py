@@ -119,3 +119,29 @@ def test_worker_heartbeat_requires_current_owner(client):
     assert renewed.status_code == 200
     assert renewed.json()["status"] == "running"
     assert renewed.json()["lease_seconds"] >= 60
+
+
+def test_worker_logs_are_owner_scoped_and_secrets_redacted(client):
+    task_id = create_approved(client)
+    client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}, headers=worker())
+    wrong = client.post(f"/api/v1/worker/tasks/{task_id}/logs",
+                        json={"worker_id": "worker-b", "event_code": "TASK_STARTED",
+                              "message": "started"}, headers=worker())
+    assert wrong.status_code == 409
+    logged = client.post(f"/api/v1/worker/tasks/{task_id}/logs",
+                         json={"worker_id": "worker-a", "event_code": "TASK_STARTED",
+                               "message": "Bearer abc123 token=secret-value password:secret2\ncontinued"},
+                         headers=worker())
+    assert logged.status_code == 201
+    message = logged.json()["message"]
+    assert "abc123" not in message
+    assert "secret-value" not in message
+    assert "secret2" not in message
+    assert "\n" not in message
+    rows = client.get(f"/api/v1/tasks/{task_id}/logs", headers=admin()).json()
+    assert len(rows) == 1
+    assert rows[0]["worker_id"] == "worker-a"
+
+
+def test_admin_task_logs_require_authentication(client):
+    assert client.get("/api/v1/tasks/1/logs").status_code == 401
