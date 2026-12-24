@@ -13,7 +13,9 @@
 - [ ] PostgreSQL / Redis 容器部署（Docker Hub 当前连接超时，暂用服务器本机 SQLite 运行 API）
 - [x] 中文 Web 控制台基础版（会话内令牌登录、任务创建/列表）已部署
 - [ ] React 组件化控制台与完整权限管理
-- [ ] Agent Worker 与审批状态机
+- [x] 任务审批/取消状态迁移、操作审计日志和幂等创建 API
+- [x] 后端 pytest CI 工作流
+- [ ] Agent Worker 与受限任务执行引擎
 - [ ] Noon 官方 API 适配器
 - [ ] FBN 采购和入仓工作流
 
