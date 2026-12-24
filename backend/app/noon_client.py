@@ -1,0 +1,259 @@
+import json
+import os
+import tempfile
+import time
+import uuid
+from http.cookiejar import CookieJar
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPCookieProcessor, Request, build_opener
+
+import jwt
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+DATA_DIR = Path(os.getenv("NOON_DATA_DIR", "/var/lib/noon-ops"))
+KEY_FILE = DATA_DIR / "noon-credentials.fernet"
+CREDENTIAL_FILE = DATA_DIR / "noon-credentials.enc"
+BASE_URL = "https://noon-api-gateway.noon.partners"
+USER_AGENT = "RoyalGhutrahOps/0.1"
+
+
+class NoonApiError(Exception):
+    def __init__(self, code: str, message: str):
+        self.code = code
+        self.message = message
+        super().__init__(message)
+
+
+def _fernet() -> Fernet:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if not KEY_FILE.exists():
+        key = Fernet.generate_key()
+        fd, temp_name = tempfile.mkstemp(prefix=".noon-key-", dir=DATA_DIR)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(key)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temp_name, KEY_FILE)
+            except FileExistsError:
+                pass
+        finally:
+            try:
+                os.unlink(temp_name)
+            except FileNotFoundError:
+                pass
+    os.chmod(KEY_FILE, 0o600)
+    return Fernet(KEY_FILE.read_bytes())
+
+
+def validate_credentials(raw: dict) -> dict:
+    if not isinstance(raw, dict):
+        raise NoonApiError("INVALID_CREDENTIALS", "凭证文件必须是 JSON 对象")
+    key_id = str(raw.get("key_id", "")).strip()
+    project_code = str(raw.get("project_code", "")).strip()
+    private_key = raw.get("private_key")
+    if not key_id or not project_code or not isinstance(private_key, str):
+        raise NoonApiError("INVALID_CREDENTIALS", "缺少 key_id、project_code 或 private_key 字段")
+    if len(key_id) > 256 or len(project_code) > 128 or len(private_key) > 24000:
+        raise NoonApiError("INVALID_CREDENTIALS", "凭证字段长度超出允许范围")
+    try:
+        parsed = serialization.load_pem_private_key(private_key.encode("utf-8"), password=None)
+    except Exception:
+        raise NoonApiError("INVALID_PRIVATE_KEY", "private_key 不是有效的 PEM 私钥") from None
+    if not isinstance(parsed, rsa.RSAPrivateKey):
+        raise NoonApiError("INVALID_PRIVATE_KEY", "Noon Service Account 要求 RSA 私钥")
+    return {"key_id": key_id, "project_code": project_code, "private_key": private_key}
+
+
+def key_id_hint(value: str) -> str:
+    return value[:4] + "…" + value[-4:] if len(value) > 10 else "已配置"
+
+
+def save_credentials(raw: dict) -> dict:
+    credentials = validate_credentials(raw)
+    encrypted = _fernet().encrypt(json.dumps(credentials, separators=(",", ":")).encode("utf-8"))
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=".noon-credentials-", dir=DATA_DIR)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(encrypted)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, CREDENTIAL_FILE)
+        os.chmod(CREDENTIAL_FILE, 0o600)
+    finally:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+    return {"configured": True, "key_id_hint": key_id_hint(credentials["key_id"]),
+            "project_code": credentials["project_code"]}
+
+
+def credential_status() -> dict:
+    if not CREDENTIAL_FILE.exists():
+        return {"configured": False}
+    try:
+        raw = json.loads(_fernet().decrypt(CREDENTIAL_FILE.read_bytes()).decode("utf-8"))
+        return {"configured": True, "key_id_hint": key_id_hint(raw["key_id"]),
+                "project_code": raw["project_code"]}
+    except Exception:
+        return {"configured": False, "error": "凭证存储无法解密，请重新录入"}
+
+
+def _credentials() -> dict:
+    if not CREDENTIAL_FILE.exists():
+        raise NoonApiError("NOT_CONFIGURED", "尚未录入 Noon Service Account 凭证")
+    try:
+        return json.loads(_fernet().decrypt(CREDENTIAL_FILE.read_bytes()).decode("utf-8"))
+    except Exception:
+        raise NoonApiError("CREDENTIAL_STORE_ERROR", "凭证存储解密失败") from None
+
+
+def _request(opener, method: str, path: str, payload: dict | None = None, headers: dict | None = None):
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    request_headers = {
+        "User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json",
+    }
+    if headers:
+        request_headers.update(headers)
+    request = Request(BASE_URL + path, data=body, method=method, headers=request_headers)
+    try:
+        with opener.open(request, timeout=20) as response:
+            content = response.read(2 * 1024 * 1024)
+            return response.status, json.loads(content.decode("utf-8")) if content else {}
+    except HTTPError as exc:
+        raise NoonApiError("UPSTREAM_HTTP_" + str(exc.code), "Noon API 返回 HTTP " + str(exc.code)) from None
+    except (URLError, TimeoutError):
+        raise NoonApiError("UPSTREAM_UNAVAILABLE", "无法连接 Noon API，请检查服务器网络后重试") from None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon API 返回了无法解析的响应") from None
+
+
+def authenticated_session():
+    credentials = _credentials()
+    token = jwt.encode({"sub": credentials["key_id"], "iat": int(time.time()),
+                        "jti": str(uuid.uuid4())}, credentials["private_key"], algorithm="RS256")
+    opener = build_opener(HTTPCookieProcessor(CookieJar()))
+    _request(opener, "POST", "/identity/public/v1/api/login", {
+        "token": token, "default_project_code": credentials["project_code"],
+    })
+    return opener, credentials["project_code"]
+
+
+def test_connection() -> dict:
+    opener, project_code = authenticated_session()
+    _, identity = _request(opener, "GET", "/identity/v1/whoami")
+    return {"authenticated": True, "project_code": project_code, "identity": identity}
+
+
+def list_warehouses(fulfillment_system_code: str | None = None) -> dict:
+    opener, _ = authenticated_session()
+    payload = {"next_token": "", "filters": {}}
+    if fulfillment_system_code:
+        payload["filters"]["fulfillment_system_code"] = fulfillment_system_code
+    warehouses, next_token, pages = [], "", 0
+    while pages < 10:
+        payload["next_token"] = next_token
+        _, result = _request(opener, "POST", "/warehouse-platform/v1/warehouses/list", payload)
+        warehouses.extend(result.get("warehouses", []))
+        next_token = result.get("next_token") or ""
+        pages += 1
+        if not next_token:
+            break
+    return {"warehouses": warehouses, "pages": pages, "has_more": bool(next_token)}
+
+
+def batch_get_pricing(items: list[dict]) -> dict:
+    opener, _ = authenticated_session()
+    _, result = _request(opener, "POST", "/pricing/v1/pricing/get", {"items": items})
+    return result
+
+
+def get_product_offers(partner_sku: str) -> dict:
+    from urllib.parse import quote
+
+    opener, _ = authenticated_session()
+    safe_sku = quote(partner_sku, safe="")
+    _, result = _request(opener, "GET", f"/offer/v1/product/{safe_sku}")
+    return result
+
+
+# Content API: category discovery, product submission and listing review status.
+def list_content_categories() -> dict:
+    opener, _ = authenticated_session()
+    _, result = _request(opener, "POST", "/content/v1/categories/list", {})
+    categories = result.get("categories")
+    if not isinstance(categories, list):
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Content API 未返回有效类目列表")
+    return {"categories": categories}
+
+
+def list_content_category_attributes(category_code: str) -> dict:
+    opener, project_code = authenticated_session()
+    _, result = _request(opener, "POST", "/content/v1/categories/attributes/list",
+                         {"category_code": category_code}, {"X-Project": project_code})
+    attributes = result.get("attributes")
+    if not isinstance(attributes, list):
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Content API 未返回有效类目属性")
+    return {"category_code": category_code, "attributes": attributes}
+
+
+def upsert_content_product(payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise NoonApiError("INVALID_PRODUCT", "商品资料必须是 JSON 对象")
+    skus = payload.get("skus")
+    if not isinstance(skus, list) or not 1 <= len(skus) <= 50:
+        raise NoonApiError("INVALID_PRODUCT", "商品必须包含 1–50 个 SKU 变体")
+    seen = set()
+    for item in skus:
+        if not isinstance(item, dict):
+            raise NoonApiError("INVALID_PRODUCT", "SKU 变体格式不正确")
+        partner_sku = item.get("partner_sku")
+        if not isinstance(partner_sku, str) or not partner_sku.strip() or len(partner_sku) > 128:
+            raise NoonApiError("INVALID_PRODUCT", "每个 SKU 都必须包含有效 partner_sku")
+        if partner_sku in seen:
+            raise NoonApiError("INVALID_PRODUCT", "同一商品中的 partner_sku 不能重复")
+        seen.add(partner_sku)
+    category = payload.get("category")
+    if not isinstance(category, str) or not category.strip():
+        raise NoonApiError("INVALID_PRODUCT", "必须选择 Noon 官方类目")
+    brand = payload.get("brand")
+    if not isinstance(brand, str) or not brand.strip():
+        raise NoonApiError("INVALID_PRODUCT", "必须提供真实品牌名称；无品牌商品请按 Noon 类目规则选择无品牌选项")
+    images = payload.get("images", [])
+    if not isinstance(images, list) or not 1 <= len(images) <= 20:
+        raise NoonApiError("INVALID_PRODUCT", "商品图片列表格式不正确")
+    for image in images:
+        url = image.get("url") if isinstance(image, dict) else None
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise NoonApiError("INVALID_PRODUCT", "商品图片必须使用可公开访问的 HTTPS 图片地址")
+    attributes = payload.get("attributes")
+    if not isinstance(attributes, dict) or "product_title" not in attributes:
+        raise NoonApiError("INVALID_PRODUCT", "必须提供商品标题属性")
+    opener, project_code = authenticated_session()
+    _, result = _request(opener, "POST", "/content/v1/product/upsert", payload,
+                         {"X-Project": project_code})
+    status = result.get("status") or {}
+    if not isinstance(status, dict):
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 商品创建接口返回的状态格式无效")
+    if status.get("status_id") not in (0, 3):
+        raise NoonApiError("CONTENT_SUBMISSION_REJECTED", str(status.get("message") or "Noon 未接受商品资料")[:400])
+    if not result.get("sku_parent"):
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 未返回 sku_parent，无法确认商品是否已创建")
+    return result
+
+
+def get_content_product(sku_parent: str) -> dict:
+    if not isinstance(sku_parent, str) or not sku_parent.strip() or len(sku_parent) > 128:
+        raise NoonApiError("INVALID_SKU_PARENT", "sku_parent 格式不正确")
+    opener, project_code = authenticated_session()
+    _, result = _request(opener, "POST", "/content/v1/product/content/get",
+                         {"sku_parent": sku_parent}, {"X-Project": project_code})
+    return result
