@@ -107,6 +107,16 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <div class="row" style="margin-top:10px"><button id="fbnPlanCreate">创建本地入仓计划</button><button class="secondary" id="fbnPlanRefresh">刷新计划</button></div>
 <div id="fbnPlanMsg" class="small muted"></div><div id="fbnPlans" style="margin-top:10px">加载中…</div>
 </section>
+<section class="card" id="reportWorkbench">
+<div class="section-head"><h2>运营报表与对账导出</h2><span class="small muted">CSV · Excel 兼容 UTF-8 BOM</span></div>
+<div class="row">
+<button class="secondary" id="exportProducts">导出商品 SKU</button>
+<button class="secondary" id="exportPurchaseOrders">导出采购单</button>
+<button class="secondary" id="exportFbnPlans">导出 FBN 入仓计划</button>
+<button class="secondary" id="exportProfitScenarios">导出利润方案</button>
+</div>
+<div id="reportMsg" class="small muted" style="margin-top:8px">导出仅读取本地运营数据，不会更改 Noon 店铺资料。</div>
+</section>
 <section class="card"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
 <footer class="sub" style="padding:22px 2px">安全边界：商品目录提交是独立的真实 Noon 写操作；价格、库存、订单和正式 FBN ASN 写操作仍未开放。采购与库存只在本地登记并保留审批/审计记录。</footer>
 </main>
@@ -233,5 +243,20 @@ $("fbnPlanCreate").onclick=async()=>{
     $("fbnPlanNo").value="";loadAdvanced();
   }catch(e){box.textContent="创建失败："+e.message}
 };
+
+async function downloadReport(path,filename){
+  const box=$("reportMsg");box.textContent="正在生成 "+filename+"…";
+  try{
+    const response=await fetch(path,{headers:{"Authorization":"Bearer "+auth}});
+    if(!response.ok)throw Error("HTTP "+response.status+" · "+(await response.text()));
+    const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+    link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+    box.textContent=filename+" 已生成并下载。";
+  }catch(e){box.textContent="导出失败："+e.message}
+}
+$("exportProducts").onclick=()=>downloadReport("/api/v1/reports/products.csv","noon-products.csv");
+$("exportPurchaseOrders").onclick=()=>downloadReport("/api/v1/reports/purchase-orders.csv","noon-purchase-orders.csv");
+$("exportFbnPlans").onclick=()=>downloadReport("/api/v1/reports/fbn-inbound-plans.csv","noon-fbn-inbound-plans.csv");
+$("exportProfitScenarios").onclick=()=>downloadReport("/api/v1/reports/profit-scenarios.csv","noon-profit-scenarios.csv");
 </script>
 </body></html>

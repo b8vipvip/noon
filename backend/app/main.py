@@ -1,5 +1,7 @@
 import sys
 sys.path.insert(0, "/var/lib/noon-ops/python-packages")
+import csv
+import io
 import json
 import os
 import re
@@ -11,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, inspect, select, update
 from sqlalchemy.exc import IntegrityError
@@ -1104,3 +1106,88 @@ def dashboard_summary(db: Session = Depends(get_db)):
         "live_order_sync_note": "订单 API 尚未接入；当前数字仅反映本地采购、库存和任务记录。",
         "generated_at": datetime.now(timezone.utc).isoformat()
     }
+
+
+# CSV exports for reconciliation and offline bookkeeping. All exports are read-only.
+def _csv_download(filename: str, columns: list[str], rows: list[list[Any]]) -> Response:
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    writer.writerows(rows)
+    return Response(
+        content="\ufeff" + buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
+
+
+@app.get("/api/v1/reports/products.csv", dependencies=[Depends(require_admin)])
+def export_products_csv(db: Session = Depends(get_db)):
+    products = db.scalars(select(Product).order_by(Product.sku)).all()
+    rows = [[p.sku, p.name, p.category, p.material, p.size, p.color_or_pattern, p.pbarcode,
+             p.length_cm, p.width_cm, p.height_cm, p.weight_kg, p.status] for p in products]
+    return _csv_download("noon-products.csv", [
+        "partner_sku", "name", "category", "material", "size", "color_or_pattern",
+        "pbarcode", "length_cm", "width_cm", "height_cm", "weight_kg", "local_status"
+    ], rows)
+
+
+@app.get("/api/v1/reports/purchase-orders.csv", dependencies=[Depends(require_admin)])
+def export_purchase_orders_csv(db: Session = Depends(get_db)):
+    orders = db.scalars(select(PurchaseOrder).order_by(PurchaseOrder.created_at.desc())).all()
+    rows = []
+    for order in orders:
+        supplier = db.get(Supplier, order.supplier_id)
+        lines = db.scalars(select(PurchaseOrderLine).where(
+            PurchaseOrderLine.purchase_order_id == order.id).order_by(PurchaseOrderLine.id)).all()
+        for line in lines:
+            product = db.get(Product, line.product_id)
+            rows.append([order.order_no, order.status, supplier.name if supplier else "",
+                         order.currency, product.sku if product else "", line.quantity,
+                         line.received_quantity, str(line.unit_cost), str(order.total_amount), order.created_at])
+    return _csv_download("noon-purchase-orders.csv", [
+        "order_no", "status", "supplier", "currency", "sku", "quantity",
+        "received_quantity", "unit_cost", "order_total", "created_at"
+    ], rows)
+
+
+@app.get("/api/v1/reports/fbn-inbound-plans.csv", dependencies=[Depends(require_admin)])
+def export_fbn_inbound_plans_csv(db: Session = Depends(get_db)):
+    plans = db.scalars(select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc())).all()
+    rows = []
+    for plan in plans:
+        lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+        for line in lines:
+            product = db.get(Product, line.product_id)
+            rows.append([plan.plan_no, plan.country, plan.status, plan.seller_lab_asn_ref,
+                         product.sku if product else "", line.quantity, plan.created_at, plan.notes])
+    return _csv_download("noon-fbn-inbound-plans.csv", [
+        "plan_no", "country", "internal_status", "seller_lab_asn_ref",
+        "sku", "quantity", "created_at", "notes"
+    ], rows)
+
+
+@app.get("/api/v1/reports/profit-scenarios.csv", dependencies=[Depends(require_admin)])
+def export_profit_scenarios_csv(db: Session = Depends(get_db)):
+    scenarios = db.scalars(select(ProfitScenario).order_by(ProfitScenario.created_at.desc())).all()
+    rows = []
+    for row in scenarios:
+        data = ProfitScenarioInput(
+            name=row.name, sku=row.sku, country=row.country, selling_price=row.selling_price,
+            purchase_cost=row.purchase_cost, inbound_shipping_cost=row.inbound_shipping_cost,
+            customs_cost=row.customs_cost, referral_fee_rate=row.referral_fee_rate,
+            fulfilment_fee=row.fulfilment_fee, storage_cost=row.storage_cost,
+            advertising_cost=row.advertising_cost, return_reserve=row.return_reserve,
+            other_cost=row.other_cost, vat_rate=row.vat_rate
+        )
+        result = _profit_result(data)
+        rows.append([row.name, row.sku, row.country, row.currency, result["selling_price_including_vat"],
+                     result["estimated_net_revenue"], result["estimated_total_cost"],
+                     result["estimated_profit"], result["estimated_margin_percent"],
+                     result["estimated_break_even_price"], row.created_at])
+    return _csv_download("noon-profit-scenarios.csv", [
+        "scenario", "sku", "country", "currency", "selling_price_including_vat",
+        "estimated_net_revenue", "estimated_total_cost", "estimated_profit",
+        "estimated_margin_percent", "break_even_price", "created_at"
+    ], rows)

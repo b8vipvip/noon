@@ -153,3 +153,38 @@ def test_dashboard_summary_is_authenticated_and_reports_module_counts(client):
     assert response.status_code == 200
     assert response.json()["modules"]["products"] == 1
     assert response.json()["live_order_sync"] is False
+
+
+def test_operational_csv_exports_are_authenticated_and_excel_friendly(client):
+    product = make_product(client)
+    scenario = client.post("/api/v1/profit/scenarios", headers=headers(), json={
+        "name": "Export scenario", "sku": "GHUTRAH-RED-55", "country": "sa",
+        "selling_price": "89", "purchase_cost": "40"
+    })
+    assert scenario.status_code == 201
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Export supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-EXPORT-001", "supplier_id": supplier["id"],
+        "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "28"}]
+    })
+    assert order.status_code == 201
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-EXPORT-001", "lines": [{"product_id": product["id"], "quantity": 10}]
+    })
+    assert plan.status_code == 201
+
+    endpoints = [
+        "/api/v1/reports/products.csv",
+        "/api/v1/reports/purchase-orders.csv",
+        "/api/v1/reports/fbn-inbound-plans.csv",
+        "/api/v1/reports/profit-scenarios.csv",
+    ]
+    for endpoint in endpoints:
+        assert client.get(endpoint).status_code == 401
+        response = client.get(endpoint, headers=headers())
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/csv")
+        assert "attachment;" in response.headers["content-disposition"]
+        assert response.content.startswith(b"\xef\xbb\xbf")

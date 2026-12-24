@@ -115,3 +115,6 @@ FBN ASN 预检批次：新增 `/api/v1/fbn/asn-readiness` 与控制台预检界�
 - [x] 新增 6 项回归测试；后端总计 55 项通过。
 - [ ] FBN 计划仍需通过 Seller Lab 创建真实 ASN；此系统不伪造 Noon 未公开的 FBN ASN API。
 - [ ] 下一批：订单只读同步与对账、库存调整审批、采购多明细/收货批次、成本汇率、角色权限和 AI 运营任务编排。
+
+
+CSV reconciliation batch: four authenticated, read-only exports added for local SKU master, purchase order lines, FBN inbound plans and profitability scenarios. The console now downloads these reports as Excel-compatible UTF-8 CSV. No live Noon order data is implied.

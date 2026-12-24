@@ -74,3 +74,11 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 - Allowed internal plan lifecycle: draft -> ready_for_seller_lab -> seller_lab_created -> handed_over -> receiving -> grn_completed; draft/ready_for_seller_lab may be cancelled.
 - The app does not claim to create, seal, schedule, amend or cancel an official FBN ASN. Official ASN creation and appointment remain in Noon Seller Lab until Noon exposes a documented, authorized API.
 - Profit results are management estimates only. Actual VAT status, fee rates, import VAT recovery and customs liability must be confirmed for the seller's actual structure.
+
+
+## Operational CSV reports
+- GET /api/v1/reports/products.csv — export local SKU and FBN product metadata.
+- GET /api/v1/reports/purchase-orders.csv — export purchase order lines, supplier, quantities and unit costs.
+- GET /api/v1/reports/fbn-inbound-plans.csv — export internal FBN preparation plan lines and real Seller Lab ASN references.
+- GET /api/v1/reports/profit-scenarios.csv — export scenario inputs and calculated contribution results.
+- All exports require admin authentication, are read-only, and return UTF-8 BOM CSV for spreadsheet compatibility. They contain local operations data only; they do not represent a Noon settlement or live orders export.
