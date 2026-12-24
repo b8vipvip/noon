@@ -36,7 +36,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title=settings.app_name, version="0.4.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.5.0", lifespan=lifespan)
 
 
 class TaskCreate(BaseModel):
@@ -69,7 +69,7 @@ def audit(db: Session, task_id: int | None, action: str, before: str | None, aft
 
 @app.get("/healthz")
 def healthz():
-    return {"status": "ok", "service": "noon-ops-api", "version": "0.4.0"}
+    return {"status": "ok", "service": "noon-ops-api", "version": "0.5.0"}
 
 
 @app.get("/api/v1/tasks", dependencies=[Depends(require_admin)])
