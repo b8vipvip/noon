@@ -119,7 +119,7 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <div class="section-head" style="margin-top:18px"><h3>Noon 官方报表导出</h3><button class="secondary" id="loadNoonReportCategories">读取可用报表类别</button></div>
 <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
 <div><label class="small muted">Noon 报表类别</label><select id="noonReportCategory"><option value="">先读取类别</option></select></div>
-<div><label class="small muted">导出参数 JSON</label><textarea id="noonReportParams" rows="3">{}</textarea></div>
+<div><label class="small muted">导出参数 JSON</label><textarea id="noonReportParams" rows="3">{}</textarea><button class="secondary" id="noonReportTemplate" style="margin-top:6px">按类别生成参数模板</button></div>
 </div>
 <div id="noonReportCategoryInfo" class="small muted">先读取 Noon 账号实际开放的类别及参数定义；不同类别所需参数可能不同。</div>
 <div class="row" style="margin-top:8px"><button id="createNoonReport">创建 Noon 报表导出任务</button><button class="secondary" id="refreshNoonExports">刷新导出任务列表</button></div>
@@ -280,9 +280,20 @@ function renderNoonReportCategories(){
 function showNoonReportCategoryInfo(){
   const code=$("noonReportCategory").value;
   const item=noonReportCategoriesCache.find(x=>x.export_category_code===code);
-  $("noonReportCategoryInfo").textContent=item
-    ?"当前类别参数定义："+JSON.stringify(item.params||{})
-    :"请选择类别查看 Noon 返回的参数定义。";
+  if(!item){$("noonReportCategoryInfo").textContent="请选择类别查看 Noon 返回的参数定义。";return}
+  const defs=item.params&&item.params.fields?item.params.fields:{};
+  const required=Object.entries(defs).filter(([,spec])=>spec&&spec.required).map(([key])=>key);
+  const optional=Object.entries(defs).filter(([,spec])=>!spec||!spec.required).map(([key])=>key);
+  $("noonReportCategoryInfo").textContent="必填字段："+(required.join("、")||"无")+"；可选字段："+(optional.join("、")||"无")+"。参数结构以 Noon 实际返回为准。";
+}
+function generateNoonReportTemplate(){
+  const code=$("noonReportCategory").value;
+  const item=noonReportCategoriesCache.find(x=>x.export_category_code===code);
+  if(!item){$("noonReportCategoryInfo").textContent="请先选择 Noon 报表类别";return}
+  const defs=item.params&&item.params.fields?item.params.fields:{};
+  const required=Object.entries(defs).filter(([,spec])=>spec&&spec.required).map(([key])=>[key,""]);
+  $("noonReportParams").value=JSON.stringify({fields:Object.fromEntries(required)},null,2);
+  $("noonReportCategoryInfo").textContent="已生成必填字段模板，请填写字段值；可选字段可手动加入 fields 对象。";
 }
 async function loadNoonReportCategories(){
   const box=$("noonReportCategoryInfo");box.textContent="正在读取 Noon 官方报表类别…";
@@ -321,6 +332,7 @@ async function refreshNoonExports(){
   }catch(e){box.textContent="加载 Noon 导出任务失败："+e.message}
 }
 $("loadNoonReportCategories").onclick=loadNoonReportCategories;
+$("noonReportTemplate").onclick=generateNoonReportTemplate;
 $("noonReportCategory").onchange=showNoonReportCategoryInfo;
 $("refreshNoonExports").onclick=refreshNoonExports;
 $("createNoonReport").onclick=async()=>{
