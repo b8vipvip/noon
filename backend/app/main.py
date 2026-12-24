@@ -1,4 +1,5 @@
 import json
+import re
 import secrets
 from contextlib import asynccontextmanager
 from typing import Any
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import AuditEvent, Task
+from .models import AuditEvent, Task, TaskLog
 
 
 @asynccontextmanager
@@ -34,7 +35,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title=settings.app_name, version="0.3.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.4.0", lifespan=lifespan)
 
 
 class TaskCreate(BaseModel):
@@ -67,7 +68,7 @@ def audit(db: Session, task_id: int | None, action: str, before: str | None, aft
 
 @app.get("/healthz")
 def healthz():
-    return {"status": "ok", "service": "noon-ops-api", "version": "0.3.0"}
+    return {"status": "ok", "service": "noon-ops-api", "version": "0.4.0"}
 
 
 @app.get("/api/v1/tasks", dependencies=[Depends(require_admin)])
@@ -263,3 +264,49 @@ def worker_heartbeat(task_id: int, body: WorkerHeartbeat, db: Session = Depends(
     task = db.get(Task, task_id)
     return {"task_id": task_id, "status": "running", "lease_renewed_at": task.claimed_at,
             "lease_seconds": max(60, min(settings.worker_lease_seconds, 3600))}
+
+
+class WorkerLog(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    event_code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9_.-]+$")
+    message: str = Field(min_length=1, max_length=500)
+
+
+def sanitize_log_message(message: str) -> str:
+    clean = re.sub(r"(?i)bearer\s+[A-Za-z0-9._~+/-]+=*", "Bearer [REDACTED]", message)
+    clean = re.sub(r"(?i)(token|password|secret|api[_-]?key)\s*[:=]\s*[^\s,;]+", r"\1=[REDACTED]", clean)
+    clean = re.sub(r"[\r\n\t]+", " ", clean)
+    return clean[:500]
+
+
+@app.post("/api/v1/worker/tasks/{task_id}/logs", status_code=201, dependencies=[Depends(require_worker)])
+def append_worker_log(task_id: int, body: WorkerLog, db: Session = Depends(get_db)):
+    task = db.get(Task, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.status != "running" or task.worker_id != body.worker_id:
+        raise HTTPException(status_code=409, detail="任务不属于该 Worker 或已不在运行状态")
+    row = TaskLog(task_id=task_id, worker_id=body.worker_id, event_code=body.event_code,
+                  message=sanitize_log_message(body.message))
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "task_id": row.task_id, "worker_id": row.worker_id,
+            "event_code": row.event_code, "message": row.message, "created_at": row.created_at}
+
+
+@app.get("/api/v1/tasks/{task_id}/logs", dependencies=[Depends(require_admin)])
+def list_task_logs(task_id: int, limit: int = 100, before_id: int | None = None, db: Session = Depends(get_db)):
+    if db.get(Task, task_id) is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    limit = max(1, min(limit, 500))
+    query = select(TaskLog).where(TaskLog.task_id == task_id)
+    if before_id is not None:
+        query = query.where(TaskLog.id < before_id)
+    rows = db.scalars(query.order_by(TaskLog.id.desc()).limit(limit + 1)).all()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    items = [{"id": row.id, "task_id": row.task_id, "worker_id": row.worker_id,
+              "event_code": row.event_code, "message": row.message, "created_at": row.created_at}
+             for row in rows]
+    return {"items": items, "next_before_id": rows[-1].id if has_more and rows else None}
