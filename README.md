@@ -15,7 +15,7 @@
 ## 核心结论（2026-12-24 核验）
 
 1. 中国大陆公司可按 Noon 的 **International Seller** 路径申请 UAE/KSA 市场；Noon 国际卖家文件清单当前标注当地 VAT Registration Certificate 为 Not Required，但这只是平台注册文件要求，不代表当地税法义务豁免。
-2. Noon 身份文件说明：护照应属于营业执照/Trade License 上列明的人；如果提交身份证明的人与执照上姓名不同，需要由授权人员出具 POA，授权该人员代表执照持有人及公司。中国公司应优先准备营业执照上列明的法定代表人护照；如实际账号管理员不是该人，先向 Noon 书面确认 POA 格式和签署主体。**不要把护照、营业执照或银行文件提交到公开 Git 仓库。**
+2. **身份文件有官方页面差异**：International Seller 的 Documents Required 表格只列 Passport；但 Who Can Sell 与 Application Rejections 页面将 Chinese resident ID 列为可接受的 Business Representative 身份证件。因此中国居民身份证有官方接受依据，但建议提交前让 Noon Seller Support 书面确认该证件可用于中国大陆公司 International Seller 的 Legal Entity 验证。若使用身份证，按官方拒绝原因指引提供正反面完整扫描；护照提供完整个人资料页。身份证明必须属于 Trade License 上列明的人；若 Business Representative 不是执照列名的 legal owner/person，应按 Noon 要求提供 POA。**不要把护照、身份证、营业执照或银行文件提交到公开 Git 仓库。**
 3. UAE FTA 规定：本地居民企业强制 VAT 注册门槛为 AED 375,000；但非居民企业在 UAE 发生应税供应时，原则上不论金额都须注册，除非 UAE 境内另有责任人承担该笔税款。因此注册页的 AED 375,000 不能直接视为中国公司 FBN 销售的免税额度。
 4. 沙特居民企业常见强制登记门槛为 SAR 375,000；非居民若依法承担沙特 VAT 缴税责任，则可能不论金额均须登记，并须关注税务代表要求。
 5. **FBN**：库存先进入 Noon 履约仓，Noon 管理仓储、订单履约、配送和退货；跨境国际 FBN 条款要求卖家承担合同列明的费用与税务义务，不能假设 Noon 自动代替卖家完成全部 VAT 注册/申报。
@@ -32,6 +32,7 @@
 ### Noon 入驻、身份与履约
 - [Documents Required to Sell on noon](https://helpcenter.noon.partners/en/category/onboarding-and-registration/documents-required-to-sell-on-noon)
 - [Who can sell on noon?](https://helpcenter.noon.partners/en/category/onboarding-and-registration/who-can-sell-on-noon)
+- [Understanding application rejection reasons](https://helpcenter.noon.partners/en/category/onboarding-and-registration/understanding-the-application-rejections-reason-and-how-to-resolve-them)
 - [UAE International Seller Terms](https://helpcenter.noon.partners/en/category/onboarding-and-registration/international-seller-terms-and-conditions-in-uae)
 - [What is FBN / noon Express](https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/what-is-fbn-or-noon-express)
 - [Noon Global Shipping: Selling from China to UAE/KSA](https://helpcenter.noon.partners/en/category/global-selling/noon-global-shipping-program)
@@ -53,7 +54,7 @@
 - [x] 明确 KSA 优先、UAE 第二阶段。
 - [x] 确定头巾为首批研究品类。
 - [x] 记录 FBN 与 NGS 的区别及 VAT 风险。
-- [x] 记录 Noon 身份文件规则：执照列名人员护照；姓名不匹配时需 POA。
+- [x] 核对身份文件：护照是 International Seller 文件清单明确列出的选项；Noon 另两份官方页面明确列出中国居民身份证可作为 Business Representative ID。正式提交前确认两页面规则适用于本账户。
 - [ ] 完成 Noon 国际卖家账户注册及审核。
 - [ ] 获得 Noon 对中国公司 KSA FBN 资格、Importer of Record、VAT 责任的书面答复。
 - [ ] 完成 KSA 非居民 VAT / 税务代表适用性确认。
