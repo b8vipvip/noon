@@ -7,7 +7,10 @@
 - [x] 正式域名 https://noon.numbot.cn
 - [x] 第一版 FastAPI 健康检查与任务读写 API
 - [x] PostgreSQL / Redis Docker Compose 基础设施定义
-- [ ] 宝塔反向代理接入与生产部署
+- [x] FastAPI 已部署为 systemd 服务（127.0.0.1:18082）
+- [x] 宝塔 Nginx 已反代 /healthz 与 /api/，HTTPS 健康检查通过
+- [x] 生产环境 Bearer 管理令牌鉴权已启用
+- [ ] PostgreSQL / Redis 容器部署（Docker Hub 当前连接超时，暂用服务器本机 SQLite 运行 API）
 - [ ] 中文 React 控制台
 - [ ] Agent Worker 与审批状态机
 - [ ] Noon 官方 API 适配器
