@@ -13,11 +13,12 @@ The worker protocol is deliberately a transport/state protocol only. It does not
 2. An administrator explicitly approves it (approved).
 3. Worker calls `POST /api/v1/worker/claim` with its worker_id. Only approved tasks can be claimed.
 4. A successful claim atomically changes approved -> running, binds worker_id and claimed_at, increments attempt_count, and writes an audit event.
-5. Worker calls complete or fail. Only the currently assigned worker can finish the task.
+5. Worker periodically renews its lease with heartbeat while running, then calls complete or fail. Only the currently assigned worker can finish the task.
 6. Expired running leases can be reclaimed after `WORKER_LEASE_SECONDS` (default 600; clamped to 60–3600).
 
 ## Endpoints
 - `POST /api/v1/worker/claim` body: `{"worker_id":"ops-worker-01"}`
+- `POST /api/v1/worker/tasks/{id}/heartbeat` body: `{"worker_id":"ops-worker-01"}`
 - `POST /api/v1/worker/tasks/{id}/complete` body: `{"worker_id":"ops-worker-01","result":{}}`
 - `POST /api/v1/worker/tasks/{id}/fail` body: `{"worker_id":"ops-worker-01","error_code":"UPSTREAM_TIMEOUT","message":"..." }`
 
