@@ -1,0 +1,24 @@
+[Unit]
+Description=Noon AI Operations Task Worker
+After=network-online.target noon-ops-api.service
+Wants=network-online.target
+Requires=noon-ops-api.service
+
+[Service]
+Type=simple
+User=sentinelx
+Group=sentinelx
+WorkingDirectory=/opt/noon-ops
+Environment=PYTHONPATH=/opt/noon-ops/backend
+EnvironmentFile=/etc/noon-ops/worker.env
+ExecStart=/opt/noon-ops/.venv/bin/python -m worker.runner
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/noon-ops
+
+[Install]
+WantedBy=multi-user.target
