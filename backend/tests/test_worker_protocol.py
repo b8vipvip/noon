@@ -92,6 +92,8 @@ def test_worker_completion_is_terminal_and_audited(client):
     assert duplicate.status_code == 409
     events = client.get("/api/v1/audit-events", params={"task_id": task_id}, headers=admin()).json()
     assert {e["action"] for e in events} >= {"task.created", "task.approved", "task.claimed", "task.succeeded"}
+    assert all(e["actor"] == "admin" for e in events if e["action"] in {"task.created", "task.approved"})
+    assert all(e["actor"] == "worker:worker-a" for e in events if e["action"] in {"task.claimed", "task.succeeded"})
 
 
 def test_worker_failure_records_sanitized_code(client):
