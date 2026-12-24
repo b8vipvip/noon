@@ -1,0 +1,31 @@
+# Worker lease protocol (v0.3)
+
+The worker protocol is deliberately a transport/state protocol only. It does not execute arbitrary shell commands, browse arbitrary URLs, or perform Noon seller mutations.
+
+## Authentication
+- Separate `WORKER_TOKEN` from the administrator `ADMIN_TOKEN`.
+- Send it in `X-Worker-Token`.
+- If unset, worker routes return HTTP 503 (fail closed).
+- Worker IDs are 1–128 characters from `A-Z a-z 0-9 . _ : -`.
+
+## Flow
+1. An administrator creates a task (pending).
+2. An administrator explicitly approves it (approved).
+3. Worker calls `POST /api/v1/worker/claim` with its worker_id. Only approved tasks can be claimed.
+4. A successful claim atomically changes approved -> running, binds worker_id and claimed_at, increments attempt_count, and writes an audit event.
+5. Worker periodically renews its lease with heartbeat while running, then calls complete or fail. Only the currently assigned worker can finish the task.
+6. Expired running leases can be reclaimed after `WORKER_LEASE_SECONDS` (default 600; clamped to 60–3600).
+
+## Endpoints
+- `POST /api/v1/worker/claim` body: `{"worker_id":"ops-worker-01"}`
+- `POST /api/v1/worker/tasks/{id}/heartbeat` body: `{"worker_id":"ops-worker-01"}`
+- `POST /api/v1/worker/tasks/{id}/complete` body: `{"worker_id":"ops-worker-01","result":{}}`
+- `POST /api/v1/worker/tasks/{id}/fail` body: `{"worker_id":"ops-worker-01","error_code":"UPSTREAM_TIMEOUT","message":"..." }`
+
+## Safety
+- Worker token is separate from admin token.
+- Claim is only possible after admin approval.
+- A worker cannot complete or fail another worker's task.
+- State transitions are conditional SQL updates to prevent duplicate claims/finishes.
+- A lease recovery increments attempt_count and reassigns the worker.
+- Actual Noon API operations must be implemented as narrowly scoped task handlers with per-handler schemas and explicit approval requirements before enabling any write action.
