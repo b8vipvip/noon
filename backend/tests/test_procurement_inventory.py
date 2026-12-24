@@ -93,6 +93,14 @@ def test_purchase_order_requires_approval_and_receipt_updates_stock(client):
     stock = client.get("/api/v1/inventory", headers=auth()).json()
     assert stock[0]["on_hand"] == 4
 
+    final_receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+                                headers={**auth(), "Idempotency-Key": "receipt-0002"},
+                                json={"lines": [{"purchase_order_line_id": line_id, "quantity": 6}]})
+    assert final_receipt.status_code == 200
+    assert final_receipt.json()["status"] == "received"
+    assert final_receipt.json()["lines"][0]["received_quantity"] == 10
+    assert client.get("/api/v1/inventory", headers=auth()).json()[0]["on_hand"] == 10
+
 
 def test_receipt_cannot_exceed_ordered_quantity(client):
     supplier_id, product_id = setup_catalog(client)
