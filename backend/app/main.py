@@ -60,8 +60,8 @@ def task_dict(t: Task):
             "created_at": t.created_at, "updated_at": t.updated_at}
 
 
-def audit(db: Session, task_id: int | None, action: str, before: str | None, after: str | None, detail=None):
-    db.add(AuditEvent(task_id=task_id, actor="admin", action=action, from_status=before,
+def audit(db: Session, task_id: int | None, action: str, before: str | None, after: str | None, detail=None, actor: str = "admin"):
+    db.add(AuditEvent(task_id=task_id, actor=actor, action=action, from_status=before,
                       to_status=after, detail_json=json.dumps(detail or {}, ensure_ascii=False)))
 
 
@@ -194,7 +194,7 @@ def worker_claim(body: WorkerClaim, db: Session = Depends(get_db)):
                  attempt_count=Task.attempt_count + 1))
         if result.rowcount == 1:
             audit(db, task.id, "task.claimed", previous_status, "running",
-                  {"worker_id": body.worker_id, "attempt": task.attempt_count + 1})
+                  {"worker_id": body.worker_id, "attempt": task.attempt_count + 1}, actor=f"worker:{body.worker_id}")
             db.commit()
             db.refresh(task)
             return task_dict(task)
@@ -215,7 +215,7 @@ def worker_complete(task_id: int, body: WorkerFinish, db: Session = Depends(get_
     if result.rowcount != 1:
         db.rollback()
         raise HTTPException(status_code=409, detail="任务状态已变化")
-    audit(db, task_id, "task.succeeded", "running", "succeeded", {"worker_id": body.worker_id})
+    audit(db, task_id, "task.succeeded", "running", "succeeded", {"worker_id": body.worker_id}, actor=f"worker:{body.worker_id}")
     db.commit()
     db.refresh(task)
     return task_dict(task)
@@ -237,7 +237,7 @@ def worker_fail(task_id: int, body: WorkerFailure, db: Session = Depends(get_db)
         db.rollback()
         raise HTTPException(status_code=409, detail="任务状态已变化")
     audit(db, task_id, "task.failed", "running", "failed",
-          {"worker_id": body.worker_id, "error_code": body.error_code})
+          {"worker_id": body.worker_id, "error_code": body.error_code}, actor=f"worker:{body.worker_id}")
     db.commit()
     db.refresh(task)
     return task_dict(task)
