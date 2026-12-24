@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, InventoryMovement, Product, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnInboundPlan, FbnInboundPlanLine, InventoryMovement, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product)
 
 
@@ -618,15 +618,6 @@ def noon_list_warehouses(body: NoonWarehouseQuery):
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
 
 
-@app.post("/api/v1/noon/warehouses/list", dependencies=[Depends(require_admin)])
-def noon_list_warehouses(body: NoonWarehouseQuery):
-    try:
-        return list_warehouses(body.fulfillment_system_code)
-    except NoonApiError as exc:
-        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
-        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
-
-
 
 class NoonPricingItem(BaseModel):
     partner_sku: str = Field(min_length=1, max_length=128)
@@ -859,3 +850,235 @@ def noon_content_product_status(body: NoonContentStatusQuery):
     except NoonApiError as exc:
         status = 422 if exc.code.startswith("INVALID_") else (503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502)
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+# Profitability workbench: estimates are scenario models, not tax filings or Noon fee quotes.
+class ProfitScenarioInput(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    sku: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    country: str = Field(default="sa", pattern=r"^(sa|ae)$")
+    selling_price: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
+    purchase_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    inbound_shipping_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    customs_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    referral_fee_rate: Decimal = Field(default=Decimal("0.15"), ge=0, le=1, max_digits=8, decimal_places=6)
+    fulfilment_fee: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    storage_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    advertising_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    return_reserve: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    other_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    vat_rate: Decimal | None = Field(default=None, ge=0, le=1, max_digits=8, decimal_places=6)
+
+
+def _money(value: Decimal) -> str:
+    return str(value.quantize(Decimal("0.01")))
+
+
+def _profit_result(data: ProfitScenarioInput) -> dict[str, Any]:
+    vat_rate = data.vat_rate if data.vat_rate is not None else (Decimal("0.15") if data.country == "sa" else Decimal("0.05"))
+    currency = "SAR" if data.country == "sa" else "AED"
+    gross = data.selling_price
+    net_revenue = gross / (Decimal("1") + vat_rate)
+    output_vat = gross - net_revenue
+    referral = gross * data.referral_fee_rate
+    fixed_costs = (data.purchase_cost + data.inbound_shipping_cost + data.customs_cost
+                   + data.fulfilment_fee + data.storage_cost + data.advertising_cost
+                   + data.return_reserve + data.other_cost)
+    total_costs = fixed_costs + referral
+    profit = net_revenue - total_costs
+    margin = (profit / net_revenue * Decimal("100")) if net_revenue else Decimal("0")
+    denominator = (Decimal("1") / (Decimal("1") + vat_rate)) - data.referral_fee_rate
+    break_even = (fixed_costs / denominator) if denominator > 0 else None
+    return {
+        "currency": currency, "country": data.country,
+        "selling_price_including_vat": _money(gross),
+        "estimated_net_revenue": _money(net_revenue),
+        "estimated_output_vat": _money(output_vat),
+        "estimated_referral_fee": _money(referral),
+        "estimated_total_cost": _money(total_costs),
+        "estimated_profit": _money(profit),
+        "estimated_margin_percent": _money(margin),
+        "estimated_break_even_price": _money(break_even) if break_even is not None else None,
+        "profitable": profit > 0,
+        "assumptions": [
+            "VAT rate is an editable scenario assumption; verify the seller's actual tax treatment.",
+            "Referral fee, fulfilment and storage fees are estimates; replace them with the current Seller Lab fee quote.",
+            "Import VAT recoverability, duties and tax representation are not inferred by this calculator.",
+            "This is a contribution estimate, not a tax return, invoice or accounting statement."
+        ]
+    }
+
+
+def _profit_scenario_dict(row: ProfitScenario) -> dict[str, Any]:
+    data = ProfitScenarioInput(
+        name=row.name, sku=row.sku, country=row.country, selling_price=row.selling_price,
+        purchase_cost=row.purchase_cost, inbound_shipping_cost=row.inbound_shipping_cost,
+        customs_cost=row.customs_cost, referral_fee_rate=row.referral_fee_rate,
+        fulfilment_fee=row.fulfilment_fee, storage_cost=row.storage_cost,
+        advertising_cost=row.advertising_cost, return_reserve=row.return_reserve,
+        other_cost=row.other_cost, vat_rate=row.vat_rate
+    )
+    return {"id": row.id, "name": row.name, "sku": row.sku, "created_at": row.created_at,
+            "inputs": {key: str(value) if isinstance(value, Decimal) else value
+                       for key, value in data.model_dump().items()},
+            "result": _profit_result(data)}
+
+
+@app.post("/api/v1/profit/calculate", dependencies=[Depends(require_admin)])
+def calculate_profit(body: ProfitScenarioInput):
+    return _profit_result(body)
+
+
+@app.post("/api/v1/profit/scenarios", status_code=201, dependencies=[Depends(require_admin)])
+def save_profit_scenario(body: ProfitScenarioInput, db: Session = Depends(get_db)):
+    currency = "SAR" if body.country == "sa" else "AED"
+    vat_rate = body.vat_rate if body.vat_rate is not None else (Decimal("0.15") if body.country == "sa" else Decimal("0.05"))
+    row = ProfitScenario(**body.model_dump(exclude={"vat_rate"}), currency=currency, vat_rate=vat_rate)
+    db.add(row)
+    db.flush()
+    audit(db, None, "profit_scenario.created", None, None, {
+        "scenario_id": row.id, "sku": row.sku, "country": row.country
+    })
+    db.commit()
+    db.refresh(row)
+    return _profit_scenario_dict(row)
+
+
+@app.get("/api/v1/profit/scenarios", dependencies=[Depends(require_admin)])
+def list_profit_scenarios(limit: int = 100, db: Session = Depends(get_db)):
+    rows = db.scalars(select(ProfitScenario).order_by(ProfitScenario.id.desc()).limit(max(1, min(limit, 500)))).all()
+    return [_profit_scenario_dict(row) for row in rows]
+
+
+class FbnInboundPlanLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=100000)
+
+
+class FbnInboundPlanCreate(BaseModel):
+    plan_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    country: str = Field(default="sa", pattern=r"^(sa|ae)$")
+    notes: str | None = Field(default=None, max_length=1000)
+    lines: list[FbnInboundPlanLineInput] = Field(min_length=1, max_length=100)
+
+
+class FbnInboundPlanTransition(BaseModel):
+    status: str = Field(pattern=r"^(ready_for_seller_lab|seller_lab_created|handed_over|receiving|grn_completed|cancelled)$")
+    seller_lab_asn_ref: str | None = Field(default=None, max_length=128)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
+    lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+    result_lines = []
+    for line in lines:
+        product = db.get(Product, line.product_id)
+        result_lines.append({
+            "id": line.id, "product_id": line.product_id,
+            "sku": product.sku if product else None,
+            "name": product.name if product else None,
+            "quantity": line.quantity,
+            "pbarcode": product.pbarcode if product else None,
+            "dimensions_complete": bool(product and product.pbarcode and product.length_cm and product.width_cm
+                                        and product.height_cm and product.weight_kg)
+        })
+    return {"id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
+            "status": plan.status, "seller_lab_asn_ref": plan.seller_lab_asn_ref,
+            "notes": plan.notes, "created_at": plan.created_at,
+            "updated_at": plan.updated_at, "lines": result_lines,
+            "total_units": sum(item["quantity"] for item in result_lines),
+            "workflow_boundary": "LOCAL_PREPARATION_ONLY; create and manage the official ASN in Noon Seller Lab"}
+
+
+@app.post("/api/v1/fbn/inbound-plans", status_code=201, dependencies=[Depends(require_admin)])
+def create_fbn_inbound_plan(body: FbnInboundPlanCreate, db: Session = Depends(get_db)):
+    if db.scalar(select(FbnInboundPlan).where(FbnInboundPlan.plan_no == body.plan_no.strip())):
+        raise HTTPException(status_code=409, detail="FBN 入仓计划编号已存在")
+    product_ids = [line.product_id for line in body.lines]
+    if len(set(product_ids)) != len(product_ids):
+        raise HTTPException(status_code=422, detail="同一入仓计划不能重复出现同一 SKU，请先合并数量")
+    existing = set(db.scalars(select(Product.id).where(Product.id.in_(product_ids))).all())
+    if existing != set(product_ids):
+        raise HTTPException(status_code=422, detail="入仓计划包含不存在的商品 SKU")
+    plan = FbnInboundPlan(plan_no=body.plan_no.strip(), country=body.country, notes=body.notes)
+    db.add(plan)
+    db.flush()
+    for line in body.lines:
+        db.add(FbnInboundPlanLine(plan_id=plan.id, product_id=line.product_id, quantity=line.quantity))
+    audit(db, None, "fbn.inbound_plan.created", None, "draft", {
+        "plan_id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
+        "line_count": len(body.lines), "total_units": sum(line.quantity for line in body.lines)
+    })
+    db.commit()
+    db.refresh(plan)
+    return _fbn_plan_dict(db, plan)
+
+
+@app.get("/api/v1/fbn/inbound-plans", dependencies=[Depends(require_admin)])
+def list_fbn_inbound_plans(limit: int = 100, db: Session = Depends(get_db)):
+    rows = db.scalars(select(FbnInboundPlan).order_by(FbnInboundPlan.id.desc()).limit(max(1, min(limit, 500)))).all()
+    return [_fbn_plan_dict(db, row) for row in rows]
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}", dependencies=[Depends(require_admin)])
+def get_fbn_inbound_plan(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    return _fbn_plan_dict(db, plan)
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/transition", dependencies=[Depends(require_admin)])
+def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    transitions = {
+        "draft": {"ready_for_seller_lab", "cancelled"},
+        "ready_for_seller_lab": {"seller_lab_created", "cancelled"},
+        "seller_lab_created": {"handed_over"},
+        "handed_over": {"receiving"},
+        "receiving": {"grn_completed"},
+    }
+    if body.status not in transitions.get(plan.status, set()):
+        raise HTTPException(status_code=409, detail=f"不允许从 {plan.status} 转换到 {body.status}")
+    if body.status == "seller_lab_created" and not (body.seller_lab_asn_ref or "").strip():
+        raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
+    before = plan.status
+    plan.status = body.status
+    if body.seller_lab_asn_ref:
+        plan.seller_lab_asn_ref = body.seller_lab_asn_ref.strip()
+    if body.notes is not None:
+        plan.notes = body.notes
+    audit(db, None, "fbn.inbound_plan.transitioned", before, plan.status, {
+        "plan_id": plan.id, "plan_no": plan.plan_no,
+        "seller_lab_asn_ref": plan.seller_lab_asn_ref
+    })
+    db.commit()
+    db.refresh(plan)
+    return _fbn_plan_dict(db, plan)
+
+
+@app.get("/api/v1/dashboard/summary", dependencies=[Depends(require_admin)])
+def dashboard_summary(db: Session = Depends(get_db)):
+    product_count = db.scalar(select(func.count(Product.id))) or 0
+    supplier_count = db.scalar(select(func.count(Supplier.id))) or 0
+    task_pending = db.scalar(select(func.count(Task.id)).where(Task.status == "pending")) or 0
+    task_approved = db.scalar(select(func.count(Task.id)).where(Task.status == "approved")) or 0
+    po_open = db.scalar(select(func.count(PurchaseOrder.id)).where(
+        PurchaseOrder.status.in_(["draft", "approved", "partially_received"]))) or 0
+    fbn_open = db.scalar(select(func.count(FbnInboundPlan.id)).where(
+        FbnInboundPlan.status.notin_(["grn_completed", "cancelled"]))) or 0
+    inventory_units = db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))) or 0
+    return {
+        "market_priority": ["sa", "ae"],
+        "modules": {"products": product_count, "suppliers": supplier_count,
+                    "pending_tasks": task_pending, "approved_tasks": task_approved,
+                    "open_purchase_orders": po_open, "open_fbn_plans": fbn_open,
+                    "local_inventory_units_net": int(inventory_units)},
+        "noon_integration": credential_status(),
+        "live_order_sync": False,
+        "live_order_sync_note": "订单 API 尚未接入；当前数字仅反映本地采购、库存和任务记录。",
+        "generated_at": datetime.now(timezone.utc).isoformat()
+    }

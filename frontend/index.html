@@ -71,8 +71,44 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <div class="section-head" style="margin-top:18px"><h3>库存概览</h3><button class="secondary" id="inventoryRefresh">刷新库存</button></div><div id="inventory" class="muted">加载中…</div>
 <div class="section-head" style="margin-top:18px"><h3>采购单</h3><button class="secondary" id="poRefresh">刷新采购单</button></div><div id="purchaseOrders" class="muted">加载中…</div>
 </section>
+<section class="card" id="profitWorkbench">
+<div class="section-head"><h2>利润测算中心</h2><span class="small muted">KSA / UAE · 单件贡献利润模型</span></div>
+<div class="notice small">VAT、佣金和履约费用均为可调整测算假设，不等于 Noon 最终结算或税务申报。正式定价前请用 Seller Lab 最新费率替换。</div>
+<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div><label class="small muted">方案名称</label><input id="profitName" value="首批头巾测试"></div>
+<div><label class="small muted">关联 SKU</label><select id="profitSku"><option value="">选择 SKU</option></select></div>
+<div><label class="small muted">市场</label><select id="profitCountry"><option value="sa">沙特 KSA · SAR</option><option value="ae">阿联酋 UAE · AED</option></select></div>
+<div><label class="small muted">含税售价</label><input id="profitPrice" type="number" min="0.01" step="0.01" placeholder="例如 89"></div>
+<div><label class="small muted">采购成本（折算为当地币）</label><input id="profitPurchase" type="number" min="0" step="0.01" placeholder="例如 40"></div>
+<div><label class="small muted">国际运输分摊</label><input id="profitShipping" type="number" min="0" step="0.01" value="0"></div>
+<div><label class="small muted">关税及清关分摊</label><input id="profitCustoms" type="number" min="0" step="0.01" value="0"></div>
+<div><label class="small muted">平台佣金比例</label><input id="profitReferral" type="number" min="0" max="100" step="0.1" value="15"></div>
+<div><label class="small muted">FBN 出库费</label><input id="profitFulfilment" type="number" min="0" step="0.01" value="10"></div>
+<div><label class="small muted">仓储费分摊</label><input id="profitStorage" type="number" min="0" step="0.01" value="0"></div>
+<div><label class="small muted">广告分摊</label><input id="profitAds" type="number" min="0" step="0.01" value="0"></div>
+<div><label class="small muted">退货准备金</label><input id="profitReturns" type="number" min="0" step="0.01" value="0"></div>
+<div><label class="small muted">其他费用</label><input id="profitOther" type="number" min="0" step="0.01" value="0"></div>
+<div><label class="small muted">VAT 比例（留空使用市场默认值）</label><input id="profitVat" type="number" min="0" max="100" step="0.1" placeholder="KSA 15 / UAE 5"></div>
+</div>
+<div class="row" style="margin-top:10px"><button id="profitCalculate">计算利润</button><button class="secondary" id="profitSave">保存测算方案</button></div>
+<div id="profitResult" class="notice small">填写费用后计算，结果不会自动修改 Noon 售价。</div>
+<div class="section-head" style="margin-top:18px"><h3>已保存利润方案</h3><button class="secondary" id="profitRefresh">刷新</button></div><div id="profitScenarios" class="muted">加载中…</div>
+</section>
+<section class="card" id="fbnInboundWorkbench">
+<div class="section-head"><h2>FBN 入仓计划与 GRN 跟踪</h2><span class="small muted">本地计划 · Seller Lab 人工 ASN</span></div>
+<div class="notice small">此工作台管理内部备货计划和入仓进度，不会自动创建或预约 Noon ASN。请先在 Seller Lab 创建真实 ASN，再登记其编号。</div>
+<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div><label class="small muted">计划编号</label><input id="fbnPlanNo" placeholder="FBN-KSA-2026-001"></div>
+<div><label class="small muted">市场</label><select id="fbnPlanCountry"><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select></div>
+<div><label class="small muted">商品 SKU</label><select id="fbnPlanSku"><option value="">选择 SKU</option></select></div>
+<div><label class="small muted">计划入仓数量</label><input id="fbnPlanQty" type="number" min="1" value="10"></div>
+<div><label class="small muted">备注</label><input id="fbnPlanNotes" placeholder="批次、货代或箱号备注"></div>
+</div>
+<div class="row" style="margin-top:10px"><button id="fbnPlanCreate">创建本地入仓计划</button><button class="secondary" id="fbnPlanRefresh">刷新计划</button></div>
+<div id="fbnPlanMsg" class="small muted"></div><div id="fbnPlans" style="margin-top:10px">加载中…</div>
+</section>
 <section class="card"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
-<footer class="sub" style="padding:22px 2px">安全提示：当前版本不执行商品上架、价格修改、库存修改或采购操作；这些能力将在审批与审计模块完成后开放。</footer>
+<footer class="sub" style="padding:22px 2px">安全边界：商品目录提交是独立的真实 Noon 写操作；价格、库存、订单和正式 FBN ASN 写操作仍未开放。采购与库存只在本地登记并保留审批/审计记录。</footer>
 </main>
 <script>
 const $=id=>document.getElementById(id);let auth=sessionStorage.getItem("noon_admin_token")||"";
@@ -86,7 +122,7 @@ $("contentCategoryCheck").onclick=async()=>{const box=$("contentCategoryAttrs");
 $("contentProductCreate").onclick=async()=>{const box=$("contentProductMsg");const partnerSku=$("contentPartnerSku").value.trim(),brand=$("contentBrand").value.trim(),titleEn=$("contentTitleEn").value.trim(),titleAr=$("contentTitleAr").value.trim(),imageUrl=$("contentImage").value.trim();if(!partnerSku||!brand||!titleEn||!titleAr||!imageUrl){box.textContent="请填写 Partner SKU、真实品牌/无品牌值、英文和阿拉伯语标题，以及自有商品主图 HTTPS URL。";return}if(!/^[A-Za-z0-9._-]{2,128}$/.test(partnerSku)){box.textContent="Partner SKU 格式无效，只能使用字母、数字、点、下划线和连字符。";return}if(!imageUrl.startsWith("https://")){box.textContent="商品主图必须是 HTTPS 公网地址。";return}const attributes={product_title:{values:[{value:titleEn,language:"LANGUAGE_EN"},{value:titleAr,language:"LANGUAGE_AR"}]},department:{values:[{value:$("contentDepartment").value}]}};const desc=$("contentDescriptionEn").value.trim();if(desc)attributes.long_description={values:[{value:desc,language:"LANGUAGE_EN"}]};const material=$("contentMaterial").value;if(material)attributes.material={values:[{value:material}]};const colour=$("contentColour").value;if(colour)attributes.colour_family={values:[{value:colour}]};const size=$("contentSize").value.trim();if(size)attributes.label_size={values:[{value:size}]};const payload={skus:[{partner_sku:partnerSku}],brand,category:"apparel-traditional_wear-shemagh",images:[{url:imageUrl,sort:1}],attributes};if(!confirm("即将向 Noon Project 提交一个全新商品："+partnerSku+"。请确认该 SKU 未使用，商品品牌/资料/图片均属于你的货品。提交后如 partner_sku 已存在，Noon 可能执行更新。继续？"))return;box.textContent="正在提交 Noon Content API…";try{const r=await api("/api/v1/noon/content/products/upsert",{method:"POST",body:JSON.stringify(payload)});box.textContent="Noon 已接收商品资料。sku_parent="+r.sku_parent+"；状态="+(r.status.status_code||r.status.status_id)+"；"+(r.stored_with_content_issues?"商品已存储但仍有内容问题，请继续完善。":"请继续检查图片审核与 QC 状态。");$("contentStatusParent")?.remove();const statusBtn=document.createElement("button");statusBtn.id="contentStatusParent";statusBtn.className="secondary";statusBtn.textContent="查询该商品审核状态";statusBtn.onclick=async()=>{box.textContent="正在查询商品审核状态…";try{const status=await api("/api/v1/noon/content/products/status",{method:"POST",body:JSON.stringify({sku_parent:r.sku_parent})});box.textContent=JSON.stringify(status,null,2)}catch(e){box.textContent="查询失败："+e.message}};box.append(" ",statusBtn)}catch(e){box.textContent="Noon 商品创建失败："+e.message}};
 $("noonSkuLookup").onclick=async()=>{const sku=$("noonSku").value.trim();if(!sku){$("noonSkuResult").textContent="请输入 Partner SKU";return}if(!/^[A-Za-z0-9._-]{1,128}$/.test(sku)){$("noonSkuResult").textContent="SKU 格式不正确";return}const box=$("noonSkuResult");box.textContent="正在查询沙特、阿联酋商品报价…";try{const [pricing,offers]=await Promise.all([api("/api/v1/noon/pricing/get",{method:"POST",body:JSON.stringify({items:[{partner_sku:sku,country_code:"sa"},{partner_sku:sku,country_code:"ae"}]})}),api("/api/v1/noon/offers/get",{method:"POST",body:JSON.stringify({partner_sku:sku})})]);box.replaceChildren();const heading=document.createElement("strong");heading.textContent="SKU "+sku+" · 查询完成";box.append(heading);const rows=Array.isArray(pricing.items)?pricing.items:[];for(const item of rows){const row=document.createElement("div");row.className="task";const status=item.status||{};row.textContent=(item.country_code==="sa"?"沙特":"阿联酋")+" · "+(status.status_code||"未知")+" · "+(status.message||"")+" · 价格 "+(item.price==null?"—":item.price)+" · MSRP "+(item.msrp==null?"—":item.msrp)+" · "+(item.is_active==null?"状态未知":item.is_active?"销售中":"未启用");box.append(row)}const offer=document.createElement("pre");offer.style.whiteSpace="pre-wrap";offer.style.overflowWrap="anywhere";offer.textContent="商品 Offer 原始只读信息：\n"+JSON.stringify(offers,null,2);box.append(offer)}catch(e){box.textContent="查询失败："+e.message}};
 
-async function refresh(){try{const [h,items,events]=await Promise.all([fetch("/healthz").then(r=>r.json()),api("/api/v1/tasks"),api("/api/v1/audit-events?limit=30")]);$("health").textContent=h.status==="ok"?"正常":"异常";$("count").textContent=items.length;$("pending").textContent=items.filter(x=>x.status==="pending").length;const box=$("tasks");box.replaceChildren();if(!items.length){box.textContent="暂无任务"}for(const t of items){const row=document.createElement("div");row.className="task";const left=document.createElement("div");const title=document.createElement("strong");title.textContent="#"+t.id+" · "+t.title;const meta=document.createElement("div");meta.className="small muted";meta.textContent=t.task_type+" · "+new Date(t.created_at).toLocaleString();left.append(title,meta);const right=document.createElement("div");right.className="row";const status=document.createElement("span");status.className="status";status.textContent=t.status;right.append(status);const logsButton=document.createElement("button");logsButton.className="secondary";logsButton.textContent="日志";logsButton.onclick=()=>showLogs(t.id,row);right.append(logsButton);if(t.status==="pending"){const approve=document.createElement("button");approve.textContent="审批";approve.onclick=()=>transition(t.id,"approve");right.append(approve)}if(["pending","approved"].includes(t.status)){const cancel=document.createElement("button");cancel.className="secondary";cancel.textContent="取消";cancel.onclick=()=>transition(t.id,"cancel");right.append(cancel)}row.append(left,right);box.append(row)}const auditBox=$("audit");auditBox.replaceChildren();if(!events.length){auditBox.textContent="暂无审计记录"}for(const e of events){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(e.task_id?"任务 #"+e.task_id+" · ":"")+e.action;const when=document.createElement("span");when.className="small muted";when.textContent=new Date(e.created_at).toLocaleString();row.append(label,when);auditBox.append(row)}loadSupply()}catch(e){$("tasks").textContent=e.message;if(e.message.includes("令牌")){sessionStorage.removeItem("noon_admin_token");$("app").classList.add("hidden");$("login").classList.remove("hidden")}}}
+async function refresh(){try{const [h,items,events]=await Promise.all([fetch("/healthz").then(r=>r.json()),api("/api/v1/tasks"),api("/api/v1/audit-events?limit=30")]);$("health").textContent=h.status==="ok"?"正常":"异常";$("count").textContent=items.length;$("pending").textContent=items.filter(x=>x.status==="pending").length;const box=$("tasks");box.replaceChildren();if(!items.length){box.textContent="暂无任务"}for(const t of items){const row=document.createElement("div");row.className="task";const left=document.createElement("div");const title=document.createElement("strong");title.textContent="#"+t.id+" · "+t.title;const meta=document.createElement("div");meta.className="small muted";meta.textContent=t.task_type+" · "+new Date(t.created_at).toLocaleString();left.append(title,meta);const right=document.createElement("div");right.className="row";const status=document.createElement("span");status.className="status";status.textContent=t.status;right.append(status);const logsButton=document.createElement("button");logsButton.className="secondary";logsButton.textContent="日志";logsButton.onclick=()=>showLogs(t.id,row);right.append(logsButton);if(t.status==="pending"){const approve=document.createElement("button");approve.textContent="审批";approve.onclick=()=>transition(t.id,"approve");right.append(approve)}if(["pending","approved"].includes(t.status)){const cancel=document.createElement("button");cancel.className="secondary";cancel.textContent="取消";cancel.onclick=()=>transition(t.id,"cancel");right.append(cancel)}row.append(left,right);box.append(row)}const auditBox=$("audit");auditBox.replaceChildren();if(!events.length){auditBox.textContent="暂无审计记录"}for(const e of events){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(e.task_id?"任务 #"+e.task_id+" · ":"")+e.action;const when=document.createElement("span");when.className="small muted";when.textContent=new Date(e.created_at).toLocaleString();row.append(label,when);auditBox.append(row)}loadSupply();loadAdvanced()}catch(e){$("tasks").textContent=e.message;if(e.message.includes("令牌")){sessionStorage.removeItem("noon_admin_token");$("app").classList.add("hidden");$("login").classList.remove("hidden")}}}
 async function showLogs(id,row){const existing=row.nextElementSibling;if(existing&&existing.dataset.logsFor===String(id)){existing.remove();return}if(existing&&existing.dataset.logsFor)existing.remove();const panel=document.createElement("div");panel.className="notice small";panel.dataset.logsFor=String(id);const list=document.createElement("div");const more=document.createElement("button");more.className="secondary";more.textContent="加载更早日志";more.hidden=true;panel.append(list,more);row.after(panel);let beforeId=null;async function loadPage(){try{const url="/api/v1/tasks/"+id+"/logs?limit=50"+(beforeId?"&before_id="+beforeId:"");const result=await api(url);if(!result.items.length&&!list.childElementCount){list.textContent="暂无执行日志"}for(const entry of result.items){const line=document.createElement("div");line.textContent="#"+entry.id+" · "+entry.event_code+" · "+entry.message+" · "+new Date(entry.created_at).toLocaleString();list.append(line)}beforeId=result.next_before_id;more.hidden=!beforeId}catch(e){list.textContent=e.message;more.hidden=true}}more.onclick=loadPage;await loadPage()}
 async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const dimBox=$("productDimensions");dimBox.replaceChildren();if(!products.length){dimBox.textContent="尚未登记商品 SKU"}for(const p of products){const row=document.createElement("div");row.className="task";const complete=Boolean(p.pbarcode&&p.length_cm&&p.width_cm&&p.height_cm&&p.weight_kg);const label=document.createElement("span");label.textContent=p.sku+" · "+(p.pbarcode||"缺 PBarcode")+" · "+([p.length_cm,p.width_cm,p.height_cm].every(Boolean)?p.length_cm+"×"+p.width_cm+"×"+p.height_cm+" cm":"缺尺寸")+" · "+(p.weight_kg?p.weight_kg+" kg":"缺重量");const state=document.createElement("span");state.className="status";state.textContent=complete?"资料完整":"待补资料";row.append(label,state);dimBox.append(row)}const stock=$("inventory");stock.replaceChildren();for(const p of inventory){const row=document.createElement("div");row.className="task";row.textContent=p.sku+" · "+p.name+" · 可用库存 "+p.on_hand;stock.append(row)}const box=$("purchaseOrders");box.replaceChildren();for(const po of orders){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=po.order_no+" · "+po.status+" · "+po.total_amount+" "+po.currency;const actions=document.createElement("div");actions.className="row";if(po.status==="draft"){const approve=document.createElement("button");approve.textContent="审批采购单";approve.onclick=async()=>{try{await api("/api/v1/purchase-orders/"+po.id+"/approve",{method:"POST"});loadSupply()}catch(e){alert(e.message)}};actions.append(approve)}if(["approved","partially_received"].includes(po.status)){const receive=document.createElement("button");receive.className="secondary";receive.textContent="登记收货";receive.onclick=async()=>{const qty=prompt("本次收货数量（剩余未收数量："+(po.lines[0].quantity-po.lines[0].received_quantity)+"）");if(qty===null)return;const amount=Number(qty);if(!Number.isInteger(amount)||amount<1){alert("请输入正整数");return}try{await api("/api/v1/purchase-orders/"+po.id+"/receive",{method:"POST",headers:{"Idempotency-Key":"receipt-"+po.id+"-"+Date.now()},body:JSON.stringify({lines:[{purchase_order_line_id:po.lines[0].id,quantity:amount}]})});loadSupply()}catch(e){alert(e.message)}};actions.append(receive)}row.append(label,actions);box.append(row)}}catch(e){$("inventory").textContent=e.message}}
 $("supplierCreate").onclick=async()=>{try{await api("/api/v1/suppliers",{method:"POST",body:JSON.stringify({name:$("supplierName").value.trim(),country:$("supplierCountry").value.trim(),website:$("supplierWebsite").value.trim()||null})});$("supplierMsg").textContent="供应商已保存";$("supplierName").value="";loadSupply()}catch(e){$("supplierMsg").textContent=e.message}};
@@ -100,5 +136,102 @@ $("createBtn").onclick=async()=>{const title=$("taskTitle").value.trim();if(!tit
 $("refreshBtn").onclick=refresh;
 if(auth){$("token").value=auth;showApp()}
 $("fbnCheck").onclick=async()=>{const id=Number($("fbnSku").value),quantity=Number($("fbnQty").value),box=$("fbnReadiness");if(!Number.isInteger(id)||id<1||!Number.isInteger(quantity)||quantity<1){box.textContent="请选择 SKU 并输入正整数入仓数量";return}box.textContent="正在检查本地商品资料与采购库存…";try{const result=await api("/api/v1/fbn/asn-readiness",{method:"POST",body:JSON.stringify({items:[{product_id:id,quantity}]})});box.replaceChildren();const summary=document.createElement("strong");summary.textContent=result.ready?"预检通过：可进入人工 ASN 准备":"预检未通过：请先处理以下问题";box.append(summary);for(const item of result.items){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(item.partner_sku||"商品不存在")+" · 计划 "+item.quantity+" 件 · 本地库存 "+(item.local_on_hand??"未知");row.append(label);box.append(row);for(const message of [...(item.errors||[]),...(item.warnings||[])]){const note=document.createElement("div");note.className="small muted";note.textContent="• "+message;box.append(note)}}const note=document.createElement("div");note.className="notice small";note.textContent="此预检仅核对本地资料和库存，不会创建、封存、预约或提交 Noon ASN。正式 ASN 仍须在 Seller Lab 的 Fulfilled by noon 页面操作。";box.append(note)}catch(e){box.textContent="预检失败："+e.message}};
+
+async function loadAdvanced(){
+  try{
+    const [products,scenarios,plans,summary]=await Promise.all([
+      api("/api/v1/products"),api("/api/v1/profit/scenarios"),api("/api/v1/fbn/inbound-plans"),api("/api/v1/dashboard/summary")
+    ]);
+    for(const id of ["profitSku","fbnPlanSku"]){
+      const select=$(id),old=select.value;select.replaceChildren(new Option("选择 SKU",""));
+      for(const p of products)select.add(new Option(p.sku+" · "+p.name,p.id));
+      if(old)select.value=old;
+    }
+    const scenarioBox=$("profitScenarios");scenarioBox.replaceChildren();
+    if(!scenarios.length)scenarioBox.textContent="暂无已保存利润方案";
+    for(const s of scenarios){
+      const row=document.createElement("div");row.className="task";
+      const left=document.createElement("span");left.textContent=s.name+" · "+s.sku+" · "+(s.result.currency||"")+" · 利润 "+s.result.estimated_profit+" · 利润率 "+s.result.estimated_margin_percent+"%";
+      const state=document.createElement("span");state.className="status";state.textContent=s.result.profitable?"正贡献":"亏损风险";
+      row.append(left,state);scenarioBox.append(row);
+    }
+    const planBox=$("fbnPlans");planBox.replaceChildren();
+    if(!plans.length)planBox.textContent="暂无 FBN 入仓计划";
+    const next={draft:["ready_for_seller_lab","cancelled"],ready_for_seller_lab:["seller_lab_created","cancelled"],seller_lab_created:["handed_over"],handed_over:["receiving"],receiving:["grn_completed"]};
+    const labels={draft:"草稿",ready_for_seller_lab:"待 Seller Lab 建 ASN",seller_lab_created:"ASN 已登记",handed_over:"已交仓",receiving:"仓库接收中",grn_completed:"GRN 已完成",cancelled:"已取消"};
+    for(const p of plans){
+      const row=document.createElement("div");row.className="task";
+      const left=document.createElement("div");
+      const title=document.createElement("strong");title.textContent=p.plan_no+" · "+p.country.toUpperCase()+" · "+p.total_units+" 件";
+      const meta=document.createElement("div");meta.className="small muted";
+      meta.textContent=(labels[p.status]||p.status)+(p.seller_lab_asn_ref?" · ASN "+p.seller_lab_asn_ref:"")+" · "+p.lines.map(x=>x.sku+" × "+x.quantity).join("；");
+      left.append(title,meta);const actions=document.createElement("div");actions.className="row";
+      for(const state of (next[p.status]||[])){
+        const btn=document.createElement("button");btn.className="secondary";btn.textContent=labels[state]||state;
+        btn.onclick=async()=>{
+          let ref=null;
+          if(state==="seller_lab_created"){ref=prompt("请输入你已在 Noon Seller Lab 实际创建的 ASN 编号：");if(!ref)return}
+          if(!confirm("确认将内部计划状态更新为："+(labels[state]||state)+"？"))return;
+          try{await api("/api/v1/fbn/inbound-plans/"+p.id+"/transition",{method:"POST",body:JSON.stringify({status:state,seller_lab_asn_ref:ref})});loadAdvanced()}
+          catch(e){alert("状态更新失败："+e.message)}
+        };actions.append(btn);
+      }
+      row.append(left,actions);planBox.append(row);
+    }
+    if(summary&&summary.modules){
+      $("health").title="商品 "+summary.modules.products+" · 供应商 "+summary.modules.suppliers+" · 待审批 "+summary.modules.pending_tasks+" · FBN计划 "+summary.modules.open_fbn_plans;
+    }
+  }catch(e){$("profitScenarios").textContent="加载经营模块失败："+e.message}
+}
+function profitPayload(){
+  const value=id=>$(id).value.trim();
+  const num=id=>value(id)===""?0:Number(value(id));
+  const skuId=Number(value("profitSku"));
+  const productOption=$("profitSku").selectedOptions[0];
+  if(!skuId||!productOption)throw Error("请先选择已登记的商品 SKU");
+  if(!(num("profitPrice")>0))throw Error("含税售价必须大于 0");
+  const payload={
+    name:value("profitName")||"未命名方案",sku:productOption.textContent.split(" · ")[0],
+    country:value("profitCountry"),selling_price:String(num("profitPrice")),purchase_cost:String(num("profitPurchase")),
+    inbound_shipping_cost:String(num("profitShipping")),customs_cost:String(num("profitCustoms")),
+    referral_fee_rate:String(num("profitReferral")/100),fulfilment_fee:String(num("profitFulfilment")),
+    storage_cost:String(num("profitStorage")),advertising_cost:String(num("profitAds")),
+    return_reserve:String(num("profitReturns")),other_cost:String(num("profitOther"))
+  };
+  if(value("profitVat")!=="")payload.vat_rate=String(num("profitVat")/100);
+  return payload;
+}
+async function calculateProfit(save){
+  const box=$("profitResult");
+  try{
+    const payload=profitPayload();box.textContent="正在计算…";
+    const result=await api(save?"/api/v1/profit/scenarios":"/api/v1/profit/calculate",{method:"POST",body:JSON.stringify(payload)});
+    const data=save?result.result:result;
+    box.replaceChildren();
+    const title=document.createElement("strong");
+    title.textContent=(data.profitable?"预计为正贡献":"预计亏损")+" · "+data.currency+" "+data.estimated_profit+" / 件";
+    const detail=document.createElement("div");detail.className="small";
+    detail.textContent="净收入 "+data.estimated_net_revenue+" · 总成本 "+data.estimated_total_cost+" · 利润率 "+data.estimated_margin_percent+"% · 盈亏平衡售价 "+(data.estimated_break_even_price||"无法计算");
+    const note=document.createElement("div");note.className="small muted";note.textContent=data.assumptions.join(" ");
+    box.append(title,detail,note);
+    if(save)loadAdvanced();
+  }catch(e){box.textContent="测算失败："+e.message}
+}
+$("profitCalculate").onclick=()=>calculateProfit(false);
+$("profitSave").onclick=()=>calculateProfit(true);
+$("profitRefresh").onclick=loadAdvanced;
+$("fbnPlanRefresh").onclick=loadAdvanced;
+$("fbnPlanCreate").onclick=async()=>{
+  const box=$("fbnPlanMsg"),skuId=Number($("fbnPlanSku").value),quantity=Number($("fbnPlanQty").value),planNo=$("fbnPlanNo").value.trim();
+  if(!planNo||!skuId||!Number.isInteger(quantity)||quantity<1){box.textContent="请填写计划编号、SKU 和有效数量";return}
+  try{
+    await api("/api/v1/fbn/inbound-plans",{method:"POST",body:JSON.stringify({
+      plan_no:planNo,country:$("fbnPlanCountry").value,notes:$("fbnPlanNotes").value.trim()||null,
+      lines:[{product_id:skuId,quantity}]
+    })});
+    box.textContent="本地 FBN 入仓计划已创建；请先完成合规与库存核对，再到 Seller Lab 建立真实 ASN。";
+    $("fbnPlanNo").value="";loadAdvanced();
+  }catch(e){box.textContent="创建失败："+e.message}
+};
 </script>
 </body></html>

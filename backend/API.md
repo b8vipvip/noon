@@ -61,3 +61,16 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 
 
 - POST /api/v1/noon/product-images: authenticated supplier-image upload (JPEG/PNG/WebP only, 8 MB maximum); random server-side filename, image bytes checked by signature, audit event recorded. Public image serving is restricted to /product-images/ only; the credentials and database directories are not exposed.
+
+
+## Profitability and FBN inbound planning
+- POST /api/v1/profit/calculate — calculate one scenario without saving; accepts KSA (SAR) or UAE (AED), explicit editable VAT assumption, referral/fulfilment/storage/advertising/return and logistics costs.
+- POST /api/v1/profit/scenarios — save a scenario and append an audit event.
+- GET /api/v1/profit/scenarios — list saved scenarios.
+- GET /api/v1/dashboard/summary — authenticated local operational counters; explicitly reports live_order_sync=false until a documented Noon order API adapter is implemented.
+- POST /api/v1/fbn/inbound-plans — create an internal plan with 1–100 SKU lines; this does not create a Noon ASN.
+- GET /api/v1/fbn/inbound-plans and GET /api/v1/fbn/inbound-plans/{id} — retrieve internal plans.
+- POST /api/v1/fbn/inbound-plans/{id}/transition — enforce the local plan state machine and require a real Seller Lab ASN reference before recording seller_lab_created.
+- Allowed internal plan lifecycle: draft -> ready_for_seller_lab -> seller_lab_created -> handed_over -> receiving -> grn_completed; draft/ready_for_seller_lab may be cancelled.
+- The app does not claim to create, seal, schedule, amend or cancel an official FBN ASN. Official ASN creation and appointment remain in Noon Seller Lab until Noon exposes a documented, authorized API.
+- Profit results are management estimates only. Actual VAT status, fee rates, import VAT recovery and customs liability must be confirmed for the seller's actual structure.

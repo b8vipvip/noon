@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import shutil
+import subprocess
+import tempfile
+from collections import Counter
+from html.parser import HTMLParser
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
+DASHBOARD = ROOT / "index.html"
+
+
+class DashboardParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ids: list[str] = []
+        self.inline_scripts: list[str] = []
+        self._in_script = False
+        self._script_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        values = dict(attrs)
+        if "id" in values:
+            self.ids.append(values["id"])
+        if tag.lower() == "script" and not values.get("src"):
+            self._in_script = True
+            self._script_parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_script:
+            self._script_parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._in_script:
+            self.inline_scripts.append("".join(self._script_parts))
+            self._in_script = False
+            self._script_parts = []
+
+
+def main() -> int:
+    source = DASHBOARD.read_text(encoding="utf-8")
+    parser = DashboardParser()
+    parser.feed(source)
+    parser.close()
+
+    duplicates = sorted(key for key, count in Counter(parser.ids).items() if count > 1)
+    if duplicates:
+        raise SystemExit("Duplicate HTML id attributes: " + ", ".join(duplicates))
+    if not parser.inline_scripts:
+        raise SystemExit("Dashboard must contain its application script")
+
+    node = shutil.which("node")
+    if node:
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8") as stream:
+            stream.write("\n".join(parser.inline_scripts))
+            stream.flush()
+            result = subprocess.run([node, "--check", stream.name], text=True, capture_output=True)
+        if result.returncode:
+            raise SystemExit(result.stderr or result.stdout or "JavaScript syntax check failed")
+        print("Dashboard HTML and inline JavaScript validation passed.")
+    else:
+        print("Dashboard HTML validation passed; JavaScript check skipped (Node.js unavailable).")
+    print(f"Validated {len(parser.ids)} unique element IDs and {len(parser.inline_scripts)} inline script block(s).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

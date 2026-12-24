@@ -253,7 +253,10 @@ def upsert_content_product(payload: dict) -> dict:
 def get_content_product(sku_parent: str) -> dict:
     if not isinstance(sku_parent, str) or not sku_parent.strip() or len(sku_parent) > 128:
         raise NoonApiError("INVALID_SKU_PARENT", "sku_parent 格式不正确")
-    opener, project_code = authenticated_session()
+    opener, _ = authenticated_session()
+    # GetContent is project-scoped by the authenticated session; unlike
+    # UpsertProduct and ListCategoryAttributes, its documented request does
+    # not include X-Project. Sending that header causes HTTP 400.
     _, result = _request(opener, "POST", "/content/v1/product/content/get",
-                         {"sku_parent": sku_parent}, {"X-Project": project_code})
+                         {"sku_parent": sku_parent})
     return result

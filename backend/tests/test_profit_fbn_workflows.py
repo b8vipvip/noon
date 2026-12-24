@@ -1,0 +1,136 @@
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.db import Base, get_db
+from app.main import app
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    testing_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(engine)
+
+    def override_db():
+        db = testing_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    from app import main
+    monkeypatch.setattr(main.settings, "environment", "test")
+    monkeypatch.setattr(main.settings, "admin_token", "noon-api-test-token")
+    app.dependency_overrides[get_db] = override_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def headers():
+    return {"Authorization": "Bearer noon-api-test-token"}
+
+
+def make_product(client, sku="GHUTRAH-RED-55"):
+    response = client.post("/api/v1/products", headers=headers(), json={
+        "sku": sku, "name": "Generic red-white Shemagh",
+        "pbarcode": "6291234567890", "length_cm": 140, "width_cm": 140,
+        "height_cm": 2, "weight_kg": 0.18
+    })
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_profit_calculation_defaults_by_market_and_returns_break_even(client):
+    sa = client.post("/api/v1/profit/calculate", headers=headers(), json={
+        "name": "KSA test", "sku": "GHUTRAH-RED-55", "country": "sa",
+        "selling_price": "99", "purchase_cost": "40", "referral_fee_rate": "0.15",
+        "fulfilment_fee": "10"
+    })
+    ae = client.post("/api/v1/profit/calculate", headers=headers(), json={
+        "name": "UAE test", "sku": "GHUTRAH-WHITE-55", "country": "ae",
+        "selling_price": "99", "purchase_cost": "40", "referral_fee_rate": "0.15"
+    })
+    assert sa.status_code == 200 and sa.json()["currency"] == "SAR"
+    assert sa.json()["estimated_output_vat"] == "12.91"
+    assert ae.status_code == 200 and ae.json()["currency"] == "AED"
+    assert ae.json()["estimated_output_vat"] == "4.71"
+    assert sa.json()["estimated_break_even_price"] is not None
+
+
+def test_profit_scenario_is_persisted_and_audited(client):
+    payload = {"name": "First batch red", "sku": "GHUTRAH-RED-55", "country": "sa",
+               "selling_price": "89", "purchase_cost": "40", "inbound_shipping_cost": "4",
+               "customs_cost": "2", "referral_fee_rate": "0.15", "fulfilment_fee": "9"}
+    created = client.post("/api/v1/profit/scenarios", headers=headers(), json=payload)
+    assert created.status_code == 201
+    assert created.json()["result"]["currency"] == "SAR"
+    rows = client.get("/api/v1/profit/scenarios", headers=headers())
+    assert rows.status_code == 200 and len(rows.json()) == 1
+    events = client.get("/api/v1/audit-events", headers=headers()).json()
+    assert any(x["action"] == "profit_scenario.created" for x in events)
+
+
+def test_profit_rejects_negative_costs_and_invalid_market(client):
+    invalid_cost = client.post("/api/v1/profit/calculate", headers=headers(), json={
+        "name": "bad", "sku": "SKU-1", "country": "sa", "selling_price": "20", "purchase_cost": "-1"
+    })
+    invalid_market = client.post("/api/v1/profit/calculate", headers=headers(), json={
+        "name": "bad", "sku": "SKU-1", "country": "us", "selling_price": "20", "purchase_cost": "1"
+    })
+    assert invalid_cost.status_code == 422
+    assert invalid_market.status_code == 422
+
+
+def test_fbn_inbound_plan_has_manual_seller_lab_lifecycle(client):
+    product = make_product(client)
+    payload = {"plan_no": "FBN-KSA-2026-001", "country": "sa",
+               "lines": [{"product_id": product["id"], "quantity": 10}]}
+    created = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json=payload)
+    assert created.status_code == 201
+    plan = created.json()
+    assert plan["total_units"] == 10
+    assert plan["workflow_boundary"].startswith("LOCAL_PREPARATION_ONLY")
+    ready = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+                        headers=headers(), json={"status": "ready_for_seller_lab"})
+    assert ready.status_code == 200
+    missing_ref = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+                              headers=headers(), json={"status": "seller_lab_created"})
+    assert missing_ref.status_code == 422
+    recorded = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+                           headers=headers(), json={"status": "seller_lab_created",
+                                                     "seller_lab_asn_ref": "REAL-SELLER-LAB-ASN-001"})
+    assert recorded.status_code == 200
+    assert recorded.json()["seller_lab_asn_ref"] == "REAL-SELLER-LAB-ASN-001"
+
+
+def test_fbn_inbound_plan_rejects_duplicate_skus_and_illegal_transitions(client):
+    product = make_product(client)
+    payload = {"plan_no": "FBN-KSA-2026-002", "lines": [
+        {"product_id": product["id"], "quantity": 2},
+        {"product_id": product["id"], "quantity": 3}
+    ]}
+    duplicate = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json=payload)
+    assert duplicate.status_code == 422
+    valid = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-KSA-2026-003", "lines": [{"product_id": product["id"], "quantity": 5}]
+    })
+    plan_id = valid.json()["id"]
+    illegal = client.post(f"/api/v1/fbn/inbound-plans/{plan_id}/transition",
+                          headers=headers(), json={"status": "grn_completed"})
+    assert illegal.status_code == 409
+
+
+def test_dashboard_summary_is_authenticated_and_reports_module_counts(client):
+    product = make_product(client)
+    response = client.get("/api/v1/dashboard/summary")
+    assert response.status_code == 401
+    response = client.get("/api/v1/dashboard/summary", headers=headers())
+    assert response.status_code == 200
+    assert response.json()["modules"]["products"] == 1
+    assert response.json()["live_order_sync"] is False

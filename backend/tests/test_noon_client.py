@@ -147,3 +147,18 @@ def test_content_upsert_rejects_duplicate_skus_and_missing_original_image(monkey
         assert "图片" in exc.message
     else:
         raise AssertionError("missing product image must be rejected")
+
+
+def test_get_content_uses_authenticated_session_without_project_header(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path, payload, headers))
+        return 200, {"sku_parent": "PARENT-1", "images": [], "statuses": []}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+
+    result = noon_client.get_content_product("PARENT-1")
+
+    assert result["sku_parent"] == "PARENT-1"
+    assert calls == [("session", "POST", "/content/v1/product/content/get",
+                      {"sku_parent": "PARENT-1"}, None)]

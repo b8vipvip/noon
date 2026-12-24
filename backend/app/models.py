@@ -110,3 +110,45 @@ class InventoryMovement(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ProfitScenario(Base):
+    __tablename__ = "profit_scenarios"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    sku: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    country: Mapped[str] = mapped_column(String(2), nullable=False, default="sa")
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="SAR")
+    selling_price: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    purchase_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    inbound_shipping_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("0"))
+    customs_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("0"))
+    referral_fee_rate: Mapped[Decimal] = mapped_column(Numeric(8, 6), nullable=False, default=Decimal("0"))
+    fulfilment_fee: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("0"))
+    storage_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("0"))
+    advertising_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("0"))
+    return_reserve: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("0"))
+    other_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("0"))
+    vat_rate: Mapped[Decimal] = mapped_column(Numeric(8, 6), nullable=False, default=Decimal("0.15"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FbnInboundPlan(Base):
+    __tablename__ = "fbn_inbound_plans"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    country: Mapped[str] = mapped_column(String(2), nullable=False, default="sa")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft", index=True)
+    seller_lab_asn_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class FbnInboundPlanLine(Base):
+    __tablename__ = "fbn_inbound_plan_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    __table_args__ = (CheckConstraint("quantity > 0"),)

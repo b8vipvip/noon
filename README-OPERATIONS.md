@@ -92,3 +92,26 @@ FBN ASN 预检批次：新增 `/api/v1/fbn/asn-readiness` 与控制台预检界�
 - [x] API 与图片公网读取在生产域名完成实测；48 项后端测试通过。
 - [ ] 等待提供实际商品图片、品牌/无品牌值和准确规格后，提交第一条真实 Noon 商品目录记录。
 - [ ] 商品创建成功后查询 GetContent，跟踪图片审核、完整度与 QC；再单独准备 KSA 价格/Offer，不自动写价格或库存。
+
+
+## 2026-12-24 首条沙特测试商品已提交
+- [x] 真实 Noon Content API 已创建测试商品；Project PRJ688067。
+- Partner SKU：`NB-TEST-SHEMAGH-RW-20261224-1740-01`；Noon sku_parent：`Z3F35966266AE098301BEZ`。
+- [x] 原创 AI 生成红白 Shemagh 主图上传至受控图片目录；公网 HTTPS GET/HEAD 可访问，Noon 已返回 CDN 图片 URL。
+- [x] 英文/阿拉伯语标题、Generic 品牌、Shemagh 官方类目、Men 部门、图示红白多色已提交；没有虚构材质、尺寸、重量、价格或库存。
+- [x] UpsertProduct 返回 `status_id=0` / `status_code=OK`。
+- [ ] GetContent 当前显示图片 `REVIEW_STATUS_PENDING`、`VISIBILITY_STATUS_VISIBLE`；EN/AR 均为 `OVERALL_STATUS_INACTIVE`，内容完整度暂未返回百分比。继续等待图片审核并检查状态。
+- [ ] 尚未设置沙特价格、库存、PBarcode，也未创建 FBN ASN；商品目前不是可售状态。
+- [x] 修复 GetContent 适配器：该接口按官方文档使用已认证会话，不应附加 `X-Project`；补充回归测试。后端 49 项测试通过，noon-ops-api 重启后健康检查正常。
+
+
+## 2026-12-24 经营分析与 FBN 入仓计划批次
+- [x] 新增 ProfitScenario 持久化模型及 SAR/AED 单件利润测算 API。
+- [x] 利润模型包含含税售价、净收入、销项 VAT、平台佣金、采购、国际运输、关税、FBN 出库、仓储、广告、退货准备金、其他成本、贡献利润、利润率和盈亏平衡售价。
+- [x] 新增利润方案保存、列表和脱敏审计。
+- [x] 新增 FBN 本地入仓计划及多 SKU 明细、KSA/UAE 区分、状态机、真实 Seller Lab ASN 编号登记、交仓/Receiving/GRN 状态跟踪。
+- [x] 新增运营 Dashboard 汇总 API。
+- [x] 前端新增利润测算中心和 FBN 入仓计划工作台。
+- [x] 新增 6 项回归测试；后端总计 55 项通过。
+- [ ] FBN 计划仍需通过 Seller Lab 创建真实 ASN；此系统不伪造 Noon 未公开的 FBN ASN API。
+- [ ] 下一批：订单只读同步与对账、库存调整审批、采购多明细/收货批次、成本汇率、角色权限和 AI 运营任务编排。

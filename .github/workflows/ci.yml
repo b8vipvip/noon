@@ -25,7 +25,19 @@ jobs:
         run: python -m compileall -q backend/app
       - name: Tests
         env:
-          PYTHONPATH: backend
           ENVIRONMENT: test
           DATABASE_URL: sqlite:///./ci-noon.db
         run: pytest -q backend/tests
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate dashboard HTML and inline JavaScript
+        run: python frontend/validate_dashboard.py
