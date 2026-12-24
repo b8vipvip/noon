@@ -217,3 +217,24 @@ def test_content_product_submission_rejects_bad_payload_before_upstream(client, 
     })
     assert response.status_code == 422
     assert "主图" in response.text
+
+
+def test_content_product_submit_blocks_reusing_previously_submitted_partner_sku(client, monkeypatch):
+    from app import main
+    calls = []
+    monkeypatch.setattr(main, "upsert_content_product", lambda payload: calls.append(payload) or {
+        "sku_parent": "PARENT-1", "variants": [], "status": {"status_id": 0, "status_code": "OK"}
+    })
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-REUSED"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/item.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [{"value": "Shemagh", "language": "LANGUAGE_EN"}]}},
+    }
+    first = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert first.status_code == 200
+    second = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert second.status_code == 409
+    assert second.json()["detail"]["code"] == "PARTNER_SKU_ALREADY_SUBMITTED"
+    assert len(calls) == 1
