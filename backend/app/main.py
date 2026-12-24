@@ -197,7 +197,7 @@ def worker_claim(body: WorkerClaim, db: Session = Depends(get_db)):
                   {"worker_id": body.worker_id, "attempt": task.attempt_count + 1}, actor=f"worker:{body.worker_id}")
             db.commit()
             db.refresh(task)
-            return task_dict(task)
+            return {"task": task_dict(task)}
     db.rollback()
     return {"task": None}
 
