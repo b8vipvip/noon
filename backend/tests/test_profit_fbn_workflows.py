@@ -1092,3 +1092,30 @@ def test_fbn_warehouse_snapshot_delta_does_not_assume_missing_skus_are_zero(clie
 def test_fbn_warehouse_snapshot_endpoints_require_admin_auth(client):
     response = client.get("/api/v1/fbn/warehouse-snapshots")
     assert response.status_code == 401
+
+def test_fbn_warehouse_snapshot_exact_retry_is_idempotent_and_changed_payload_conflicts(client):
+    product = make_product(client, "FBN-SNAPSHOT-IDEMPOTENT")
+    payload = {
+        "snapshot_ref": "NOON-SNAPSHOT-IDEMPOTENT-001", "country": "sa",
+        "as_of": "2026-12-25T10:00:00+03:00", "source_ref": "Seller Lab export 001",
+        "notes": "source report hash 123",
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 20,
+                   "reserved_quantity": 3, "damaged_quantity": 1, "inbound_quantity": 5}]
+    }
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json=payload)
+    assert first.status_code == 201, first.text
+    assert first.json()["already_recorded"] is False
+    retry_payload = {**payload, "as_of": "2026-12-25T07:00:00Z"}
+    retry = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json=retry_payload)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == first.json()["id"]
+    assert retry.json()["already_recorded"] is True
+    assert retry.json()["totals"] == first.json()["totals"]
+    changed = {**payload, "lines": [{"product_id": product["id"], "on_hand_quantity": 21,
+                                      "reserved_quantity": 3, "damaged_quantity": 1,
+                                      "inbound_quantity": 5}]}
+    conflict = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json=changed)
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "FBN_SNAPSHOT_REFERENCE_CONFLICT"
+    listed = client.get("/api/v1/fbn/warehouse-snapshots?country=sa", headers=headers()).json()
+    assert [row["snapshot_ref"] for row in listed].count(payload["snapshot_ref"]) == 1
