@@ -16,12 +16,9 @@
 - [x] 任务审批/取消状态迁移、操作审计日志和幂等创建 API
 - [x] 后端 pytest CI 工作流
 - [x] Worker 独立凭证、审批后领取、租约超时回收、完成/失败回执协议
-- [x] Worker API 协议已部署（0.3.0），独立凭证未配置时返回 503，保持 fail-closed
-- [x] 常驻 Worker 进程、systemd 单元、租约心跳和优雅退出
-- [x] 任务类型白名单及本地确定性处理器（商品草稿/利润估算/库存检查/证据摘要）
-- [x] 任务日志脱敏、限长和游标分页读取
-- [ ] 真实 Noon API 只读适配器
-- [ ] Noon 官方 API 适配器
+- [ ] 常驻 Worker 进程及任务类型白名单执行器
+- [x] Noon Service Account JWT 认证与 Content API 类目/属性读取适配器
+- [x] Noon Content API 新商品提交与审核状态查询适配器（仅商品目录；不写价格/库存/ASN）
 - [ ] FBN 采购和入仓工作流
 
 ## 本地开发
@@ -50,35 +47,85 @@ ENVIRONMENT=development uvicorn app.main:app --app-dir backend --reload
 
 Worker 协议详见 [backend/WORKER-PROTOCOL.md](backend/WORKER-PROTOCOL.md)。本版本只提供受控任务状态协议，不执行 shell 或 Noon 店铺写操作。
 
-## Worker API 部署验证（2026-12-24）
+## Noon API 认证首期（2026-12-24）
+- [x] 中文控制台增加 Service Account JSON 凭证安全录入界面
+- [x] 后端校验 key_id / project_code / RSA private_key
+- [x] 凭证 Fernet 加密落盘，私钥不回显，状态接口只返回脱敏信息
+- [x] RS256 JWT 登录适配器及 User-Agent
+- [x] /identity/v1/whoami 连接验证
+- [x] Warehouse Platform ListWarehouses 只读接口（最多 10 页）
+- [x] 管理员已上传真实 Noon Service Account JSON 凭证并完成真实认证
+- [x] Content API 实际类目读取：6815 个类目；Shemagh 类目 51 个属性，必填 product_title、department
+- [x] 接入 Content API 商品创建与 GetContent 审核状态查询；实际提交前仍须补齐真实货品资料和自有图片
+- [x] 商品目录提交单独开放并写入脱敏审计；价格、库存、订单、ASN 写操作仍关闭
 
-- API 版本 0.3.0 已部署，启动时对 SQLite 进行幂等字段、Worker 租约字段的增量迁移。
-- Worker 使用独立 WORKER_TOKEN，凭证与管理员令牌分离，均仅存服务器权限受控文件。
-- Worker 任务领取仅限 approved 状态；支持租约超时回收、attempt_count、完成/失败回执及 Worker 身份审计。
-- 服务器完整 pytest：17 passed。Worker systemd 服务已运行，使用本机回环 API。
-
-
-Worker 执行器见 [backend/worker/README.md](backend/worker/README.md)。任务处理器只执行本地确定性计算/草稿整理，不访问 Noon 店铺、不执行任意命令，也不自动发布商品。
-
-任务执行日志接口支持 worker 身份校验、Bearer/Token/Password/Secret/API Key 脱敏、500 字符上限及 before_id 游标分页。前端任务列表提供日志展开入口。
-
-## 数据库迁移工具（2026-12-24）
-
-- 新增 `backend/scripts/migrate_sqlite_to_postgres.py`：先在线备份 SQLite，拒绝非空 PostgreSQL 目标库，支持 dry-run、批量写入、表级行数与 SHA-256 校验、主键序列恢复。
-- 工具不会删除或修改 SQLite 源库，也不会切换线上 `DATABASE_URL`。必须在维护窗口停止写入并执行最终迁移；当前生产继续使用 SQLite。
-- 服务端完整测试：22 passed。尚未执行生产 PostgreSQL 迁移，避免在数据库容器未部署和无回滚验证的情况下切换。
+凭证录入入口：https://noon.numbot.cn/ 。登录后在“Noon Service Account 安全连接”区域上传 Noon Partners 下载的 JSON 文件。不要上传截图、不要粘贴私钥到聊天。
 
 
-## 供应链基础 API（2026-12-24）
-
-- 新增供应商、SKU 商品、采购单和库存流水数据模型及管理员 API。
-- 采购单必须人工审批后才允许收货；支持部分收货，数据库条件更新防止并发超收。
-- 每次收货必须提供 Idempotency-Key，库存通过不可变流水累计，不直接覆盖库存数字。
-- 服务器完整测试：26 passed。当前功能仅是内部供应链登记，不会自动付款、下单或操作 Noon/FBN。
+本批次部署验收补充：28 项后端测试全部通过；noon-ops-api 重启后保持 active；`/healthz` 返回 ok；未带管理员令牌访问凭证接口返回 401。生产前端已同步到站点根目录。真实 Noon 凭证尚未上传，因此 Noon 登录与仓库数据仍待管理员完成录入后实测。
 
 
-## 供应链控制台（0.5.0，待部署）
+## 2026-12-24 FBN API 批次
+- [x] 修正履约模型边界：FBN 不使用 FBPI 自有仓库列表/库存同步作为入仓流程。
+- [x] 新增 Partner SKU Offer 只读查询 `/api/v1/noon/offers/get`。
+- [x] 沙特/阿联酋价格只读查询 `/api/v1/noon/pricing/get` 接入运营控制台。
+- [x] 凭证更新写入脱敏审计事件，不记录 key_id 或私钥。
+- [x] FBN ASN 流程说明：Seller Lab 创建、封存、预约、打印、交仓、GRN 对账；应用不伪造尚未公开的 FBN ASN API。
+- [ ] 等待管理员录入真实 Noon JSON 凭证后完成真实 API 联调。
+- [ ] 获取 Partner SKU 清单后，验证 KSA/AE 商品 Offer、价格和上架状态。
 
-- 前端新增供应商登记、SKU 商品登记、采购草稿创建、采购审批、分批收货登记和库存概览。
-- 采购 API 及账本已在 PR #12 合并；本 PR 补充运营控制台入口和版本号。
-- 线上部署将在本 PR CI 通过并合并后进行，届时执行健康检查及后台接口冒烟测试。
+
+FBN 商品资料批次补充：Product 新增 PBarcode、长/宽/高（cm）、重量（kg）字段；生产 SQLite 已完成无损增量迁移；新增尺寸资料更新接口及前端资料完整度列表；37 项测试全部通过。此处维护的是本地入仓准备资料，不会修改 Noon 商品目录或库存。
+
+FBN ASN 预检批次：新增 `/api/v1/fbn/asn-readiness` 与控制台预检界面，检查本地 PBarcode、尺寸/重量、计划数量和本地库存；明确不调用 Noon ASN 写接口。全量回归提升至 39 项通过。
+
+
+真实 Noon Service Account 联调验收（2026-12-24）：服务器加密凭证实际解密成功，Project Code `PRJ688067`，JWT RS256 登录成功，Noon `/identity/v1/whoami` 返回成功；凭证标识仅记录脱敏值 `noon…7f46`。此项从待办移除。下一阶段真实商品 Offer/价格查询需先有 Noon Seller Lab 中实际创建/关联的 Partner SKU；当前本地 products 表为空，不以目录商品 ID 猜测 Partner SKU。
+
+
+## 2026-12-24 Noon Content API 商品创建与图片上传
+- [x] 真实 Noon API 读取 6815 个目录类目及 Shemagh 类目 51 个属性。
+- [x] 控制台新增 Shemagh 商品目录创建表单：Partner SKU、品牌、英文/阿拉伯语标题、经核实属性、Noon 官方类目。
+- [x] 新增供应商自有图片安全上传：JPEG/PNG/WebP，最大 8 MB，校验文件签名、随机文件名、审计记录。
+- [x] 图片只通过 /product-images/ Nginx alias 公布；服务凭证与数据库目录仍不对公网开放。
+- [x] 商品 Partner SKU 重复提交防护，避免把新建流程误用成已有 listing 更新。
+- [x] API 与图片公网读取在生产域名完成实测；48 项后端测试通过。
+- [ ] 等待提供实际商品图片、品牌/无品牌值和准确规格后，提交第一条真实 Noon 商品目录记录。
+- [ ] 商品创建成功后查询 GetContent，跟踪图片审核、完整度与 QC；再单独准备 KSA 价格/Offer，不自动写价格或库存。
+
+
+## 2026-12-24 首条沙特测试商品已提交
+- [x] 真实 Noon Content API 已创建测试商品；Project PRJ688067。
+- Partner SKU：`NB-TEST-SHEMAGH-RW-20261224-1740-01`；Noon sku_parent：`Z3F35966266AE098301BEZ`。
+- [x] 原创 AI 生成红白 Shemagh 主图上传至受控图片目录；公网 HTTPS GET/HEAD 可访问，Noon 已返回 CDN 图片 URL。
+- [x] 英文/阿拉伯语标题、Generic 品牌、Shemagh 官方类目、Men 部门、图示红白多色已提交；没有虚构材质、尺寸、重量、价格或库存。
+- [x] UpsertProduct 返回 `status_id=0` / `status_code=OK`。
+- [ ] GetContent 当前显示图片 `REVIEW_STATUS_PENDING`、`VISIBILITY_STATUS_VISIBLE`；EN/AR 均为 `OVERALL_STATUS_INACTIVE`，内容完整度暂未返回百分比。继续等待图片审核并检查状态。
+- [ ] 尚未设置沙特价格、库存、PBarcode，也未创建 FBN ASN；商品目前不是可售状态。
+- [x] 修复 GetContent 适配器：该接口按官方文档使用已认证会话，不应附加 `X-Project`；补充回归测试。后端 49 项测试通过，noon-ops-api 重启后健康检查正常。
+
+
+## 2026-12-24 经营分析与 FBN 入仓计划批次
+- [x] 新增 ProfitScenario 持久化模型及 SAR/AED 单件利润测算 API。
+- [x] 利润模型包含含税售价、净收入、销项 VAT、平台佣金、采购、国际运输、关税、FBN 出库、仓储、广告、退货准备金、其他成本、贡献利润、利润率和盈亏平衡售价。
+- [x] 新增利润方案保存、列表和脱敏审计。
+- [x] 新增 FBN 本地入仓计划及多 SKU 明细、KSA/UAE 区分、状态机、真实 Seller Lab ASN 编号登记、交仓/Receiving/GRN 状态跟踪。
+- [x] 新增运营 Dashboard 汇总 API。
+- [x] 前端新增利润测算中心和 FBN 入仓计划工作台。
+- [x] 新增 6 项回归测试；后端总计 55 项通过。
+- [ ] FBN 计划仍需通过 Seller Lab 创建真实 ASN；此系统不伪造 Noon 未公开的 FBN ASN API。
+- [ ] 下一批：订单只读同步与对账、库存调整审批、采购多明细/收货批次、成本汇率、角色权限和 AI 运营任务编排。
+
+
+CSV reconciliation batch: four authenticated, read-only exports added for local SKU master, purchase order lines, FBN inbound plans and profitability scenarios. The console now downloads these reports as Excel-compatible UTF-8 CSV. No live Noon order data is implied.
+
+
+Noon Reports API integration:
+- [x] Read the connected account's live export category list.
+- [x] Create official Noon export jobs only with explicit confirmation.
+- [x] Persist export codes and statuses; refresh status and surface the official download URL.
+- [x] Keep report categories account-driven; never assume that a FBN sales/orders export exists before Noon returns that category.
+- [x] Backend regression suite: 62 passed.
+
+
+Live FBN order export acceptance: the connected Noon account accepted a one-day `noon_noonoms_ordersexport` request and returned `COMPLETE` plus a download URL. The export job is recorded locally; the report contents were not downloaded to avoid handling buyer personal data. Important: category `params.fields` is a schema; CreateExport `params` must contain the field values directly (flat object), not nested under `fields`.
