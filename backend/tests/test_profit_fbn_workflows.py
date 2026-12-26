@@ -634,6 +634,12 @@ def test_fbn_rejected_return_requires_grn_and_plan_sku(client):
     no_grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
         headers=headers(), json={"return_ref": "RMA-NO-GRN", "lines": [{"product_id": product["id"], "quantity": 1}]})
     assert no_grn.status_code == 409
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product["id"], "accepted_quantity": 1,
+            "rejected_quantity": 1, "unidentified_quantity": 0
+        }]})
+    assert grn.status_code == 201
     bad_sku = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
         headers=headers(), json={"return_ref": "RMA-BAD-SKU", "lines": [{"product_id": 999999, "quantity": 1}]})
     assert bad_sku.status_code == 422
