@@ -250,6 +250,13 @@ class FbnWarehouseSnapshotLine(Base):
     )
 
 
+class FbnGrnSubmission(Base):
+    __tablename__ = "fbn_grn_submissions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, unique=True, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
 class FbnGrnReconciliationLine(Base):
     __tablename__ = "fbn_grn_reconciliation_lines"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
