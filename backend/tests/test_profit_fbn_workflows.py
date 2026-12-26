@@ -1504,3 +1504,53 @@ def test_fbn_warehouse_snapshot_delta_csv_preserves_unmatched_sku_semantics(clie
     assert client.get("/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id=999999",
         headers=headers()).status_code == 404
     assert client.get("/api/v1/reports/fbn-warehouse-snapshot-delta.csv").status_code in (401, 403)
+
+def test_purchase_order_landed_cost_readiness_reconciles_received_and_costed_units(client):
+    product_a = make_product(client, "PO-COST-READY-A")
+    product_b = make_product(client, "PO-COST-READY-B")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO readiness supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-COST-READY-001", "supplier_id": supplier["id"], "currency": "CNY",
+        "lines": [
+            {"product_id": product_a["id"], "quantity": 5, "unit_cost": "10.00"},
+            {"product_id": product_b["id"], "quantity": 3, "unit_cost": "20.00"}
+        ]
+    }).json()
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
+        headers=headers()).status_code == 200
+    receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "PO-COST-READY-RECEIPT"},
+        json={"lines": [
+            {"purchase_order_line_id": order["lines"][0]["id"], "quantity": 3},
+            {"purchase_order_line_id": order["lines"][1]["id"], "quantity": 2}
+        ]})
+    assert receipt.status_code == 200
+    allocation = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={"allocation_ref": "PO-COST-READY-ALLOC",
+            "shipping_cost": "5.00", "customs_cost": "2.00",
+            "lines": [{"purchase_order_line_id": order["lines"][0]["id"], "quantity": 2}]})
+    assert allocation.status_code == 201, allocation.text
+
+    report = client.get(f"/api/v1/purchase-orders/{order['id']}/landed-cost-readiness",
+        headers=headers())
+    assert report.status_code == 200
+    data = report.json()
+    assert data["currency"] == "CNY"
+    assert data["totals"]["ordered"] == 8
+    assert data["totals"]["received"] == 5
+    assert data["totals"]["costed"] == 2
+    assert data["totals"]["uncosted_received"] == 3
+    assert data["totals"]["unreceived"] == 3
+    assert data["totals"]["landed_cost_coverage_percent"] == "40.00"
+    line_a = next(line for line in data["lines"] if line["sku"] == "PO-COST-READY-A")
+    line_b = next(line for line in data["lines"] if line["sku"] == "PO-COST-READY-B")
+    assert line_a["status"] == "partially_costed"
+    assert line_a["uncosted_received_quantity"] == 1
+    assert line_a["allocation_refs"] == ["PO-COST-READY-ALLOC"]
+    assert line_b["status"] == "awaiting_landed_cost"
+    assert line_b["uncosted_received_quantity"] == 2
+    assert client.get("/api/v1/purchase-orders/999999/landed-cost-readiness",
+        headers=headers()).status_code == 404
+    assert client.get(f"/api/v1/purchase-orders/{order['id']}/landed-cost-readiness").status_code in (401, 403)
