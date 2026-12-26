@@ -72,6 +72,8 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 - POST /api/v1/fbn/inbound-plans/{plan_id}/procurement-sources — immutably map planned SKU quantities to received purchase-order lines using a source reference. SKU must match; mapped quantity cannot exceed either the FBN plan line or the PO line's received quantity. Exact retries return already_recorded=true; changed retries conflict.
 - GET /api/v1/fbn/inbound-plans/{plan_id}/procurement-sources — list linked supplier, purchase order, receipt and landed-cost coverage.
 - GET /api/v1/reports/fbn-procurement-traceability.csv — export plan-to-PO source mappings, unmapped plan quantities, received and landed-costed PO quantities, and landed-cost allocation references; optional plan_id, country and purchase_order_id filters.
+- The traceability export also joins per-SKU GRN accepted/rejected/unidentified quantities, later identified-accepted/identified-rejected resolutions and physically recorded rejected returns. It shows unresolved GRN and rejected-return quantities separately; blank fields mean no GRN has been recorded, not zero.
+
 
 - GET /api/v1/fbn/inbound-plans and GET /api/v1/fbn/inbound-plans/{id} — retrieve internal plans.
 - POST /api/v1/fbn/inbound-plans/{id}/transition — enforce the local plan state machine and require a real Seller Lab ASN reference before recording seller_lab_created.
