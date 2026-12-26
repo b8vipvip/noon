@@ -176,3 +176,10 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 
 
 - `POST /api/v1/supplier-quotes/{quote_id}/profit-preview` computes a KSA (SAR) or UAE (AED) contribution estimate using the saved quote's unit cost and an explicitly supplied exchange rate. It returns the converted purchase cost and records the user's FX note in the response assumptions. The rate is not fetched live and must be refreshed before decisions. The endpoint is calculation-only and does not approve a quote or create a purchase order.
+
+
+## Noon FBN warehouse stock snapshots
+- `POST /api/v1/fbn/warehouse-snapshots` records an immutable, manually sourced KSA/UAE warehouse snapshot with timezone-aware `as_of`, source reference, and per-SKU on-hand, reserved, damaged and inbound quantities. Snapshot references are unique; SKUs cannot repeat; all quantities are non-negative and reserved/damaged cannot exceed on-hand.
+- `GET /api/v1/fbn/warehouse-snapshots?country=sa|ae&limit=100` lists snapshots newest first. `GET /api/v1/fbn/warehouse-snapshots/{snapshot_id}/delta` compares with the previous snapshot in the same market.
+- Snapshots are append-only. A new snapshot must be newer than the latest snapshot for that market. Backdated corrections require a separate correction workflow; do not overwrite source history.
+- Deltas are calculated only for SKUs present in both snapshots. SKUs present in only one snapshot are reported as unmatched and are never silently treated as zero. This is not a live Noon API integration and does not change local inventory or FBN inbound/GRN records.
