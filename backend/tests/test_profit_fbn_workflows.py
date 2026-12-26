@@ -1419,3 +1419,40 @@ def test_purchase_order_landed_cost_weight_basis_and_admin_auth(client):
             "shipping_cost": "2.00", "lines": [{"purchase_order_line_id": order['lines'][0]['id'], "quantity": 1}]})
     assert missing_weight.status_code == 422
     assert client.get(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations").status_code in (401, 403)
+
+
+def test_purchase_order_landed_cost_csv_export_and_filters(client):
+    product_a = make_product(client, "PO-LANDED-CSV-A")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO landed CSV supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-LANDED-CSV-001", "supplier_id": supplier["id"], "currency": "CNY",
+        "lines": [{"product_id": product_a["id"], "quantity": 3, "unit_cost": "12.50"}]
+    }).json()
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers()).status_code == 200
+    receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "PO-LANDED-CSV-RECEIPT"},
+        json={"lines": [{"purchase_order_line_id": order["lines"][0]["id"], "quantity": 2}]})
+    assert receipt.status_code == 200, receipt.text
+    allocation = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={"allocation_ref": "FREIGHT-CSV-001", "allocation_basis": "quantity",
+            "shipping_cost": "3.00", "customs_cost": "1.25", "handling_cost": "0.50",
+            "lines": [{"purchase_order_line_id": order["lines"][0]["id"], "quantity": 2}]})
+    assert allocation.status_code == 201, allocation.text
+
+    exported = client.get("/api/v1/reports/purchase-order-landed-costs.csv", headers=headers())
+    assert exported.status_code == 200
+    assert "noon-purchase-order-landed-costs.csv" in exported.headers["content-disposition"]
+    assert "PO-LANDED-CSV-001" in exported.text
+    assert "FREIGHT-CSV-001" in exported.text
+    assert "CNY" in exported.text and "PO-LANDED-CSV-A" in exported.text
+    filtered = client.get(f"/api/v1/reports/purchase-order-landed-costs.csv?purchase_order_id={order['id']}",
+        headers=headers())
+    assert filtered.status_code == 200 and filtered.text.count("PO-LANDED-CSV-001") == 1
+    by_product = client.get(f"/api/v1/reports/purchase-order-landed-costs.csv?product_id={product_a['id']}",
+        headers=headers())
+    assert by_product.status_code == 200 and "FREIGHT-CSV-001" in by_product.text
+    assert client.get("/api/v1/reports/purchase-order-landed-costs.csv?purchase_order_id=999999",
+        headers=headers()).status_code == 404
+    assert client.get("/api/v1/reports/purchase-order-landed-costs.csv").status_code in (401, 403)
