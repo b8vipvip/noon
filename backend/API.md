@@ -76,6 +76,8 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 
 
 - GET /api/v1/fbn/inbound-plans and GET /api/v1/fbn/inbound-plans/{id} — retrieve internal plans.
+- Each inbound plan detail line also includes procurement mapping status, mapped/unmapped quantities, and source PO/supplier/receipt/landed-cost coverage. Source mapping transactions lock the affected plan and purchase-order lines in deterministic ID order before checking cumulative limits, preventing concurrent requests from oversubscribing the same rows on databases that support row-level locks.
+
 - POST /api/v1/fbn/inbound-plans/{id}/transition — enforce the local plan state machine and require a real Seller Lab ASN reference before recording seller_lab_created.
 - Allowed internal plan lifecycle: draft -> ready_for_seller_lab -> seller_lab_created -> handed_over -> receiving -> grn_completed; draft/ready_for_seller_lab may be cancelled.
 - The app does not claim to create, seal, schedule, amend or cancel an official FBN ASN. Official ASN creation and appointment remain in Noon Seller Lab until Noon exposes a documented, authorized API.
