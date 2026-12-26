@@ -236,5 +236,6 @@ def test_sqlite_reflected_blob_and_datetime_types_are_portable_to_postgres(tmp_p
         assert "BYTEA" in ddl
         assert " BLOB" not in ddl
         assert "TIMESTAMP" in ddl
+        assert "DATETIME" not in ddl
     finally:
         engine.dispose()
