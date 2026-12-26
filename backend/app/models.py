@@ -118,6 +118,7 @@ class PurchaseOrderLine(Base):
     product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     received_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    landed_costed_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     __table_args__ = (CheckConstraint("quantity > 0"), CheckConstraint("received_quantity >= 0"))
 
