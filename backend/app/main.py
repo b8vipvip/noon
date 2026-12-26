@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1757,6 +1757,17 @@ class FbnInboundPlanCreate(BaseModel):
     lines: list[FbnInboundPlanLineInput] = Field(min_length=1, max_length=100)
 
 
+class FbnProcurementSourceLineInput(BaseModel):
+    inbound_plan_line_id: int = Field(gt=0)
+    purchase_order_line_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=100000)
+
+
+class FbnProcurementSourceCreate(BaseModel):
+    source_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    lines: list[FbnProcurementSourceLineInput] = Field(min_length=1, max_length=100)
+
+
 class FbnInboundPlanTransition(BaseModel):
     status: str = Field(pattern=r"^(ready_for_seller_lab|seller_lab_created|handed_over|receiving|grn_completed|cancelled)$")
     seller_lab_asn_ref: str | None = Field(default=None, max_length=128)
@@ -2226,6 +2237,141 @@ def create_fbn_inbound_plan(body: FbnInboundPlanCreate, db: Session = Depends(ge
     db.commit()
     db.refresh(plan)
     return _fbn_plan_dict(db, plan)
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/procurement-sources", dependencies=[Depends(require_admin)])
+def create_fbn_procurement_sources(
+    plan_id: int, body: FbnProcurementSourceCreate, response: Response,
+    db: Session = Depends(get_db)
+):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    pairs = [(line.inbound_plan_line_id, line.purchase_order_line_id) for line in body.lines]
+    if len(set(pairs)) != len(pairs):
+        raise HTTPException(status_code=422, detail="同一来源批次不能重复提交相同的入仓行与采购行")
+    existing = db.scalars(select(FbnInboundPlanProcurementSource).where(
+        FbnInboundPlanProcurementSource.plan_id == plan_id,
+        FbnInboundPlanProcurementSource.source_ref == body.source_ref
+    ).order_by(FbnInboundPlanProcurementSource.id)).all()
+    submitted = sorted((line.inbound_plan_line_id, line.purchase_order_line_id, line.quantity)
+                       for line in body.lines)
+    if existing:
+        recorded = sorted((row.plan_line_id, row.purchase_order_line_id, row.quantity) for row in existing)
+        if recorded != submitted:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_PROCUREMENT_SOURCE_CONFLICT",
+                "message": "来源批次编号已用于不同采购明细或数量；原始映射不可覆盖"
+            })
+        response.status_code = 200
+        return {"plan_id": plan_id, "source_ref": body.source_ref,
+                "already_recorded": True, "lines": _fbn_procurement_source_rows(db, existing)}
+    plan_lines = {row.id: row for row in db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id)).all()}
+    po_line_ids = [line.purchase_order_line_id for line in body.lines]
+    po_lines = {row.id: row for row in db.scalars(select(PurchaseOrderLine).where(
+        PurchaseOrderLine.id.in_(po_line_ids)).all()}
+    if len(po_lines) != len(set(po_line_ids)):
+        raise HTTPException(status_code=422, detail="采购明细不存在")
+    planned_additions: dict[int, int] = {}
+    received_additions: dict[int, int] = {}
+    for item in body.lines:
+        plan_line = plan_lines.get(item.inbound_plan_line_id)
+        po_line = po_lines[item.purchase_order_line_id]
+        if plan_line is None:
+            raise HTTPException(status_code=422, detail="入仓明细不属于当前计划")
+        if plan_line.product_id != po_line.product_id:
+            raise HTTPException(status_code=422, detail="入仓明细与采购明细的 SKU 不一致")
+        order = db.get(PurchaseOrder, po_line.purchase_order_id)
+        if order is None or order.status not in ("partially_received", "received"):
+            raise HTTPException(status_code=409, detail="采购单必须至少部分收货后才能关联 FBN 入仓来源")
+        planned_additions[plan_line.id] = planned_additions.get(plan_line.id, 0) + item.quantity
+        received_additions[po_line.id] = received_additions.get(po_line.id, 0) + item.quantity
+    for plan_line_id, quantity in planned_additions.items():
+        already = int(db.scalar(select(func.coalesce(func.sum(FbnInboundPlanProcurementSource.quantity), 0))
+            .where(FbnInboundPlanProcurementSource.plan_line_id == plan_line_id)) or 0)
+        if already + quantity > plan_lines[plan_line_id].quantity:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_PROCUREMENT_SOURCE_EXCEEDS_PLAN_QUANTITY",
+                "inbound_plan_line_id": plan_line_id,
+                "planned_quantity": plan_lines[plan_line_id].quantity,
+                "already_mapped_quantity": already, "requested_quantity": quantity
+            })
+    for po_line_id, quantity in received_additions.items():
+        po_line = po_lines[po_line_id]
+        already = int(db.scalar(select(func.coalesce(func.sum(FbnInboundPlanProcurementSource.quantity), 0))
+            .where(FbnInboundPlanProcurementSource.purchase_order_line_id == po_line_id)) or 0)
+        if already + quantity > po_line.received_quantity:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_PROCUREMENT_SOURCE_EXCEEDS_RECEIVED_QUANTITY",
+                "purchase_order_line_id": po_line_id,
+                "received_quantity": po_line.received_quantity,
+                "already_mapped_quantity": already, "requested_quantity": quantity
+            })
+    rows = [FbnInboundPlanProcurementSource(
+        plan_id=plan_id, plan_line_id=item.inbound_plan_line_id,
+        purchase_order_id=po_lines[item.purchase_order_line_id].purchase_order_id,
+        purchase_order_line_id=item.purchase_order_line_id,
+        source_ref=body.source_ref, quantity=item.quantity
+    ) for item in body.lines]
+    db.add_all(rows)
+    audit(db, None, "fbn.procurement_sources.created", None, "recorded", {
+        "plan_id": plan_id, "source_ref": body.source_ref,
+        "line_count": len(rows), "total_units": sum(row.quantity for row in rows)
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = db.scalars(select(FbnInboundPlanProcurementSource).where(
+            FbnInboundPlanProcurementSource.plan_id == plan_id,
+            FbnInboundPlanProcurementSource.source_ref == body.source_ref
+        ).order_by(FbnInboundPlanProcurementSource.id)).all()
+        recorded = sorted((row.plan_line_id, row.purchase_order_line_id, row.quantity) for row in winner)
+        if recorded == submitted:
+            response.status_code = 200
+            return {"plan_id": plan_id, "source_ref": body.source_ref,
+                    "already_recorded": True, "lines": _fbn_procurement_source_rows(db, winner)}
+        raise HTTPException(status_code=409, detail="采购来源映射与并发记录冲突；未覆盖原始数据")
+    return {"plan_id": plan_id, "source_ref": body.source_ref,
+            "already_recorded": False, "lines": _fbn_procurement_source_rows(db, rows)}
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/procurement-sources", dependencies=[Depends(require_admin)])
+def list_fbn_procurement_sources(plan_id: int, db: Session = Depends(get_db)):
+    if db.get(FbnInboundPlan, plan_id) is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    rows = db.scalars(select(FbnInboundPlanProcurementSource).where(
+        FbnInboundPlanProcurementSource.plan_id == plan_id
+    ).order_by(FbnInboundPlanProcurementSource.created_at, FbnInboundPlanProcurementSource.id)).all()
+    return {"plan_id": plan_id, "lines": _fbn_procurement_source_rows(db, rows)}
+
+
+def _fbn_procurement_source_rows(db: Session, rows: list[FbnInboundPlanProcurementSource]) -> list[dict[str, Any]]:
+    result = []
+    for row in rows:
+        plan_line = db.get(FbnInboundPlanLine, row.plan_line_id)
+        product = db.get(Product, plan_line.product_id) if plan_line else None
+        order = db.get(PurchaseOrder, row.purchase_order_id)
+        po_line = db.get(PurchaseOrderLine, row.purchase_order_line_id)
+        supplier = db.get(Supplier, order.supplier_id) if order else None
+        result.append({
+            "id": row.id, "source_ref": row.source_ref,
+            "inbound_plan_line_id": row.plan_line_id,
+            "purchase_order_id": row.purchase_order_id,
+            "purchase_order_no": order.order_no if order else None,
+            "supplier_name": supplier.name if supplier else None,
+            "purchase_order_line_id": row.purchase_order_line_id,
+            "sku": product.sku if product else None, "quantity": row.quantity,
+            "purchase_order_status": order.status if order else None,
+            "ordered_quantity": po_line.quantity if po_line else None,
+            "received_quantity": po_line.received_quantity if po_line else None,
+            "landed_costed_quantity": po_line.landed_costed_quantity if po_line else None,
+            "unlanded_received_quantity": (
+                po_line.received_quantity - po_line.landed_costed_quantity if po_line else None
+            ), "created_at": row.created_at
+        })
+    return result
 
 
 @app.get("/api/v1/fbn/inbound-plans", dependencies=[Depends(require_admin)])
@@ -2913,6 +3059,85 @@ def export_fbn_warehouse_snapshot_delta_csv(
         "previous_on_hand", "previous_reserved", "previous_damaged", "previous_inbound",
         "on_hand_delta", "reserved_delta", "damaged_delta", "inbound_delta", "comparison_status",
         "stock_change_status", "reservation_change_status", "damage_change_status", "risk_flags"
+    ], rows)
+
+
+@app.get("/api/v1/reports/fbn-procurement-traceability.csv", dependencies=[Depends(require_admin)])
+def export_fbn_procurement_traceability_csv(
+    plan_id: int | None = None, country: str | None = None,
+    purchase_order_id: int | None = None, db: Session = Depends(get_db)
+):
+    for value, name in ((plan_id, "plan_id"), (purchase_order_id, "purchase_order_id")):
+        if value is not None and value < 1:
+            raise HTTPException(status_code=422, detail=f"{name} 必须为正整数")
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if plan_id is not None:
+        plan = db.get(FbnInboundPlan, plan_id)
+        if plan is None:
+            raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+        if country is not None and plan.country != country:
+            raise HTTPException(status_code=422, detail="plan_id 与 country 不匹配")
+    if purchase_order_id is not None and db.get(PurchaseOrder, purchase_order_id) is None:
+        raise HTTPException(status_code=404, detail="采购单不存在")
+    query = select(FbnInboundPlan)
+    if plan_id is not None:
+        query = query.where(FbnInboundPlan.id == plan_id)
+    if country is not None:
+        query = query.where(FbnInboundPlan.country == country)
+    plans = db.scalars(query.order_by(FbnInboundPlan.created_at.desc(), FbnInboundPlan.id.desc())).all()
+    rows = []
+    for plan in plans:
+        plan_lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+        for plan_line in plan_lines:
+            product = db.get(Product, plan_line.product_id)
+            source_query = select(FbnInboundPlanProcurementSource).where(
+                FbnInboundPlanProcurementSource.plan_line_id == plan_line.id)
+            if purchase_order_id is not None:
+                source_query = source_query.where(
+                    FbnInboundPlanProcurementSource.purchase_order_id == purchase_order_id)
+            sources = db.scalars(source_query.order_by(
+                FbnInboundPlanProcurementSource.created_at, FbnInboundPlanProcurementSource.id)).all()
+            total_mapped = int(db.scalar(select(func.coalesce(func.sum(
+                FbnInboundPlanProcurementSource.quantity), 0
+            )).where(FbnInboundPlanProcurementSource.plan_line_id == plan_line.id)) or 0)
+            if not sources:
+                if purchase_order_id is None:
+                    rows.append([plan.plan_no, plan.country, plan.status, plan_line.id,
+                        product.sku if product else str(plan_line.product_id), plan_line.quantity,
+                        0, plan_line.quantity, "", "", "", "", "", "", "", "", "", ""])
+                continue
+            for source in sources:
+                order = db.get(PurchaseOrder, source.purchase_order_id)
+                po_line = db.get(PurchaseOrderLine, source.purchase_order_line_id)
+                supplier = db.get(Supplier, order.supplier_id) if order else None
+                allocations = db.execute(
+                    select(PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine)
+                    .join(PurchaseOrderLandedCostLine,
+                        PurchaseOrderLandedCostLine.allocation_id == PurchaseOrderLandedCostAllocation.id)
+                    .where(PurchaseOrderLandedCostLine.purchase_order_line_id == source.purchase_order_line_id)
+                    .order_by(PurchaseOrderLandedCostAllocation.created_at,
+                              PurchaseOrderLandedCostAllocation.id)).all()
+                refs = ";".join(dict.fromkeys(allocation.allocation_ref for allocation, _ in allocations))
+                rows.append([plan.plan_no, plan.country, plan.status, plan_line.id,
+                    product.sku if product else str(plan_line.product_id), plan_line.quantity,
+                    total_mapped, max(plan_line.quantity - total_mapped, 0),
+                    source.source_ref, order.order_no if order else "",
+                    supplier.name if supplier else "", order.currency if order else "",
+                    source.quantity, po_line.quantity if po_line else "",
+                    po_line.received_quantity if po_line else "",
+                    po_line.landed_costed_quantity if po_line else "",
+                    max(po_line.received_quantity - po_line.landed_costed_quantity, 0) if po_line else "",
+                    refs])
+    return _csv_download("noon-fbn-procurement-traceability.csv", [
+        "fbn_plan_no", "country", "fbn_plan_status", "fbn_plan_line_id", "sku",
+        "fbn_planned_quantity", "total_procurement_mapped_quantity",
+        "unmapped_fbn_planned_quantity", "source_ref", "purchase_order_no",
+        "supplier_name", "purchase_order_currency", "mapped_source_quantity",
+        "purchase_order_line_quantity", "purchase_order_received_quantity",
+        "purchase_order_landed_costed_quantity", "purchase_order_received_not_landed_costed",
+        "landed_cost_allocation_refs"
     ], rows)
 
 
