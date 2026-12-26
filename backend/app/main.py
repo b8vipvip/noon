@@ -356,6 +356,13 @@ class SupplierQuoteCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+
+class SupplierQuotePurchaseDraftInput(BaseModel):
+    order_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    quantity: int = Field(gt=0, le=100000)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 class ProductCreate(BaseModel):
     sku: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     name: str = Field(min_length=2, max_length=180)
@@ -555,6 +562,48 @@ def compare_supplier_quotes(product_id: int, db: Session = Depends(get_db)):
             "This comparison is informational and does not approve a supplier or create a purchase order."
         ]
     }
+
+
+@app.post("/api/v1/supplier-quotes/{quote_id}/purchase-order-draft", status_code=201, dependencies=[Depends(require_admin)])
+def create_purchase_draft_from_supplier_quote(quote_id: int, body: SupplierQuotePurchaseDraftInput,
+                                              db: Session = Depends(get_db)):
+    quote = db.get(SupplierQuote, quote_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="供应商报价不存在")
+    if quote.status != "active":
+        raise HTTPException(status_code=409, detail="已撤回报价不能生成采购草稿")
+    if quote.valid_until is not None and quote.valid_until < date.today():
+        raise HTTPException(status_code=409, detail="报价已过期，不能生成采购草稿")
+    if body.quantity < quote.moq:
+        raise HTTPException(status_code=422, detail=f"采购数量低于报价 MOQ {quote.moq}")
+    order_no = body.order_no.strip()
+    if db.scalar(select(PurchaseOrder.id).where(PurchaseOrder.order_no == order_no)):
+        raise HTTPException(status_code=409, detail="采购单号已存在")
+    supplier = db.get(Supplier, quote.supplier_id)
+    product = db.get(Product, quote.product_id)
+    if supplier is None or supplier.status != "active" or product is None:
+        raise HTTPException(status_code=409, detail="报价关联的供应商或商品已不可用")
+    total = quote.unit_cost * body.quantity
+    order = PurchaseOrder(
+        order_no=order_no, supplier_id=quote.supplier_id, currency=quote.currency,
+        status="draft", total_amount=total,
+        notes=(body.notes or f"Draft created from supplier quote {quote.quote_no}")[:1000]
+    )
+    db.add(order)
+    db.flush()
+    db.add(PurchaseOrderLine(
+        purchase_order_id=order.id, product_id=quote.product_id,
+        quantity=body.quantity, unit_cost=quote.unit_cost
+    ))
+    audit(db, None, "purchase_order.draft_from_supplier_quote", None, "draft", {
+        "purchase_order_id": order.id, "order_no": order.order_no,
+        "quote_id": quote.id, "quote_no": quote.quote_no,
+        "supplier_id": quote.supplier_id, "product_id": quote.product_id,
+        "quantity": body.quantity, "currency": quote.currency
+    })
+    db.commit()
+    db.refresh(order)
+    return purchase_order_dict(db, order)
 
 
 @app.post("/api/v1/supplier-quotes/{quote_id}/withdraw", dependencies=[Depends(require_admin)])
