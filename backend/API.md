@@ -237,3 +237,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/reports/purchase-order-landed-costs.csv` exports one row per immutable landed-cost allocation SKU line, including PO number, allocation reference, source currency, allocation basis, original purchase unit cost, each shared-cost component and landed unit cost.
 - Optional `purchase_order_id` and `product_id` filters can be combined. Unknown IDs return 404 and non-positive IDs return 422.
 - The report is read-only and does not change purchase orders, inventory or Noon.
+
+
+## Purchase-order landed-cost readiness
+- `GET /api/v1/purchase-orders/{order_id}/landed-cost-readiness` reconciles ordered, received, and landed-costed quantities for each purchase-order line.
+- Reports unreceived and received-but-uncosted units separately, lists immutable allocation references, weighted landed unit cost, and overall landed-cost coverage.
+- The endpoint is read-only; it does not create or modify allocations, receipts, inventory, or profit scenarios. Unknown purchase orders return 404.
