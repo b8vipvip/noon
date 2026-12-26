@@ -221,3 +221,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - The canonical batch payload contains the complete set of SKU IDs and physically returned quantities; SKU line order is ignored. An exact replay returns `already_recorded=true` without creating inventory movements.
 - Reusing the same return reference with a subset, additional SKU, or changed quantity returns HTTP 409 (`FBN_REJECTED_RETURN_BATCH_CONFLICT`). A genuinely separate physical return must use a new reference.
 - Batch identity and inventory movements are committed in the same transaction. Existing pre-upgrade per-SKU movement records are checked as a complete legacy batch before a submission header is backfilled.
+## FBN rejected-return audit
+- `GET /api/v1/fbn/inbound-plans/{plan_id}/rejected-returns` lists immutable rejected-return batches for one inbound plan, including the original return reference, market, timestamp, complete SKU set, quantities and total units.
+- `GET /api/v1/reports/fbn-rejected-returns.csv` exports one row per batch/SKU line. Optional `country=sa|ae` and `plan_id` filters can be combined.
+- The audit reads the immutable batch submission payload, not a reconstructed aggregate of inventory movements, so a retry cannot hide the original batch boundaries.
