@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnGrnUnidentifiedResolution, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1425,6 +1425,30 @@ class FbnInboundPlanLineInput(BaseModel):
     quantity: int = Field(gt=0, le=100000)
 
 
+class FbnWarehouseSnapshotLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    on_hand_quantity: int = Field(ge=0, le=10000000)
+    reserved_quantity: int = Field(default=0, ge=0, le=10000000)
+    damaged_quantity: int = Field(default=0, ge=0, le=10000000)
+    inbound_quantity: int = Field(default=0, ge=0, le=10000000)
+
+
+class FbnWarehouseSnapshotCreate(BaseModel):
+    snapshot_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    country: str = Field(pattern=r"^(sa|ae)$")
+    as_of: datetime
+    source_ref: str = Field(min_length=3, max_length=500)
+    notes: str | None = Field(default=None, max_length=1000)
+    lines: list[FbnWarehouseSnapshotLineInput] = Field(min_length=1, max_length=5000)
+
+    @field_validator("as_of")
+    @classmethod
+    def require_timezone_aware_as_of(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("as_of 必须包含时区，例如 2026-12-26T10:00:00+03:00")
+        return value.astimezone(timezone.utc)
+
+
 class FbnInboundPlanCreate(BaseModel):
     plan_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     country: str = Field(default="sa", pattern=r"^(sa|ae)$")
@@ -1627,6 +1651,155 @@ def _fbn_readiness_report(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
     return {"plan_id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
             "ready": not issues and bool(lines), "issues": issues, "lines": line_results,
             "reservation_scope": "LOCAL_PRECHECK_ONLY; quantities are derived from active local plans and are not a Noon warehouse reservation"}
+
+
+def _fbn_snapshot_dict(db: Session, snapshot: FbnWarehouseSnapshot) -> dict[str, Any]:
+    lines = db.scalars(select(FbnWarehouseSnapshotLine).where(
+        FbnWarehouseSnapshotLine.snapshot_id == snapshot.id
+    ).order_by(FbnWarehouseSnapshotLine.product_id)).all()
+    return {
+        "id": snapshot.id, "snapshot_ref": snapshot.snapshot_ref,
+        "country": snapshot.country, "currency": "SAR" if snapshot.country == "sa" else "AED",
+        "as_of": snapshot.as_of, "source_ref": snapshot.source_ref,
+        "notes": snapshot.notes, "created_at": snapshot.created_at,
+        "sku_count": len(lines),
+        "totals": {
+            "on_hand": sum(row.on_hand_quantity for row in lines),
+            "reserved": sum(row.reserved_quantity for row in lines),
+            "damaged": sum(row.damaged_quantity for row in lines),
+            "inbound": sum(row.inbound_quantity for row in lines),
+            "available": sum(row.on_hand_quantity - row.reserved_quantity for row in lines)
+        },
+        "lines": [{
+            "product_id": row.product_id,
+            "sku": (product.sku if (product := db.get(Product, row.product_id)) else None),
+            "product_name": product.name if product else None,
+            "on_hand_quantity": row.on_hand_quantity,
+            "reserved_quantity": row.reserved_quantity,
+            "damaged_quantity": row.damaged_quantity,
+            "inbound_quantity": row.inbound_quantity,
+            "available_quantity": row.on_hand_quantity - row.reserved_quantity
+        } for row in lines],
+        "data_boundary": "MANUALLY_IMPORTED_NOON_WAREHOUSE_SNAPSHOT; not a live Noon API balance"
+    }
+
+
+def _fbn_snapshot_delta(db: Session, snapshot: FbnWarehouseSnapshot) -> dict[str, Any]:
+    current = db.scalars(select(FbnWarehouseSnapshotLine).where(
+        FbnWarehouseSnapshotLine.snapshot_id == snapshot.id
+    )).all()
+    current_by_product = {row.product_id: row for row in current}
+    previous = db.scalar(select(FbnWarehouseSnapshot).where(
+        FbnWarehouseSnapshot.country == snapshot.country,
+        FbnWarehouseSnapshot.as_of < snapshot.as_of
+    ).order_by(FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc()).limit(1))
+    if previous is None:
+        return {
+            "snapshot_id": snapshot.id, "snapshot_ref": snapshot.snapshot_ref,
+            "previous_snapshot": None, "comparison_available": False,
+            "deltas": [], "unmatched_current_product_ids": sorted(current_by_product),
+            "unmatched_previous_product_ids": [],
+            "comparison_boundary": "Only SKUs present in both snapshots can be compared; missing rows are not assumed to mean zero."
+        }
+    prior_rows = db.scalars(select(FbnWarehouseSnapshotLine).where(
+        FbnWarehouseSnapshotLine.snapshot_id == previous.id
+    )).all()
+    prior_by_product = {row.product_id: row for row in prior_rows}
+    shared_ids = sorted(set(current_by_product) & set(prior_by_product))
+    return {
+        "snapshot_id": snapshot.id, "snapshot_ref": snapshot.snapshot_ref,
+        "previous_snapshot": {"id": previous.id, "snapshot_ref": previous.snapshot_ref,
+                              "as_of": previous.as_of},
+        "comparison_available": True,
+        "deltas": [{
+            "product_id": product_id,
+            "sku": (product.sku if (product := db.get(Product, product_id)) else None),
+            "on_hand_delta": current_by_product[product_id].on_hand_quantity - prior_by_product[product_id].on_hand_quantity,
+            "reserved_delta": current_by_product[product_id].reserved_quantity - prior_by_product[product_id].reserved_quantity,
+            "damaged_delta": current_by_product[product_id].damaged_quantity - prior_by_product[product_id].damaged_quantity,
+            "inbound_delta": current_by_product[product_id].inbound_quantity - prior_by_product[product_id].inbound_quantity
+        } for product_id in shared_ids],
+        "unmatched_current_product_ids": sorted(set(current_by_product) - set(prior_by_product)),
+        "unmatched_previous_product_ids": sorted(set(prior_by_product) - set(current_by_product)),
+        "comparison_boundary": "Deltas compare consecutive snapshots for SKUs present in both; unmatched SKUs are reported separately, never treated as zero."
+    }
+
+
+@app.post("/api/v1/fbn/warehouse-snapshots", status_code=201, dependencies=[Depends(require_admin)])
+def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, db: Session = Depends(get_db)):
+    snapshot_ref = body.snapshot_ref.strip()
+    source_ref = body.source_ref.strip()
+    if not snapshot_ref or not source_ref:
+        raise HTTPException(status_code=422, detail="快照编号和来源引用不能为空")
+    if db.scalar(select(FbnWarehouseSnapshot.id).where(
+        FbnWarehouseSnapshot.snapshot_ref == snapshot_ref
+    )):
+        raise HTTPException(status_code=409, detail="仓库快照编号已存在")
+    product_ids = [line.product_id for line in body.lines]
+    if len(set(product_ids)) != len(product_ids):
+        raise HTTPException(status_code=422, detail="同一快照中 SKU 不允许重复")
+    if any(line.reserved_quantity > line.on_hand_quantity or line.damaged_quantity > line.on_hand_quantity
+           for line in body.lines):
+        raise HTTPException(status_code=422, detail="预留或残损数量不能超过现有库存")
+    existing_products = set(db.scalars(select(Product.id).where(Product.id.in_(product_ids))).all())
+    if existing_products != set(product_ids):
+        raise HTTPException(status_code=422, detail="快照包含不存在的商品 SKU")
+    as_of = body.as_of.astimezone(timezone.utc)
+    latest = db.scalar(select(FbnWarehouseSnapshot).where(
+        FbnWarehouseSnapshot.country == body.country
+    ).order_by(FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc()).limit(1))
+    if latest is not None:
+        latest_as_of = latest.as_of
+        if latest_as_of.tzinfo is None:
+            latest_as_of = latest_as_of.replace(tzinfo=timezone.utc)
+        if as_of <= latest_as_of.astimezone(timezone.utc):
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_SNAPSHOT_MUST_BE_NEWER",
+                "message": "新快照时间必须晚于该市场最近一次快照；历史补录请先走专门的校正流程",
+                "latest_snapshot_ref": latest.snapshot_ref,
+                "latest_as_of": latest.as_of.isoformat() if latest.as_of else None
+            })
+    snapshot = FbnWarehouseSnapshot(
+        snapshot_ref=snapshot_ref, country=body.country, as_of=as_of,
+        source_ref=source_ref, notes=body.notes
+    )
+    db.add(snapshot)
+    db.flush()
+    db.add_all([FbnWarehouseSnapshotLine(
+        snapshot_id=snapshot.id, product_id=line.product_id,
+        on_hand_quantity=line.on_hand_quantity, reserved_quantity=line.reserved_quantity,
+        damaged_quantity=line.damaged_quantity, inbound_quantity=line.inbound_quantity
+    ) for line in body.lines])
+    audit(db, None, "fbn.warehouse_snapshot.created", None, "recorded", {
+        "snapshot_id": snapshot.id, "snapshot_ref": snapshot.snapshot_ref,
+        "country": snapshot.country, "as_of": snapshot.as_of.isoformat(),
+        "sku_count": len(body.lines), "source_ref": snapshot.source_ref
+    })
+    db.commit()
+    db.refresh(snapshot)
+    return _fbn_snapshot_dict(db, snapshot)
+
+
+@app.get("/api/v1/fbn/warehouse-snapshots", dependencies=[Depends(require_admin)])
+def list_fbn_warehouse_snapshots(country: str | None = None, limit: int = 100,
+                                 db: Session = Depends(get_db)):
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    query = select(FbnWarehouseSnapshot)
+    if country is not None:
+        query = query.where(FbnWarehouseSnapshot.country == country)
+    rows = db.scalars(query.order_by(
+        FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc()
+    ).limit(max(1, min(limit, 500)))).all()
+    return [_fbn_snapshot_dict(db, row) for row in rows]
+
+
+@app.get("/api/v1/fbn/warehouse-snapshots/{snapshot_id}/delta", dependencies=[Depends(require_admin)])
+def get_fbn_warehouse_snapshot_delta(snapshot_id: int, db: Session = Depends(get_db)):
+    snapshot = db.get(FbnWarehouseSnapshot, snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="FBN 仓库快照不存在")
+    return _fbn_snapshot_delta(db, snapshot)
 
 
 @app.get("/api/v1/fbn/inbound-plans/{plan_id}/readiness", dependencies=[Depends(require_admin)])

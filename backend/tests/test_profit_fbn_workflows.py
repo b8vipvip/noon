@@ -977,3 +977,118 @@ def test_supplier_quote_profit_preview_rejects_withdrawn_quotes_and_invalid_fx(c
         headers=headers(), json={"country": "sa", "selling_price": "99",
             "exchange_rate_to_market": "0.5", "fx_note": "manual rate"})
     assert withdrawn.status_code == 409
+
+
+def test_fbn_warehouse_snapshot_persists_market_stock_and_reports_sku_deltas(client):
+    product_a = make_product(client, "FBN-SNAPSHOT-RED")
+    product_b = make_product(client, "FBN-SNAPSHOT-WHITE")
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-KSA-SNAPSHOT-001", "country": "sa",
+        "as_of": "2026-12-25T10:00:00+03:00", "source_ref": "Seller Lab export 2026-12-25.csv",
+        "lines": [
+            {"product_id": product_a["id"], "on_hand_quantity": 30, "reserved_quantity": 5,
+             "damaged_quantity": 1, "inbound_quantity": 8},
+            {"product_id": product_b["id"], "on_hand_quantity": 12}
+        ]
+    })
+    assert first.status_code == 201, first.text
+    assert first.json()["currency"] == "SAR"
+    assert first.json()["totals"] == {
+        "on_hand": 42, "reserved": 5, "damaged": 1, "inbound": 8, "available": 37
+    }
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-KSA-SNAPSHOT-002", "country": "sa",
+        "as_of": "2026-12-26T10:00:00+03:00", "source_ref": "Seller Lab export 2026-12-26.csv",
+        "lines": [
+            {"product_id": product_a["id"], "on_hand_quantity": 24, "reserved_quantity": 4,
+             "damaged_quantity": 2, "inbound_quantity": 3}
+        ]
+    })
+    assert second.status_code == 201, second.text
+    delta = client.get(f"/api/v1/fbn/warehouse-snapshots/{second.json()['id']}/delta",
+        headers=headers())
+    assert delta.status_code == 200
+    data = delta.json()
+    assert data["previous_snapshot"]["snapshot_ref"] == "NOON-KSA-SNAPSHOT-001"
+    assert data["deltas"] == [{
+        "product_id": product_a["id"], "sku": product_a["sku"],
+        "on_hand_delta": -6, "reserved_delta": -1,
+        "damaged_delta": 1, "inbound_delta": -5
+    }]
+    assert data["unmatched_previous_product_ids"] == [product_b["id"]]
+    assert "never treated as zero" in data["comparison_boundary"]
+
+
+def test_fbn_warehouse_snapshots_are_market_scoped_and_require_monotonic_timestamps(client):
+    product = make_product(client, "FBN-SNAPSHOT-MARKET")
+    base = {"country": "sa", "as_of": "2026-12-25T10:00:00+03:00",
+            "source_ref": "Seller Lab export", "lines": [{"product_id": product["id"], "on_hand_quantity": 10}]}
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(),
+        json={"snapshot_ref": "NOON-MARKET-SA-001", **base})
+    assert first.status_code == 201
+    older = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-MARKET-SA-OLDER", **{**base, "as_of": "2026-12-24T10:00:00+03:00"}
+    })
+    assert older.status_code == 409
+    same_time_uae = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-MARKET-AE-001", **{**base, "country": "ae"}
+    })
+    assert same_time_uae.status_code == 201
+    listed = client.get("/api/v1/fbn/warehouse-snapshots?country=sa", headers=headers())
+    assert listed.status_code == 200
+    assert [row["snapshot_ref"] for row in listed.json()] == ["NOON-MARKET-SA-001"]
+
+
+def test_fbn_warehouse_snapshot_rejects_duplicate_skus_unknown_products_and_bad_quantities(client):
+    product = make_product(client, "FBN-SNAPSHOT-VALIDATION")
+    base = {"snapshot_ref": "NOON-SNAPSHOT-VALIDATION", "country": "sa",
+            "as_of": "2026-12-25T10:00:00+03:00", "source_ref": "Seller Lab export"}
+    duplicate = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        **base, "lines": [
+            {"product_id": product["id"], "on_hand_quantity": 5},
+            {"product_id": product["id"], "on_hand_quantity": 6}
+        ]
+    })
+    assert duplicate.status_code == 422
+    unknown = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        **{**base, "snapshot_ref": "NOON-SNAPSHOT-UNKNOWN"},
+        "lines": [{"product_id": 999999, "on_hand_quantity": 5}]
+    })
+    assert unknown.status_code == 422
+    over_reserved = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        **{**base, "snapshot_ref": "NOON-SNAPSHOT-RESERVED"},
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 5, "reserved_quantity": 6}]
+    })
+    assert over_reserved.status_code == 422
+    no_timezone = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        **{**base, "snapshot_ref": "NOON-SNAPSHOT-NO-TZ", "as_of": "2026-12-25T10:00:00"},
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 5}]
+    })
+    assert no_timezone.status_code == 422
+
+
+def test_fbn_warehouse_snapshot_delta_does_not_assume_missing_skus_are_zero(client):
+    product_a = make_product(client, "FBN-SNAPSHOT-PRESENT")
+    product_b = make_product(client, "FBN-SNAPSHOT-MISSING")
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-SNAPSHOT-COVERAGE-001", "country": "ae",
+        "as_of": "2026-12-25T10:00:00+04:00", "source_ref": "Noon report 1",
+        "lines": [{"product_id": product_a["id"], "on_hand_quantity": 8},
+                  {"product_id": product_b["id"], "on_hand_quantity": 4}]
+    }).json()
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-SNAPSHOT-COVERAGE-002", "country": "ae",
+        "as_of": "2026-12-26T10:00:00+04:00", "source_ref": "Noon report 2",
+        "lines": [{"product_id": product_a["id"], "on_hand_quantity": 7}]
+    }).json()
+    delta = client.get(f"/api/v1/fbn/warehouse-snapshots/{second['id']}/delta",
+        headers=headers()).json()
+    assert len(delta["deltas"]) == 1
+    assert delta["deltas"][0]["on_hand_delta"] == -1
+    assert delta["unmatched_previous_product_ids"] == [product_b["id"]]
+    assert delta["previous_snapshot"]["id"] == first["id"]
+
+
+def test_fbn_warehouse_snapshot_endpoints_require_admin_auth(client):
+    response = client.get("/api/v1/fbn/warehouse-snapshots")
+    assert response.status_code == 401
