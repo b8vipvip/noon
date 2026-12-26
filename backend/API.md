@@ -123,3 +123,10 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/fbn/inbound-plans/{id}/readiness` returns a read-only per-SKU readiness report including dimensions/PBarcode, on-hand quantity, quantities committed by other active local FBN plans and available quantity for this plan.
 - Transitioning a plan to `ready_for_seller_lab` uses the same calculation and rejects plans whose available local stock is insufficient. Active local plans in `ready_for_seller_lab`, `seller_lab_created`, `handed_over` or `receiving` states are counted as commitments.
 - This is a local planning guard, not a reservation in Noon Seller Lab and not a guarantee of physical warehouse stock. Concurrent plan approvals still require transactional serialization before production use.
+
+
+## FBN handover inventory ledger
+- Confirming `handed_over` rechecks on-hand stock against other plans still awaiting handover, then writes one negative inventory movement per SKU using the idempotency key `fbn-handover:{plan_id}:{product_id}` in the same database transaction as the status transition.
+- Plans in `handed_over` or `receiving` are no longer counted as local reservations because their units have been deducted from local stock. This prevents double counting.
+- If stock changed after readiness approval, handover is rejected with `FBN_HANDOVER_STOCK_CHANGED`; the operator must reconcile stock and retry.
+- The movement records transfer out of local stock only. GRN accepted/rejected/unidentified quantities remain a separate reconciliation record and do not automatically alter local inventory again.

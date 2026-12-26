@@ -1139,7 +1139,9 @@ def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
 def _fbn_readiness_report(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
     lines = db.scalars(select(FbnInboundPlanLine).where(
         FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
-    committed_statuses = ("ready_for_seller_lab", "seller_lab_created", "handed_over", "receiving")
+    # Before handover, active plans reserve local stock. Once handed over,
+    # the stock ledger has already been reduced and must not be reserved twice.
+    committed_statuses = ("ready_for_seller_lab", "seller_lab_created")
     other_plan_ids = db.scalars(select(FbnInboundPlan.id).where(
         FbnInboundPlan.status.in_(committed_statuses), FbnInboundPlan.id != plan.id
     )).all()
@@ -1320,12 +1322,51 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
                 "message": "GRN 完成前必须登记所有 SKU 的接收、拒收和未识别数量"
             })
     before = plan.status
-    plan.status = body.status
-    if body.seller_lab_asn_ref:
-        plan.seller_lab_asn_ref = body.seller_lab_asn_ref.strip()
-    if body.notes is not None:
-        plan.notes = body.notes
-    audit(db, None, "fbn.inbound_plan.transitioned", before, plan.status, {
+    if body.status == "handed_over":
+        # Re-check stock at physical handover; readiness may have gone stale.
+        lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.product_id)).all()
+        for line in lines:
+            on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
+                                    .where(InventoryMovement.product_id == line.product_id)) or 0)
+            reserved_elsewhere = db.scalar(select(func.coalesce(func.sum(FbnInboundPlanLine.quantity), 0))
+                .join(FbnInboundPlan, FbnInboundPlan.id == FbnInboundPlanLine.plan_id)
+                .where(FbnInboundPlanLine.product_id == line.product_id,
+                       FbnInboundPlan.id != plan.id,
+                       FbnInboundPlan.status.in_(("ready_for_seller_lab", "seller_lab_created")))) or 0
+            available = on_hand - int(reserved_elsewhere)
+            if available < line.quantity:
+                product = db.get(Product, line.product_id)
+                sku = product.sku if product else str(line.product_id)
+                raise HTTPException(status_code=409, detail={
+                    "code": "FBN_HANDOVER_STOCK_CHANGED",
+                    "message": "交接前库存复核未通过，不能确认已交接",
+                    "sku": sku, "on_hand": on_hand,
+                    "reserved_by_other_plans": int(reserved_elsewhere),
+                    "available": available, "required": line.quantity
+                })
+    changed = db.execute(update(FbnInboundPlan).where(
+        FbnInboundPlan.id == plan_id, FbnInboundPlan.status == before
+    ).values(status=body.status,
+             seller_lab_asn_ref=(body.seller_lab_asn_ref.strip()
+                                 if body.seller_lab_asn_ref else plan.seller_lab_asn_ref),
+             notes=body.notes if body.notes is not None else plan.notes))
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="入仓计划状态已变化，请刷新后重试")
+    # Claim the expected status transition before inserting ledger rows. A competing
+    # request for the same plan then loses the conditional update and cannot race
+    # the unique idempotency key insertion.
+    if body.status == "handed_over":
+        for line in lines:
+            db.add(InventoryMovement(
+                product_id=line.product_id, quantity_delta=-line.quantity,
+                movement_type="fbn_handover", reference_type="fbn_inbound_plan",
+                reference_id=plan.id,
+                idempotency_key=f"fbn-handover:{plan.id}:{line.product_id}",
+                note=f"FBN plan {plan.plan_no} handed over to carrier/warehouse"
+            ))
+    audit(db, None, "fbn.inbound_plan.transitioned", before, body.status, {
         "plan_id": plan.id, "plan_no": plan.plan_no,
         "seller_lab_asn_ref": plan.seller_lab_asn_ref
     })

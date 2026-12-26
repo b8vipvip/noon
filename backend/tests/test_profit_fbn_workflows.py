@@ -421,3 +421,65 @@ def test_fbn_readiness_reports_dimensions_and_inventory_without_mutating_state(c
     assert line["planned_quantity"] == 3
     after = client.get("/api/v1/inventory/movements", headers=headers()).json()
     assert after == before
+
+
+
+def test_fbn_handover_decrements_local_stock_and_releases_plan_reservation(client):
+    product = make_product(client, "FBN-HANDOVER-STOCK")
+    _seed_fbn_inventory(client, product["id"], 10, "FBN-HANDOVER-SEED")
+    first = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-HANDOVER-001", "lines": [{"product_id": product["id"], "quantity": 6}]
+    }).json()
+    second = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-HANDOVER-002", "lines": [{"product_id": product["id"], "quantity": 4}]
+    }).json()
+    ready = client.post(f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
+        headers=headers(), json={"status": "ready_for_seller_lab"})
+    assert ready.status_code == 200
+    second_readiness = client.get(f"/api/v1/fbn/inbound-plans/{second['id']}/readiness", headers=headers()).json()
+    assert second_readiness["lines"][0]["reserved_by_other_plans"] == 6
+    assert second_readiness["lines"][0]["available_for_plan"] == 4
+    created = client.post(f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
+        headers=headers(), json={"status": "seller_lab_created", "seller_lab_asn_ref": "ASN-HANDOVER-001"})
+    assert created.status_code == 200
+    handed_over = client.post(f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert handed_over.status_code == 200, handed_over.text
+    movements = client.get("/api/v1/inventory/movements", headers=headers(), params={"product_id": product["id"]}).json()
+    handover_rows = [row for row in movements["items"] if row["movement_type"] == "fbn_handover"]
+    assert len(handover_rows) == 1
+    assert handover_rows[0]["quantity_delta"] == -6
+    second_after = client.get(f"/api/v1/fbn/inbound-plans/{second['id']}/readiness", headers=headers()).json()
+    assert second_after["lines"][0]["reserved_by_other_plans"] == 0
+    assert second_after["lines"][0]["on_hand"] == 4
+    assert second_after["ready"] is True
+    repeated = client.post(f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert repeated.status_code == 409
+    movements_after = client.get("/api/v1/inventory/movements", headers=headers(), params={"product_id": product["id"]}).json()
+    assert len([row for row in movements_after["items"] if row["movement_type"] == "fbn_handover"]) == 1
+
+
+def test_fbn_handover_rechecks_stock_before_committing_ledger_movement(client):
+    product = make_product(client, "FBN-HANDOVER-RECHECK")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-HANDOVER-RECHECK-SEED")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-HANDOVER-RECHECK-001", "lines": [{"product_id": product["id"], "quantity": 5}]
+    }).json()
+    for status, extra in [("ready_for_seller_lab", {}), ("seller_lab_created", {"seller_lab_asn_ref": "ASN-RECHECK-001"})]:
+        response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert response.status_code == 200, response.text
+    # Simulate a stock decrease after readiness was approved but before handover.
+    changed = client.post("/api/v1/inventory/adjustments", headers=headers(), json={
+        "adjustment_no": "FBN-HANDOVER-RECHECK-LOSS", "product_id": product["id"],
+        "quantity_delta": -2, "reason": "Stock discrepancy before handover"
+    }).json()
+    approved = client.post(f"/api/v1/inventory/adjustments/{changed['id']}/approve", headers=headers())
+    assert approved.status_code == 200
+    denied = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert denied.status_code == 409
+    assert denied.json()["detail"]["code"] == "FBN_HANDOVER_STOCK_CHANGED"
+    after = client.get("/api/v1/inventory/movements", headers=headers(), params={"product_id": product["id"]}).json()
+    assert not any(row["movement_type"] == "fbn_handover" for row in after["items"])
