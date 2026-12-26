@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -176,3 +176,22 @@ class InventoryAdjustment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (CheckConstraint("quantity_delta != 0"),)
+
+
+class FbnGrnReconciliationLine(Base):
+    __tablename__ = "fbn_grn_reconciliation_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    planned_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    accepted_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rejected_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    unidentified_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        UniqueConstraint("plan_id", "product_id", name="uq_fbn_grn_plan_product"),
+        CheckConstraint("planned_quantity > 0"),
+        CheckConstraint("accepted_quantity >= 0 AND rejected_quantity >= 0 AND unidentified_quantity >= 0"),
+        CheckConstraint("accepted_quantity + rejected_quantity + unidentified_quantity = planned_quantity"),
+    )
