@@ -568,3 +568,72 @@ def test_fbn_grn_csv_export_contains_reconciled_and_pending_skus(client):
     assert filtered.text.count("FBN-GRN-CSV-001") == 2
     missing = client.get("/api/v1/reports/fbn-grn-reconciliation.csv?plan_id=999999", headers=headers())
     assert missing.status_code == 404
+
+
+def test_fbn_rejected_return_restores_only_physically_returned_stock_and_is_idempotent(client):
+    product = make_product(client, "FBN-RETURN-SKU")
+    _seed_fbn_inventory(client, product["id"], 4, "FBN-RETURN-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-001", "lines": [{"product_id": product["id"], "quantity": 4}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product["id"], "accepted_quantity": 2,
+            "rejected_quantity": 2, "unidentified_quantity": 0
+        }]})
+    assert grn.status_code == 201
+    completed = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "grn_completed"})
+    assert completed.status_code == 200
+    payload = {"return_ref": "RMA-RETURN-001", "lines": [{"product_id": product["id"], "quantity": 1}]}
+    returned = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=payload)
+    assert returned.status_code == 200, returned.text
+    assert returned.json()["already_recorded"] is False
+    retried = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=payload)
+    assert retried.status_code == 200
+    assert retried.json()["already_recorded"] is True
+    movements = client.get("/api/v1/inventory/movements", headers=headers(),
+        params={"product_id": product["id"]}).json()
+    assert sum(row["quantity_delta"] for row in movements["items"]) == 1
+
+
+def test_fbn_rejected_return_cannot_exceed_grn_rejected_quantity(client):
+    product = make_product(client, "FBN-RETURN-LIMIT")
+    _seed_fbn_inventory(client, product["id"], 3, "FBN-RETURN-LIMIT-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-LIMIT-001", "lines": [{"product_id": product["id"], "quantity": 3}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product["id"], "accepted_quantity": 1,
+            "rejected_quantity": 2, "unidentified_quantity": 0
+        }]})
+    assert grn.status_code == 201
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={"return_ref": "RMA-LIMIT-001",
+            "lines": [{"product_id": product["id"], "quantity": 1}]})
+    assert first.status_code == 200
+    excess = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={"return_ref": "RMA-LIMIT-002",
+            "lines": [{"product_id": product["id"], "quantity": 2}]})
+    assert excess.status_code == 409
+    assert excess.json()["detail"]["code"] == "FBN_REJECTED_RETURN_EXCEEDS_GRN"
+
+
+def test_fbn_rejected_return_requires_grn_and_plan_sku(client):
+    product = make_product(client, "FBN-RETURN-GUARD")
+    _seed_fbn_inventory(client, product["id"], 2, "FBN-RETURN-GUARD-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-GUARD-001", "lines": [{"product_id": product["id"], "quantity": 2}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    no_grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={"return_ref": "RMA-NO-GRN", "lines": [{"product_id": product["id"], "quantity": 1}]})
+    assert no_grn.status_code == 409
+    bad_sku = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={"return_ref": "RMA-BAD-SKU", "lines": [{"product_id": 999999, "quantity": 1}]})
+    assert bad_sku.status_code == 422
