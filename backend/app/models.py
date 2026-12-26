@@ -118,9 +118,40 @@ class PurchaseOrderLine(Base):
     product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     received_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    landed_costed_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     __table_args__ = (CheckConstraint("quantity > 0"), CheckConstraint("received_quantity >= 0"))
 
+
+class PurchaseOrderLandedCostAllocation(Base):
+    __tablename__ = "purchase_order_landed_cost_allocations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    purchase_order_id: Mapped[int] = mapped_column(Integer, ForeignKey("purchase_orders.id"), nullable=False, index=True)
+    allocation_ref: Mapped[str] = mapped_column(String(96), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    allocation_basis: Mapped[str] = mapped_column(String(16), nullable=False)
+    shipping_cost: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"))
+    customs_cost: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"))
+    handling_cost: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"))
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("purchase_order_id", "allocation_ref", name="uq_po_landed_cost_ref"),)
+
+
+class PurchaseOrderLandedCostLine(Base):
+    __tablename__ = "purchase_order_landed_cost_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    allocation_id: Mapped[int] = mapped_column(Integer, ForeignKey("purchase_order_landed_cost_allocations.id"), nullable=False, index=True)
+    purchase_order_line_id: Mapped[int] = mapped_column(Integer, ForeignKey("purchase_order_lines.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    purchase_unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    allocated_shipping: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    allocated_customs: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    allocated_handling: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    landed_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    landed_unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    __table_args__ = (UniqueConstraint("allocation_id", "purchase_order_line_id", name="uq_po_landed_cost_line"), CheckConstraint("quantity > 0"))
 
 class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
