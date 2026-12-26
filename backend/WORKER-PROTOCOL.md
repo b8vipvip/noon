@@ -28,3 +28,10 @@ The worker protocol is deliberately a transport/state protocol only. It does not
 - State transitions are conditional SQL updates to prevent duplicate claims/finishes.
 - A lease recovery increments attempt_count and reassigns the worker.
 - Actual Noon API operations must be implemented as narrowly scoped task handlers with per-handler schemas and explicit approval requirements before enabling any write action.
+
+
+## Claim-generation fencing (v0.4)
+- Every successful claim response includes a fresh 32-character lowercase hexadecimal `claim_token`. The token is a per-claim fencing value, not a worker identity.
+- Worker heartbeat, logs, complete, and fail requests must include both `worker_id` and the returned `claim_token`.
+- The API validates the token in both the ownership check and conditional SQL mutation. A reclaimed task receives a new token, including when the same worker_id reclaims it. Old executions therefore cannot renew the lease, append logs, complete, or fail the new attempt.
+- Existing task rows are upgraded additively with a nullable `claim_token` column. New claims always create a token. Upgrade API and worker runner together; pre-v0.4 worker clients do not satisfy the new request contract.
