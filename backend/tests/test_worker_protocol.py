@@ -161,7 +161,7 @@ def test_expired_claim_token_is_fenced_after_reclaim_even_for_same_worker_id(cli
     first = claim(client, task_id, "worker-a")
     with client.app.state.test_session_factory() as db:
         task = db.get(Task, task_id)
-        task.claimed_at = datetime.now(timezone.utc) - timedelta(hours=2)
+        task.claimed_at = (datetime.now(timezone.utc) - timedelta(hours=2)).replace(tzinfo=None)
         db.commit()
 
     second = claim(client, task_id, "worker-a")
