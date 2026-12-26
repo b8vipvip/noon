@@ -1264,3 +1264,56 @@ def test_fbn_rejected_return_batch_reference_is_scoped_to_plan(client):
         headers=headers(), json=payload)
     assert scoped.status_code == 200, scoped.text
     assert scoped.json()["already_recorded"] is False
+
+
+def test_fbn_rejected_return_audit_and_csv_export_preserve_batch_sku_details(client):
+    product_a = make_product(client, "FBN-RETURN-AUDIT-A")
+    product_b = make_product(client, "FBN-RETURN-AUDIT-B")
+    _seed_fbn_inventory(client, product_a["id"], 3, "FBN-RETURN-AUDIT-STOCK-A")
+    _seed_fbn_inventory(client, product_b["id"], 2, "FBN-RETURN-AUDIT-STOCK-B")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-AUDIT-001", "country": "sa", "lines": [
+            {"product_id": product_a["id"], "quantity": 3},
+            {"product_id": product_b["id"], "quantity": 2}
+        ]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [
+            {"product_id": product_a["id"], "accepted_quantity": 1, "rejected_quantity": 2, "unidentified_quantity": 0},
+            {"product_id": product_b["id"], "accepted_quantity": 1, "rejected_quantity": 1, "unidentified_quantity": 0}
+        ]})
+    assert grn.status_code == 201, grn.text
+    returned = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={"return_ref": "RMA-AUDIT-001", "lines": [
+            {"product_id": product_a["id"], "quantity": 1},
+            {"product_id": product_b["id"], "quantity": 1}
+        ]})
+    assert returned.status_code == 200, returned.text
+    audit_rows = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers())
+    assert audit_rows.status_code == 200
+    assert len(audit_rows.json()) == 1
+    batch = audit_rows.json()[0]
+    assert batch["return_ref"] == "RMA-AUDIT-001"
+    assert batch["country"] == "sa"
+    assert batch["total_units"] == 2
+    assert {line["sku"] for line in batch["lines"]} == {product_a["sku"], product_b["sku"]}
+    exported = client.get("/api/v1/reports/fbn-rejected-returns.csv?country=sa", headers=headers())
+    assert exported.status_code == 200, exported.text
+    rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    assert len(rows) == 2
+    assert {row["return_ref"] for row in rows} == {"RMA-AUDIT-001"}
+    assert {row["sku"] for row in rows} == {product_a["sku"], product_b["sku"]}
+    assert sum(int(row["returned_quantity"]) for row in rows) == 2
+    filtered = client.get(f"/api/v1/reports/fbn-rejected-returns.csv?plan_id={plan['id']}",
+        headers=headers())
+    assert filtered.status_code == 200
+    assert len(list(csv.DictReader(io.StringIO(filtered.content.decode("utf-8-sig"))))) == 2
+    assert client.get("/api/v1/reports/fbn-rejected-returns.csv?country=xx",
+        headers=headers()).status_code == 422
+
+
+def test_fbn_rejected_return_audit_and_csv_require_admin_auth(client):
+    assert client.get("/api/v1/fbn/inbound-plans/1/rejected-returns").status_code in (401, 403)
+    assert client.get("/api/v1/reports/fbn-rejected-returns.csv").status_code in (401, 403)
