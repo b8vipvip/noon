@@ -243,3 +243,11 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/reports/fbn-warehouse-snapshot-delta.csv` exports each selected snapshot against the immediately preceding snapshot for the same market, including current and previous quantities and SKU deltas.
 - Optional `country` and `snapshot_id` filters can be combined. Unknown snapshots return 404; invalid market values, non-positive IDs, or mismatched market filters return 422.
 - Missing SKUs are explicitly marked `not_listed_in_current_snapshot`; their quantities and deltas remain blank and are never interpreted as zero. This is a read-only reconciliation aid, not a live Noon balance.
+
+
+## Purchase-order landed-cost profit preview
+- `POST /api/v1/purchase-order-lines/{line_id}/landed-profit-preview` calculates a non-persisted contribution estimate using the weighted unit cost from immutable landed-cost allocation rows for that purchase-order line.
+- Requires at least one costed unit and verifies the allocation-row quantity matches the purchase line's landed-costed quantity; missing allocations return 409 and ledger mismatches return 409.
+- The request supplies an explicit market, exchange rate, and FX note. The exchange rate is an operator-entered assumption, not a live quote.
+- Uncosted received units are excluded. Since allocated landed unit cost already includes purchase and allocated freight/customs/handling, those components are not charged a second time by this preview. Other marketplace and operating costs remain editable assumptions.
+- This is calculation-only: it does not persist a scenario, change procurement/inventory, approve a purchase, or place an order.
