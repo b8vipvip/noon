@@ -136,3 +136,9 @@ Live FBN order export acceptance: the connected Noon account accepted a one-day 
 - 目标库预检同时检查表、普通视图和支持的物化视图；目标非空即拒绝执行，不覆盖未知数据。
 - 目标端建表、批量复制、主键序列校准及逐表行数/SHA-256 校验在同一个事务内完成。任何写入或校验失败都会回滚目标端 DDL 与数据，保留可重试的空目标。
 - `--dry-run` 只生成备份和源端逐表行数/校验和报告，不写目标库。生产切换仍需单独执行维护窗口、双人核验、应用 DATABASE_URL 切换和回滚演练；代码合并不等于生产迁移已执行。
+
+## PostgreSQL 数据库队列（2026-12-26）
+- 当前任务队列直接使用数据库任务表，不引入 Redis 作为第二套状态源。
+- PostgreSQL Worker 领取候选任务时使用 SELECT ... FOR UPDATE SKIP LOCKED，不同 Worker 可并行领取不同任务；任务状态仍由条件 SQL 更新和 claim_token fencing 保护。
+- 新增 (status, claimed_at) 复合索引，支持待领取任务与过期租约筛选；启动时对已有数据库执行 CREATE INDEX IF NOT EXISTS 增量迁移。
+- SQLite 仅作为当前单节点过渡存储，SQLite 不提供该行级锁语义；生产多 Worker 并发保证需先完成 PostgreSQL 迁移。当前不部署 Redis，后续只有出现明确的吞吐、延迟或跨服务事件需求时再评估引入。
