@@ -1553,6 +1553,15 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
             db.commit()
         except IntegrityError:
             db.rollback()
+            winner = db.scalar(select(FbnRejectedReturnSubmission).where(
+                FbnRejectedReturnSubmission.plan_id == plan_id,
+                FbnRejectedReturnSubmission.return_ref == body.return_ref
+            ))
+            if winner is None or winner.payload_json != canonical_payload:
+                raise HTTPException(status_code=409, detail={
+                    "code": "FBN_REJECTED_RETURN_BATCH_CONFLICT",
+                    "message": "退回批次与现有记录冲突；原始批次不可覆盖"
+                })
         return {"plan_id": plan_id, "return_ref": body.return_ref,
                 "already_recorded": True, "lines": json.loads(canonical_payload)["lines"]}
     if plan.status not in ("receiving", "grn_completed"):
