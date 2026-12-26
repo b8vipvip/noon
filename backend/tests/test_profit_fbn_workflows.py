@@ -1483,7 +1483,7 @@ def test_fbn_warehouse_snapshot_delta_csv_preserves_unmatched_sku_semantics(clie
     assert "noon-fbn-warehouse-snapshot-delta.csv" in exported.headers["content-disposition"]
     assert "DELTA-CSV-SA-002" in exported.text and "FBN-DELTA-CSV-A" in exported.text
     assert "compared" in exported.text and "not_listed_in_current_snapshot" in exported.text
-    rows = list(csv.DictReader(io.StringIO(exported.text.lstrip("\\ufeff"))))
+    rows = list(csv.DictReader(io.StringIO(exported.text.lstrip("\ufeff"))))
     matched = next(row for row in rows if row["snapshot_ref"] == "DELTA-CSV-SA-002"
                    and row["sku"] == "FBN-DELTA-CSV-A")
     missing = next(row for row in rows if row["snapshot_ref"] == "DELTA-CSV-SA-002"
