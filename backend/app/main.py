@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1247,6 +1247,19 @@ def noon_content_product_status(body: NoonContentStatusQuery):
 
 
 # Profitability workbench: estimates are scenario models, not tax filings or Noon fee quotes.
+class PurchaseOrderLandedCostLineInput(BaseModel):
+    purchase_order_line_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=1000000)
+    unit_weight_kg: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=4)
+
+class PurchaseOrderLandedCostCreate(BaseModel):
+    allocation_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    allocation_basis: str = Field(default="value", pattern=r"^(value|quantity|weight)$")
+    shipping_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    customs_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    handling_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    lines: list[PurchaseOrderLandedCostLineInput] = Field(min_length=1, max_length=100)
+
 class LandedCostLineInput(BaseModel):
     sku: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     quantity: int = Field(gt=0, le=1000000)
