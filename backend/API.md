@@ -105,3 +105,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 ## Inventory ledger history and draft cancellation
 - `GET /api/v1/inventory/movements` returns authenticated newest-first ledger history with optional `product_id`, bounded `limit` and `before_id` cursor pagination.
 - `POST /api/v1/inventory/adjustments/{id}/cancel` cancels a draft adjustment only. Approved or already-cancelled requests return HTTP 409; cancellation never writes an inventory movement.
+
+
+## FBN GRN reconciliation
+- `POST /api/v1/fbn/inbound-plans/{id}/grn-reconciliation` records the Seller Lab GRN quantities for every planned SKU: accepted, rejected and unidentified. The three quantities must sum exactly to the planned quantity for each SKU; duplicate or partial submissions are rejected.
+- `GET /api/v1/fbn/inbound-plans/{id}/grn-reconciliation` returns the persisted per-SKU and aggregate reconciliation.
+- Transitioning an inbound plan to `grn_completed` is blocked until a complete reconciliation exists. This is a local record of Seller Lab results only; it does not create an ASN or alter local inventory automatically.
