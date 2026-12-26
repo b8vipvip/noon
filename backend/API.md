@@ -8,16 +8,88 @@
 - Existing SQLite database is upgraded additively at startup with a nullable unique idempotency_key. Audit events use a new table; existing task records remain intact.
 - No Noon store write action is executed by this service yet.
 
-- `POST /api/v1/worker/tasks/{id}/logs`: worker-owned, running-task-only lifecycle log append. Event code and message are bounded; bearer/token/password/API-key patterns are redacted before storage.
-- `GET /api/v1/tasks/{id}/logs`: admin-only, newest-first bounded task log query (max 500) and cursor pagination using `before_id`/`next_before_id`.
+
+## Noon API integration (read-only first)
+
+- `GET /api/v1/noon/credentials`: returns only configured state, a masked key-id hint and project code; never returns private_key.
+- `PUT /api/v1/noon/credentials`: accepts the Noon service-account JSON fields `key_id`, `project_code`, `private_key` over HTTPS. Requires admin Bearer authentication.
+- Credentials are encrypted with Fernet and stored under `/var/lib/noon-ops/noon-credentials.enc`; the encryption key is generated on first save and stored separately at `/var/lib/noon-ops/noon-credentials.fernet`. Both files use mode 0600 and are owned by the API service account.
+- `POST /api/v1/noon/test-connection`: signs a short-lived RS256 JWT and checks the authenticated `/identity/v1/whoami` endpoint.
+- `POST /api/v1/noon/warehouses/list`: read-only warehouse listing with a maximum of 10 pages per request.
+- Product catalog creation is enabled only through the explicit Noon Content API submit endpoint; price, stock, order and shipment writes remain disabled.
+
+- `POST /api/v1/noon/pricing/get`: read-only BatchGetPricing for 1–100 partner SKU + country pairs (`sa`, `ae`, `eg`); each item status must be checked independently.
 
 
-## 供应商、商品、采购与库存（管理员鉴权）
-- `POST/GET /api/v1/suppliers`：供应商资料创建与列表。
-- `POST/GET /api/v1/products`：SKU 商品主档创建与列表。
-- `POST/GET /api/v1/purchase-orders`：创建采购草稿及查询采购单；创建时核验供应商和 SKU，按行计算总金额。
-- `POST /api/v1/purchase-orders/{id}/approve`：仅 draft 状态可审批。
-- `POST /api/v1/purchase-orders/{id}/receive`：仅审批后的采购单可收货；必须提供 `Idempotency-Key`，支持分批收货，禁止超量，收货入库写入不可变库存流水。
-- `GET /api/v1/inventory`：按 SKU 汇总库存流水得到当前库存。库存不直接覆盖写入，后续调整必须通过新增流水实现。
+## FBN-specific operating boundary
 
-当前模块只记录采购和库存，不连接供应商付款、Noon 商品发布或 FBN 外部 API。
+The seller's fulfillment model is FBN (Fulfilled by noon), not FBPI. Do not use the Warehouse Platform ListWarehouses endpoint or Stock API as an FBN inbound workflow: those warehouse/stock APIs are designed around partner-managed warehouses and FBPI. FBN inventory is managed by noon after the seller sends stock to a noon fulfillment center.
+
+The FBN inbound flow remains Seller Lab-driven:
+1. Create an ASN from the FBN section using catalog selection or the official CSV template.
+2. Check product maximum accepted quantity and complete dimensions/weight.
+3. Keep storage classifications separate as required; request extra storage if needed.
+4. Seal the ASN, then schedule an available fulfillment-center slot.
+5. Print transfer documents and ship to the selected center.
+6. Track Handed Over -> Receiving -> Putaway in Progress -> GRN Completed; reconcile accepted/rejected/unidentified quantities from the GRN.
+
+This application may prepare draft SKU/quantity and costing data, but must not claim to create, seal, schedule, cancel or amend an FBN ASN through the current public API integration. The current documented API domains do not expose an FBN ASN creation endpoint. Keep all such actions manual in Seller Lab until Noon publishes and grants an applicable API.
+
+Read-only endpoints implemented:
+- POST /api/v1/noon/pricing/get — current price, MSRP and active state for KSA/UAE.
+- POST /api/v1/noon/offers/get — offer details for a Partner SKU across countries.
+- GET /api/v1/noon/credentials — masked credential status only.
+
+The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly FBPI-oriented diagnostic and is not part of the FBN workflow. The Stock API write operation remains unimplemented and disabled.
+
+- `POST /api/v1/products` and `PUT /api/v1/products/{id}/dimensions`: maintain local FBN preparation metadata (PBarcode, length/width/height in cm, weight in kg); this does not create or modify a Noon listing.
+- Existing `products` tables are migrated additively with nullable FBN dimension columns and a unique PBarcode index.
+
+- `POST /api/v1/fbn/asn-readiness`: local-only FBN inbound preflight for up to 100 SKU/quantity lines; checks PBarcode, dimensions, weight and local stock. It explicitly never creates or submits a Noon ASN.
+
+
+## Noon Content API — new product catalog submission
+
+- POST /api/v1/noon/content/categories/list: retrieve Noon catalog category codes.
+- POST /api/v1/noon/content/category-attributes: retrieve the mandatory/optional attribute contract for one valid category.
+- POST /api/v1/noon/content/products/upsert: submit one new product or product group using a unique partner_sku, brand, official category, public HTTPS product images and category attributes. The API sends the required X-Project header. A reused partner_sku is an update, not a new listing; the console requires explicit confirmation before submission.
+- POST /api/v1/noon/content/products/status: retrieve content completeness, image review and QC state by sku_parent.
+- The live Shemagh category discovered from Noon is apparel-traditional_wear-shemagh (51 attributes; mandatory fields: product_title, department). Do not copy another seller's brand, images or unverified specifications.
+- A successful UpsertProduct response does not mean the product is live. Noon requires 100% mandatory content completeness, at least one image that passes review and is visible, and QC approval. status_id: 3 means the product was stored with content issues; keep the returned sku_parent and inspect GetContent.
+- The seller must provide a unique Partner SKU, valid brand/no-brand value, bilingual titles and original/authorized public product image. Material, size, origin and other facts must match the actual sourced item.
+- The Content API write endpoint is for catalog listing creation/update only. It does not create a price offer, set price, update stock or create an FBN ASN.
+
+
+- POST /api/v1/noon/product-images: authenticated supplier-image upload (JPEG/PNG/WebP only, 8 MB maximum); random server-side filename, image bytes checked by signature, audit event recorded. Public image serving is restricted to /product-images/ only; the credentials and database directories are not exposed.
+
+
+## Profitability and FBN inbound planning
+- POST /api/v1/profit/calculate — calculate one scenario without saving; accepts KSA (SAR) or UAE (AED), explicit editable VAT assumption, referral/fulfilment/storage/advertising/return and logistics costs.
+- POST /api/v1/profit/scenarios — save a scenario and append an audit event.
+- GET /api/v1/profit/scenarios — list saved scenarios.
+- GET /api/v1/dashboard/summary — authenticated local operational counters; explicitly reports live_order_sync=false until a documented Noon order API adapter is implemented.
+- POST /api/v1/fbn/inbound-plans — create an internal plan with 1–100 SKU lines; this does not create a Noon ASN.
+- GET /api/v1/fbn/inbound-plans and GET /api/v1/fbn/inbound-plans/{id} — retrieve internal plans.
+- POST /api/v1/fbn/inbound-plans/{id}/transition — enforce the local plan state machine and require a real Seller Lab ASN reference before recording seller_lab_created.
+- Allowed internal plan lifecycle: draft -> ready_for_seller_lab -> seller_lab_created -> handed_over -> receiving -> grn_completed; draft/ready_for_seller_lab may be cancelled.
+- The app does not claim to create, seal, schedule, amend or cancel an official FBN ASN. Official ASN creation and appointment remain in Noon Seller Lab until Noon exposes a documented, authorized API.
+- Profit results are management estimates only. Actual VAT status, fee rates, import VAT recovery and customs liability must be confirmed for the seller's actual structure.
+
+
+## Operational CSV reports
+- GET /api/v1/reports/products.csv — export local SKU and FBN product metadata.
+- GET /api/v1/reports/purchase-orders.csv — export purchase order lines, supplier, quantities and unit costs.
+- GET /api/v1/reports/fbn-inbound-plans.csv — export internal FBN preparation plan lines and real Seller Lab ASN references.
+- GET /api/v1/reports/profit-scenarios.csv — export scenario inputs and calculated contribution results.
+- All exports require admin authentication, are read-only, and return UTF-8 BOM CSV for spreadsheet compatibility. They contain local operations data only; they do not represent a Noon settlement or live orders export.
+
+
+## Noon official Reports API integration
+- GET /api/v1/noon/reports/categories — read the export categories actually enabled for the connected Noon Service Account via GET /impex/v1/export/category/list.
+- GET /api/v1/noon/reports/exports — list locally tracked export requests.
+- POST /api/v1/noon/reports/exports — create an official Noon export using POST /impex/v1/export/create. Requires explicit `confirm: true`; request parameters are bounded and the export code is audited/persisted.
+- POST /api/v1/noon/reports/exports/{export_code}/refresh — query POST /impex/v1/export/status, persist the status and return the current download URL to the authenticated admin.
+- The export category list is authoritative for the connected project. Do not assume a sales/orders category exists until the API returns it. Official report export creation is a live Noon write that creates a report job; it does not alter listings, price, stock or orders.
+
+
+Noon Reports parameter shape: the category response's `params.fields` object is a field schema. The `CreateExport` request's `params` value itself must be a flat object keyed by those field names, e.g. `{"from_date":"2026-12-23","to_date":"2026-12-23"}`; do not wrap request values in another `fields` object. A live one-day FBN order export completed successfully with this flat shape.

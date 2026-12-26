@@ -1,12 +1,19 @@
+import sys
+sys.path.insert(0, "/var/lib/noon-ops/python-packages")
+import csv
+import io
 import json
+import os
 import re
 import secrets
+import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, inspect, select, update
 from sqlalchemy.exc import IntegrityError
@@ -14,15 +21,20 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, InventoryMovement, Product, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnInboundPlan, FbnInboundPlanLine, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if settings.environment == "test":
+        yield
+        return
     Base.metadata.create_all(bind=engine)
     # Small additive migration for the existing single-node SQLite deployment.
     inspector = inspect(engine)
     columns = {c["name"] for c in inspector.get_columns("tasks")}
+    product_columns = {c["name"] for c in inspector.get_columns("products")}
     with engine.begin() as conn:
         if "idempotency_key" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN idempotency_key VARCHAR(128)")
@@ -33,6 +45,17 @@ async def lifespan(_: FastAPI):
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claimed_at DATETIME")
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
+        product_additions = {
+            "pbarcode": "VARCHAR(64)",
+            "length_cm": "NUMERIC(10, 2)",
+            "width_cm": "NUMERIC(10, 2)",
+            "height_cm": "NUMERIC(10, 2)",
+            "weight_kg": "NUMERIC(10, 3)",
+        }
+        for column_name, column_type in product_additions.items():
+            if column_name not in product_columns:
+                conn.exec_driver_sql(f"ALTER TABLE products ADD COLUMN {column_name} {column_type}")
+        conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_products_pbarcode ON products (pbarcode)")
     yield
 
 
@@ -328,6 +351,11 @@ class ProductCreate(BaseModel):
     material: str | None = Field(default=None, max_length=120)
     size: str | None = Field(default=None, max_length=80)
     color_or_pattern: str | None = Field(default=None, max_length=100)
+    pbarcode: str | None = Field(default=None, min_length=4, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    length_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    width_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    height_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    weight_kg: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
 
 
 class PurchaseOrderLineCreate(BaseModel):
@@ -363,6 +391,11 @@ def supplier_dict(item: Supplier):
 def product_dict(item: Product):
     return {"id": item.id, "sku": item.sku, "name": item.name, "category": item.category,
             "material": item.material, "size": item.size, "color_or_pattern": item.color_or_pattern,
+            "pbarcode": item.pbarcode,
+            "length_cm": str(item.length_cm) if item.length_cm is not None else None,
+            "width_cm": str(item.width_cm) if item.width_cm is not None else None,
+            "height_cm": str(item.height_cm) if item.height_cm is not None else None,
+            "weight_kg": str(item.weight_kg) if item.weight_kg is not None else None,
             "status": item.status, "created_at": item.created_at}
 
 
@@ -406,8 +439,13 @@ def list_suppliers(limit: int = 100, db: Session = Depends(get_db)):
 def create_product(body: ProductCreate, db: Session = Depends(get_db)):
     if db.scalar(select(Product).where(Product.sku == body.sku.strip())):
         raise HTTPException(status_code=409, detail="SKU 已存在")
+    if body.pbarcode and db.scalar(select(Product).where(Product.pbarcode == body.pbarcode.strip())):
+        raise HTTPException(status_code=409, detail="PBarcode 已被其他 SKU 使用")
     item = Product(sku=body.sku.strip(), name=body.name.strip(), category=body.category.strip(),
-                   material=body.material, size=body.size, color_or_pattern=body.color_or_pattern)
+                   material=body.material, size=body.size, color_or_pattern=body.color_or_pattern,
+                   pbarcode=body.pbarcode.strip() if body.pbarcode else None,
+                   length_cm=body.length_cm, width_cm=body.width_cm, height_cm=body.height_cm,
+                   weight_kg=body.weight_kg)
     db.add(item)
     db.flush()
     audit(db, None, "product.created", None, None, {"product_id": item.id, "sku": item.sku})
@@ -538,3 +576,703 @@ def receive_purchase_order(order_id: int, body: PurchaseReceipt,
     db.commit()
     db.refresh(order)
     return purchase_order_dict(db, order)
+
+
+# Noon service-account credentials are encrypted at rest and never returned by API.
+class NoonWarehouseQuery(BaseModel):
+    fulfillment_system_code: str | None = Field(default=None, max_length=128)
+
+
+@app.get("/api/v1/noon/credentials", dependencies=[Depends(require_admin)])
+def noon_credentials_status():
+    return credential_status()
+
+
+@app.put("/api/v1/noon/credentials", dependencies=[Depends(require_admin)])
+def put_noon_credentials(body: dict[str, Any], db: Session = Depends(get_db)):
+    try:
+        saved = save_credentials(body)
+        audit(db, None, "noon.credentials.updated", None, None, {
+            "key_id_hint": saved.get("key_id_hint"), "project_code": saved.get("project_code")
+        })
+        db.commit()
+        return saved
+    except NoonApiError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail={"code": exc.code, "message": exc.message}) from None
+
+
+@app.post("/api/v1/noon/test-connection", dependencies=[Depends(require_admin)])
+def noon_test_connection():
+    try:
+        return test_connection()
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+@app.post("/api/v1/noon/warehouses/list", dependencies=[Depends(require_admin)])
+def noon_list_warehouses(body: NoonWarehouseQuery):
+    try:
+        return list_warehouses(body.fulfillment_system_code)
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+
+class NoonPricingItem(BaseModel):
+    partner_sku: str = Field(min_length=1, max_length=128)
+    country_code: str = Field(pattern=r"^(ae|sa|eg)$")
+
+
+class NoonPricingQuery(BaseModel):
+    items: list[NoonPricingItem] = Field(min_length=1, max_length=100)
+
+
+@app.post("/api/v1/noon/pricing/get", dependencies=[Depends(require_admin)])
+def noon_get_pricing(body: NoonPricingQuery):
+    try:
+        return batch_get_pricing([item.model_dump() for item in body.items])
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+class NoonOfferQuery(BaseModel):
+    partner_sku: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")
+
+
+@app.post("/api/v1/noon/offers/get", dependencies=[Depends(require_admin)])
+def noon_get_product_offers(body: NoonOfferQuery):
+    try:
+        return get_product_offers(body.partner_sku)
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+class ProductDimensionsUpdate(BaseModel):
+    pbarcode: str | None = Field(default=None, min_length=4, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    length_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    width_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    height_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    weight_kg: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
+
+
+@app.put("/api/v1/products/{product_id}/dimensions", dependencies=[Depends(require_admin)])
+def update_product_dimensions(product_id: int, body: ProductDimensionsUpdate, db: Session = Depends(get_db)):
+    item = db.get(Product, product_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="商品 SKU 不存在")
+    values = body.model_dump(exclude_unset=True)
+    if not values:
+        raise HTTPException(status_code=422, detail="至少提供一个尺寸、重量或 PBarcode 字段")
+    if "pbarcode" in values and values["pbarcode"]:
+        values["pbarcode"] = values["pbarcode"].strip()
+        duplicate = db.scalar(select(Product).where(Product.pbarcode == values["pbarcode"], Product.id != product_id))
+        if duplicate:
+            raise HTTPException(status_code=409, detail="PBarcode 已被其他 SKU 使用")
+    for field_name, value in values.items():
+        setattr(item, field_name, value)
+    audit(db, None, "product.fbn_dimensions_updated", None, None, {
+        "product_id": item.id, "sku": item.sku, "updated_fields": sorted(values.keys())
+    })
+    db.commit()
+    db.refresh(item)
+    return product_dict(item)
+
+
+class FbnAsnReadinessItem(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=100000)
+
+
+class FbnAsnReadinessRequest(BaseModel):
+    items: list[FbnAsnReadinessItem] = Field(min_length=1, max_length=100)
+
+
+@app.post("/api/v1/fbn/asn-readiness", dependencies=[Depends(require_admin)])
+def check_fbn_asn_readiness(body: FbnAsnReadinessRequest, db: Session = Depends(get_db)):
+    results = []
+    for requested in body.items:
+        product = db.get(Product, requested.product_id)
+        if product is None:
+            results.append({
+                "product_id": requested.product_id, "quantity": requested.quantity,
+                "ready": False, "errors": ["商品 SKU 不存在"], "warnings": []
+            })
+            continue
+        on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
+                                .where(InventoryMovement.product_id == product.id)) or 0)
+        errors, warnings = [], []
+        if not product.pbarcode:
+            errors.append("缺少 PBarcode")
+        if any(value is None or value <= 0 for value in (
+            product.length_cm, product.width_cm, product.height_cm, product.weight_kg
+        )):
+            errors.append("缺少有效的长宽高或重量")
+        if on_hand < requested.quantity:
+            warnings.append(f"本地可用库存 {on_hand}，低于计划入仓数量 {requested.quantity}")
+        results.append({
+            "product_id": product.id, "partner_sku": product.sku, "name": product.name,
+            "quantity": requested.quantity, "local_on_hand": on_hand,
+            "pbarcode": product.pbarcode,
+            "dimensions_cm": {
+                "length": str(product.length_cm) if product.length_cm is not None else None,
+                "width": str(product.width_cm) if product.width_cm is not None else None,
+                "height": str(product.height_cm) if product.height_cm is not None else None,
+            },
+            "weight_kg": str(product.weight_kg) if product.weight_kg is not None else None,
+            "ready": not errors and not warnings, "errors": errors, "warnings": warnings
+        })
+    return {
+        "workflow": "FBN_ASN_PREPARATION_ONLY",
+        "creates_or_submits_asn": False,
+        "items": results,
+        "ready": all(item["ready"] for item in results)
+    }
+
+
+# Noon Content API: create new catalog products and monitor their review lifecycle.
+class NoonCategoryAttributesQuery(BaseModel):
+    category_code: str = Field(min_length=3, max_length=180, pattern=r"^[a-z0-9_-]+-[a-z0-9_-]+-[a-z0-9_-]+$")
+
+
+class NoonContentStatusQuery(BaseModel):
+    sku_parent: str = Field(min_length=1, max_length=128)
+
+
+NOON_PRODUCT_IMAGE_DIR = Path("/var/lib/noon-ops/product-images")
+NOON_PRODUCT_IMAGE_PUBLIC_BASE = "https://noon.numbot.cn/product-images/"
+NOON_PRODUCT_IMAGE_MAX_BYTES = 8 * 1024 * 1024
+
+
+@app.post("/api/v1/noon/product-images", status_code=201, dependencies=[Depends(require_admin)])
+async def upload_noon_product_image(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    content = await file.read(NOON_PRODUCT_IMAGE_MAX_BYTES + 1)
+    await file.close()
+    if not content or len(content) > NOON_PRODUCT_IMAGE_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="图片不能为空，且不能超过 8 MB")
+    if content.startswith(b"\xff\xd8\xff"):
+        extension, mime = ".jpg", "image/jpeg"
+    elif content.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension, mime = ".png", "image/png"
+    elif len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        extension, mime = ".webp", "image/webp"
+    else:
+        raise HTTPException(status_code=415, detail="只接受真实 JPEG、PNG 或 WebP 图片，不接受 SVG 或伪装文件")
+    NOON_PRODUCT_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(NOON_PRODUCT_IMAGE_DIR, 0o755)
+    filename = uuid.uuid4().hex + extension
+    destination = NOON_PRODUCT_IMAGE_DIR / filename
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        try:
+            destination.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+    public_url = NOON_PRODUCT_IMAGE_PUBLIC_BASE + filename
+    audit(db, None, "noon.product_image.uploaded", None, None, {
+        "filename": filename, "bytes": len(content), "mime": mime
+    })
+    db.commit()
+    return {"url": public_url, "filename": filename, "bytes": len(content), "mime": mime}
+
+
+@app.post("/api/v1/noon/content/categories/list", dependencies=[Depends(require_admin)])
+def noon_content_categories():
+    try:
+        return list_content_categories()
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+@app.post("/api/v1/noon/content/category-attributes", dependencies=[Depends(require_admin)])
+def noon_content_category_attributes(body: NoonCategoryAttributesQuery):
+    try:
+        return list_content_category_attributes(body.category_code)
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+@app.post("/api/v1/noon/content/products/upsert", dependencies=[Depends(require_admin)])
+def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_db)):
+    requested_skus = {
+        str(item.get("partner_sku")).strip()
+        for item in body.get("skus", []) if isinstance(item, dict) and item.get("partner_sku")
+    } if isinstance(body, dict) else set()
+    previous_submissions = db.scalars(select(AuditEvent).where(
+        AuditEvent.action == "noon.content_product.submitted"
+    )).all()
+    for previous in previous_submissions:
+        previous_skus = set(json.loads(previous.detail_json).get("partner_skus", []))
+        if requested_skus & previous_skus:
+            raise HTTPException(status_code=409, detail={
+                "code": "PARTNER_SKU_ALREADY_SUBMITTED",
+                "message": "该 Partner SKU 已通过本系统提交过；为避免将新建误操作为更新，已阻止重复提交。"
+            })
+    try:
+        result = upsert_content_product(body)
+        sku_values = [str(item.get("partner_sku")) for item in body.get("skus", []) if isinstance(item, dict)]
+        status_info = result.get("status") or {}
+        audit(db, None, "noon.content_product.submitted", None, None, {
+            "sku_parent": result.get("sku_parent"),
+            "partner_skus": sku_values,
+            "category": body.get("category"),
+            "status_id": status_info.get("status_id"),
+            "status_code": status_info.get("status_code"),
+        })
+        db.commit()
+        return {
+            "sku_parent": result.get("sku_parent"),
+            "variants": result.get("variants", []),
+            "status": status_info,
+            "accepted": status_info.get("status_id") == 0,
+            "stored_with_content_issues": status_info.get("status_id") == 3,
+        }
+    except NoonApiError as exc:
+        db.rollback()
+        status = 422 if exc.code.startswith("INVALID_") else (503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502)
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+@app.post("/api/v1/noon/content/products/status", dependencies=[Depends(require_admin)])
+def noon_content_product_status(body: NoonContentStatusQuery):
+    try:
+        return get_content_product(body.sku_parent)
+    except NoonApiError as exc:
+        status = 422 if exc.code.startswith("INVALID_") else (503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502)
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+# Profitability workbench: estimates are scenario models, not tax filings or Noon fee quotes.
+class ProfitScenarioInput(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    sku: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    country: str = Field(default="sa", pattern=r"^(sa|ae)$")
+    selling_price: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
+    purchase_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    inbound_shipping_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    customs_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    referral_fee_rate: Decimal = Field(default=Decimal("0.15"), ge=0, le=1, max_digits=8, decimal_places=6)
+    fulfilment_fee: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    storage_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    advertising_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    return_reserve: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    other_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    vat_rate: Decimal | None = Field(default=None, ge=0, le=1, max_digits=8, decimal_places=6)
+
+
+def _money(value: Decimal) -> str:
+    return str(value.quantize(Decimal("0.01")))
+
+
+def _profit_result(data: ProfitScenarioInput) -> dict[str, Any]:
+    vat_rate = data.vat_rate if data.vat_rate is not None else (Decimal("0.15") if data.country == "sa" else Decimal("0.05"))
+    currency = "SAR" if data.country == "sa" else "AED"
+    gross = data.selling_price
+    net_revenue = gross / (Decimal("1") + vat_rate)
+    output_vat = gross - net_revenue
+    referral = gross * data.referral_fee_rate
+    fixed_costs = (data.purchase_cost + data.inbound_shipping_cost + data.customs_cost
+                   + data.fulfilment_fee + data.storage_cost + data.advertising_cost
+                   + data.return_reserve + data.other_cost)
+    total_costs = fixed_costs + referral
+    profit = net_revenue - total_costs
+    margin = (profit / net_revenue * Decimal("100")) if net_revenue else Decimal("0")
+    denominator = (Decimal("1") / (Decimal("1") + vat_rate)) - data.referral_fee_rate
+    break_even = (fixed_costs / denominator) if denominator > 0 else None
+    return {
+        "currency": currency, "country": data.country,
+        "selling_price_including_vat": _money(gross),
+        "estimated_net_revenue": _money(net_revenue),
+        "estimated_output_vat": _money(output_vat),
+        "estimated_referral_fee": _money(referral),
+        "estimated_total_cost": _money(total_costs),
+        "estimated_profit": _money(profit),
+        "estimated_margin_percent": _money(margin),
+        "estimated_break_even_price": _money(break_even) if break_even is not None else None,
+        "profitable": profit > 0,
+        "assumptions": [
+            "VAT rate is an editable scenario assumption; verify the seller's actual tax treatment.",
+            "Referral fee, fulfilment and storage fees are estimates; replace them with the current Seller Lab fee quote.",
+            "Import VAT recoverability, duties and tax representation are not inferred by this calculator.",
+            "This is a contribution estimate, not a tax return, invoice or accounting statement."
+        ]
+    }
+
+
+def _profit_scenario_dict(row: ProfitScenario) -> dict[str, Any]:
+    data = ProfitScenarioInput(
+        name=row.name, sku=row.sku, country=row.country, selling_price=row.selling_price,
+        purchase_cost=row.purchase_cost, inbound_shipping_cost=row.inbound_shipping_cost,
+        customs_cost=row.customs_cost, referral_fee_rate=row.referral_fee_rate,
+        fulfilment_fee=row.fulfilment_fee, storage_cost=row.storage_cost,
+        advertising_cost=row.advertising_cost, return_reserve=row.return_reserve,
+        other_cost=row.other_cost, vat_rate=row.vat_rate
+    )
+    return {"id": row.id, "name": row.name, "sku": row.sku, "created_at": row.created_at,
+            "inputs": {key: str(value) if isinstance(value, Decimal) else value
+                       for key, value in data.model_dump().items()},
+            "result": _profit_result(data)}
+
+
+@app.post("/api/v1/profit/calculate", dependencies=[Depends(require_admin)])
+def calculate_profit(body: ProfitScenarioInput):
+    return _profit_result(body)
+
+
+@app.post("/api/v1/profit/scenarios", status_code=201, dependencies=[Depends(require_admin)])
+def save_profit_scenario(body: ProfitScenarioInput, db: Session = Depends(get_db)):
+    currency = "SAR" if body.country == "sa" else "AED"
+    vat_rate = body.vat_rate if body.vat_rate is not None else (Decimal("0.15") if body.country == "sa" else Decimal("0.05"))
+    row = ProfitScenario(**body.model_dump(exclude={"vat_rate"}), currency=currency, vat_rate=vat_rate)
+    db.add(row)
+    db.flush()
+    audit(db, None, "profit_scenario.created", None, None, {
+        "scenario_id": row.id, "sku": row.sku, "country": row.country
+    })
+    db.commit()
+    db.refresh(row)
+    return _profit_scenario_dict(row)
+
+
+@app.get("/api/v1/profit/scenarios", dependencies=[Depends(require_admin)])
+def list_profit_scenarios(limit: int = 100, db: Session = Depends(get_db)):
+    rows = db.scalars(select(ProfitScenario).order_by(ProfitScenario.id.desc()).limit(max(1, min(limit, 500)))).all()
+    return [_profit_scenario_dict(row) for row in rows]
+
+
+class FbnInboundPlanLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=100000)
+
+
+class FbnInboundPlanCreate(BaseModel):
+    plan_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    country: str = Field(default="sa", pattern=r"^(sa|ae)$")
+    notes: str | None = Field(default=None, max_length=1000)
+    lines: list[FbnInboundPlanLineInput] = Field(min_length=1, max_length=100)
+
+
+class FbnInboundPlanTransition(BaseModel):
+    status: str = Field(pattern=r"^(ready_for_seller_lab|seller_lab_created|handed_over|receiving|grn_completed|cancelled)$")
+    seller_lab_asn_ref: str | None = Field(default=None, max_length=128)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
+    lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+    result_lines = []
+    for line in lines:
+        product = db.get(Product, line.product_id)
+        result_lines.append({
+            "id": line.id, "product_id": line.product_id,
+            "sku": product.sku if product else None,
+            "name": product.name if product else None,
+            "quantity": line.quantity,
+            "pbarcode": product.pbarcode if product else None,
+            "dimensions_complete": bool(product and product.pbarcode and product.length_cm and product.width_cm
+                                        and product.height_cm and product.weight_kg)
+        })
+    return {"id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
+            "status": plan.status, "seller_lab_asn_ref": plan.seller_lab_asn_ref,
+            "notes": plan.notes, "created_at": plan.created_at,
+            "updated_at": plan.updated_at, "lines": result_lines,
+            "total_units": sum(item["quantity"] for item in result_lines),
+            "workflow_boundary": "LOCAL_PREPARATION_ONLY; create and manage the official ASN in Noon Seller Lab"}
+
+
+@app.post("/api/v1/fbn/inbound-plans", status_code=201, dependencies=[Depends(require_admin)])
+def create_fbn_inbound_plan(body: FbnInboundPlanCreate, db: Session = Depends(get_db)):
+    if db.scalar(select(FbnInboundPlan).where(FbnInboundPlan.plan_no == body.plan_no.strip())):
+        raise HTTPException(status_code=409, detail="FBN 入仓计划编号已存在")
+    product_ids = [line.product_id for line in body.lines]
+    if len(set(product_ids)) != len(product_ids):
+        raise HTTPException(status_code=422, detail="同一入仓计划不能重复出现同一 SKU，请先合并数量")
+    existing = set(db.scalars(select(Product.id).where(Product.id.in_(product_ids))).all())
+    if existing != set(product_ids):
+        raise HTTPException(status_code=422, detail="入仓计划包含不存在的商品 SKU")
+    plan = FbnInboundPlan(plan_no=body.plan_no.strip(), country=body.country, notes=body.notes)
+    db.add(plan)
+    db.flush()
+    for line in body.lines:
+        db.add(FbnInboundPlanLine(plan_id=plan.id, product_id=line.product_id, quantity=line.quantity))
+    audit(db, None, "fbn.inbound_plan.created", None, "draft", {
+        "plan_id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
+        "line_count": len(body.lines), "total_units": sum(line.quantity for line in body.lines)
+    })
+    db.commit()
+    db.refresh(plan)
+    return _fbn_plan_dict(db, plan)
+
+
+@app.get("/api/v1/fbn/inbound-plans", dependencies=[Depends(require_admin)])
+def list_fbn_inbound_plans(limit: int = 100, db: Session = Depends(get_db)):
+    rows = db.scalars(select(FbnInboundPlan).order_by(FbnInboundPlan.id.desc()).limit(max(1, min(limit, 500)))).all()
+    return [_fbn_plan_dict(db, row) for row in rows]
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}", dependencies=[Depends(require_admin)])
+def get_fbn_inbound_plan(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    return _fbn_plan_dict(db, plan)
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/transition", dependencies=[Depends(require_admin)])
+def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    transitions = {
+        "draft": {"ready_for_seller_lab", "cancelled"},
+        "ready_for_seller_lab": {"seller_lab_created", "cancelled"},
+        "seller_lab_created": {"handed_over"},
+        "handed_over": {"receiving"},
+        "receiving": {"grn_completed"},
+    }
+    if body.status not in transitions.get(plan.status, set()):
+        raise HTTPException(status_code=409, detail=f"不允许从 {plan.status} 转换到 {body.status}")
+    if body.status == "ready_for_seller_lab":
+        readiness_issues = []
+        lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan.id)).all()
+        for line in lines:
+            product = db.get(Product, line.product_id)
+            if product is None:
+                readiness_issues.append(f"商品 ID {line.product_id} 不存在")
+                continue
+            if not product.pbarcode or any(value is None or value <= 0 for value in (
+                product.length_cm, product.width_cm, product.height_cm, product.weight_kg
+            )):
+                readiness_issues.append(f"{product.sku} 缺少 PBarcode、有效长宽高或重量")
+            on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
+                                    .where(InventoryMovement.product_id == product.id)) or 0)
+            if on_hand < line.quantity:
+                readiness_issues.append(f"{product.sku} 本地库存 {on_hand}，低于计划数量 {line.quantity}")
+        if readiness_issues:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_PLAN_NOT_READY", "message": "入仓计划未通过本地预检",
+                "issues": readiness_issues
+            })
+    if body.status == "seller_lab_created" and not (body.seller_lab_asn_ref or "").strip():
+        raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
+    before = plan.status
+    plan.status = body.status
+    if body.seller_lab_asn_ref:
+        plan.seller_lab_asn_ref = body.seller_lab_asn_ref.strip()
+    if body.notes is not None:
+        plan.notes = body.notes
+    audit(db, None, "fbn.inbound_plan.transitioned", before, plan.status, {
+        "plan_id": plan.id, "plan_no": plan.plan_no,
+        "seller_lab_asn_ref": plan.seller_lab_asn_ref
+    })
+    db.commit()
+    db.refresh(plan)
+    return _fbn_plan_dict(db, plan)
+
+
+@app.get("/api/v1/dashboard/summary", dependencies=[Depends(require_admin)])
+def dashboard_summary(db: Session = Depends(get_db)):
+    product_count = db.scalar(select(func.count(Product.id))) or 0
+    supplier_count = db.scalar(select(func.count(Supplier.id))) or 0
+    task_pending = db.scalar(select(func.count(Task.id)).where(Task.status == "pending")) or 0
+    task_approved = db.scalar(select(func.count(Task.id)).where(Task.status == "approved")) or 0
+    po_open = db.scalar(select(func.count(PurchaseOrder.id)).where(
+        PurchaseOrder.status.in_(["draft", "approved", "partially_received"]))) or 0
+    fbn_open = db.scalar(select(func.count(FbnInboundPlan.id)).where(
+        FbnInboundPlan.status.notin_(["grn_completed", "cancelled"]))) or 0
+    inventory_units = db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))) or 0
+    return {
+        "market_priority": ["sa", "ae"],
+        "modules": {"products": product_count, "suppliers": supplier_count,
+                    "pending_tasks": task_pending, "approved_tasks": task_approved,
+                    "open_purchase_orders": po_open, "open_fbn_plans": fbn_open,
+                    "local_inventory_units_net": int(inventory_units)},
+        "noon_integration": credential_status(),
+        "live_order_sync": False,
+        "live_order_sync_note": "订单 API 尚未接入；当前数字仅反映本地采购、库存和任务记录。",
+        "generated_at": datetime.now(timezone.utc).isoformat()
+    }
+
+
+# CSV exports for reconciliation and offline bookkeeping. All exports are read-only.
+def _csv_download(filename: str, columns: list[str], rows: list[list[Any]]) -> Response:
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    writer.writerows(rows)
+    return Response(
+        content="\ufeff" + buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
+
+
+@app.get("/api/v1/reports/products.csv", dependencies=[Depends(require_admin)])
+def export_products_csv(db: Session = Depends(get_db)):
+    products = db.scalars(select(Product).order_by(Product.sku)).all()
+    rows = [[p.sku, p.name, p.category, p.material, p.size, p.color_or_pattern, p.pbarcode,
+             p.length_cm, p.width_cm, p.height_cm, p.weight_kg, p.status] for p in products]
+    return _csv_download("noon-products.csv", [
+        "partner_sku", "name", "category", "material", "size", "color_or_pattern",
+        "pbarcode", "length_cm", "width_cm", "height_cm", "weight_kg", "local_status"
+    ], rows)
+
+
+@app.get("/api/v1/reports/purchase-orders.csv", dependencies=[Depends(require_admin)])
+def export_purchase_orders_csv(db: Session = Depends(get_db)):
+    orders = db.scalars(select(PurchaseOrder).order_by(PurchaseOrder.created_at.desc())).all()
+    rows = []
+    for order in orders:
+        supplier = db.get(Supplier, order.supplier_id)
+        lines = db.scalars(select(PurchaseOrderLine).where(
+            PurchaseOrderLine.purchase_order_id == order.id).order_by(PurchaseOrderLine.id)).all()
+        for line in lines:
+            product = db.get(Product, line.product_id)
+            rows.append([order.order_no, order.status, supplier.name if supplier else "",
+                         order.currency, product.sku if product else "", line.quantity,
+                         line.received_quantity, str(line.unit_cost), str(order.total_amount), order.created_at])
+    return _csv_download("noon-purchase-orders.csv", [
+        "order_no", "status", "supplier", "currency", "sku", "quantity",
+        "received_quantity", "unit_cost", "order_total", "created_at"
+    ], rows)
+
+
+@app.get("/api/v1/reports/fbn-inbound-plans.csv", dependencies=[Depends(require_admin)])
+def export_fbn_inbound_plans_csv(db: Session = Depends(get_db)):
+    plans = db.scalars(select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc())).all()
+    rows = []
+    for plan in plans:
+        lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+        for line in lines:
+            product = db.get(Product, line.product_id)
+            rows.append([plan.plan_no, plan.country, plan.status, plan.seller_lab_asn_ref,
+                         product.sku if product else "", line.quantity, plan.created_at, plan.notes])
+    return _csv_download("noon-fbn-inbound-plans.csv", [
+        "plan_no", "country", "internal_status", "seller_lab_asn_ref",
+        "sku", "quantity", "created_at", "notes"
+    ], rows)
+
+
+@app.get("/api/v1/reports/profit-scenarios.csv", dependencies=[Depends(require_admin)])
+def export_profit_scenarios_csv(db: Session = Depends(get_db)):
+    scenarios = db.scalars(select(ProfitScenario).order_by(ProfitScenario.created_at.desc())).all()
+    rows = []
+    for row in scenarios:
+        data = ProfitScenarioInput(
+            name=row.name, sku=row.sku, country=row.country, selling_price=row.selling_price,
+            purchase_cost=row.purchase_cost, inbound_shipping_cost=row.inbound_shipping_cost,
+            customs_cost=row.customs_cost, referral_fee_rate=row.referral_fee_rate,
+            fulfilment_fee=row.fulfilment_fee, storage_cost=row.storage_cost,
+            advertising_cost=row.advertising_cost, return_reserve=row.return_reserve,
+            other_cost=row.other_cost, vat_rate=row.vat_rate
+        )
+        result = _profit_result(data)
+        rows.append([row.name, row.sku, row.country, row.currency, result["selling_price_including_vat"],
+                     result["estimated_net_revenue"], result["estimated_total_cost"],
+                     result["estimated_profit"], result["estimated_margin_percent"],
+                     result["estimated_break_even_price"], row.created_at])
+    return _csv_download("noon-profit-scenarios.csv", [
+        "scenario", "sku", "country", "currency", "selling_price_including_vat",
+        "estimated_net_revenue", "estimated_total_cost", "estimated_profit",
+        "estimated_margin_percent", "break_even_price", "created_at"
+    ], rows)
+
+
+# Noon Reports API. Creating an export is a live API write and requires an explicit UI/API confirmation.
+@app.get("/api/v1/noon/reports/categories", dependencies=[Depends(require_admin)])
+def noon_report_categories():
+    try:
+        return list_export_categories()
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+@app.get("/api/v1/noon/reports/exports", dependencies=[Depends(require_admin)])
+def list_noon_report_exports(db: Session = Depends(get_db)):
+    rows = db.scalars(select(NoonExportJob).order_by(NoonExportJob.id.desc()).limit(200)).all()
+    return [{
+        "id": row.id, "export_code": row.export_code,
+        "export_category_code": row.export_category_code,
+        "params": json.loads(row.params_json), "export_status": row.export_status,
+        "created_at": row.created_at, "updated_at": row.updated_at
+    } for row in rows]
+
+
+class NoonExportCreateInput(BaseModel):
+    export_category_code: str = Field(min_length=1, max_length=128)
+    params: dict[str, Any] = Field(default_factory=dict)
+    confirm: bool = False
+
+
+@app.post("/api/v1/noon/reports/exports", status_code=201, dependencies=[Depends(require_admin)])
+def create_noon_report_export(body: NoonExportCreateInput, db: Session = Depends(get_db)):
+    if not body.confirm:
+        raise HTTPException(status_code=409, detail={
+            "code": "CONFIRMATION_REQUIRED",
+            "message": "创建 Noon 导出任务会调用真实 Reports API，请明确确认后再提交"
+        })
+    if len(json.dumps(body.params, ensure_ascii=False)) > 12000:
+        raise HTTPException(status_code=422, detail="导出参数过大")
+    try:
+        result = create_export(body.export_category_code, body.params)
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+    export_code = result["export_code"]
+    if db.scalar(select(NoonExportJob).where(NoonExportJob.export_code == export_code)):
+        raise HTTPException(status_code=409, detail="Noon 返回的 export_code 已存在")
+    row = NoonExportJob(
+        export_code=export_code, export_category_code=body.export_category_code,
+        params_json=json.dumps(body.params, ensure_ascii=False, separators=(",", ":")),
+        export_status=str(result.get("export_status") or "REQUESTED")
+    )
+    db.add(row)
+    audit(db, None, "noon.report_export.created", None, row.export_status, {
+        "export_code": export_code, "export_category_code": body.export_category_code
+    })
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "export_code": row.export_code,
+            "export_category_code": row.export_category_code,
+            "export_status": row.export_status, "created_at": row.created_at,
+            "upstream": result}
+
+
+@app.post("/api/v1/noon/reports/exports/{export_code}/refresh", dependencies=[Depends(require_admin)])
+def refresh_noon_report_export(export_code: str, db: Session = Depends(get_db)):
+    row = db.scalar(select(NoonExportJob).where(NoonExportJob.export_code == export_code))
+    if row is None:
+        raise HTTPException(status_code=404, detail="本地未登记该 Noon 导出任务")
+    try:
+        result = get_export_status(export_code)
+    except NoonApiError as exc:
+        status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+    before = row.export_status
+    row.export_status = str(result.get("export_status") or before)
+    audit(db, None, "noon.report_export.refreshed", before, row.export_status, {
+        "export_code": export_code, "has_download_url": bool(result.get("download_url"))
+    })
+    db.commit()
+    db.refresh(row)
+    return {
+        "export_code": row.export_code, "export_category_code": row.export_category_code,
+        "export_status": row.export_status, "download_url": result.get("download_url"),
+        "created_at": result.get("created_at"), "updated_at": result.get("updated_at")
+    }
