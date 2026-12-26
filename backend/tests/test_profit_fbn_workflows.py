@@ -1,3 +1,5 @@
+import csv
+import io
 import pytest
 from decimal import Decimal
 from fastapi.testclient import TestClient
@@ -1140,3 +1142,41 @@ def test_fbn_warehouse_snapshot_exact_retry_is_idempotent_and_changed_payload_co
     assert conflict.json()["detail"]["code"] == "FBN_SNAPSHOT_REFERENCE_CONFLICT"
     listed = client.get("/api/v1/fbn/warehouse-snapshots?country=sa", headers=headers()).json()
     assert [row["snapshot_ref"] for row in listed].count(payload["snapshot_ref"]) == 1
+
+
+def test_fbn_warehouse_snapshot_csv_exports_deltas_and_explicit_unmatched_skus(client):
+    product_a = make_product(client, "FBN-SNAPSHOT-CSV-A")
+    product_b = make_product(client, "FBN-SNAPSHOT-CSV-B")
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-CSV-SNAPSHOT-001", "country": "sa",
+        "as_of": "2026-12-25T10:00:00+03:00", "source_ref": "Seller Lab export 001",
+        "lines": [
+            {"product_id": product_a["id"], "on_hand_quantity": 20, "reserved_quantity": 3},
+            {"product_id": product_b["id"], "on_hand_quantity": 8}
+        ]
+    })
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-CSV-SNAPSHOT-002", "country": "sa",
+        "as_of": "2026-12-26T10:00:00+03:00", "source_ref": "Seller Lab export 002",
+        "lines": [{"product_id": product_a["id"], "on_hand_quantity": 17, "reserved_quantity": 2}]
+    })
+    assert second.status_code == 201, second.text
+    exported = client.get("/api/v1/reports/fbn-warehouse-snapshots.csv?country=sa", headers=headers())
+    assert exported.status_code == 200, exported.text
+    rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    latest = [row for row in rows if row["snapshot_ref"] == "NOON-CSV-SNAPSHOT-002"]
+    by_sku = {row["sku"]: row for row in latest}
+    assert by_sku[product_a["sku"]]["on_hand_delta"] == "-3"
+    assert by_sku[product_a["sku"]]["reserved_delta"] == "-1"
+    assert by_sku[product_a["sku"]]["comparison_status"] == "compared"
+    assert by_sku[product_b["sku"]]["on_hand_quantity"] == ""
+    assert by_sku[product_b["sku"]]["on_hand_delta"] == ""
+    assert by_sku[product_b["sku"]]["comparison_status"] == "not_listed_in_current_snapshot"
+    assert client.get("/api/v1/reports/fbn-warehouse-snapshots.csv?country=xx",
+                      headers=headers()).status_code == 422
+
+
+def test_fbn_warehouse_snapshot_csv_export_requires_admin_auth(client):
+    response = client.get("/api/v1/reports/fbn-warehouse-snapshots.csv")
+    assert response.status_code in (401, 403)

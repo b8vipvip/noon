@@ -2245,6 +2245,60 @@ def export_purchase_orders_csv(db: Session = Depends(get_db)):
     ], rows)
 
 
+@app.get("/api/v1/reports/fbn-warehouse-snapshots.csv", dependencies=[Depends(require_admin)])
+def export_fbn_warehouse_snapshots_csv(country: str | None = None, db: Session = Depends(get_db)):
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    query = select(FbnWarehouseSnapshot)
+    if country is not None:
+        query = query.where(FbnWarehouseSnapshot.country == country)
+    snapshots = db.scalars(query.order_by(
+        FbnWarehouseSnapshot.country, FbnWarehouseSnapshot.as_of, FbnWarehouseSnapshot.id
+    )).all()
+    rows = []
+    for snapshot in snapshots:
+        delta = _fbn_snapshot_delta(db, snapshot)
+        delta_by_product = {item["product_id"]: item for item in delta["deltas"]}
+        current_lines = db.scalars(select(FbnWarehouseSnapshotLine).where(
+            FbnWarehouseSnapshotLine.snapshot_id == snapshot.id
+        ).order_by(FbnWarehouseSnapshotLine.product_id)).all()
+        current_by_product = {line.product_id: line for line in current_lines}
+        previous_id = delta["previous_snapshot"]["id"] if delta["previous_snapshot"] else None
+        previous_lines = db.scalars(select(FbnWarehouseSnapshotLine).where(
+            FbnWarehouseSnapshotLine.snapshot_id == previous_id
+        )).all() if previous_id is not None else []
+        previous_by_product = {line.product_id: line for line in previous_lines}
+        product_ids = sorted(set(current_by_product) | set(previous_by_product))
+        for product_id in product_ids:
+            current = current_by_product.get(product_id)
+            comparison = delta_by_product.get(product_id)
+            product = db.get(Product, product_id)
+            if current is not None and comparison is not None:
+                comparison_status = "compared"
+            elif current is not None:
+                comparison_status = "new_in_snapshot_or_no_prior_row"
+            else:
+                comparison_status = "not_listed_in_current_snapshot"
+            rows.append([
+                snapshot.snapshot_ref, snapshot.country, snapshot.as_of, snapshot.source_ref,
+                delta["previous_snapshot"]["snapshot_ref"] if delta["previous_snapshot"] else "",
+                product.sku if product else str(product_id),
+                current.on_hand_quantity if current else "",
+                current.reserved_quantity if current else "",
+                current.damaged_quantity if current else "",
+                current.inbound_quantity if current else "",
+                comparison["on_hand_delta"] if comparison else "",
+                comparison["reserved_delta"] if comparison else "",
+                comparison["damaged_delta"] if comparison else "",
+                comparison["inbound_delta"] if comparison else "",
+                comparison_status
+            ])
+    return _csv_download("noon-fbn-warehouse-snapshots.csv", [
+        "snapshot_ref", "country", "as_of_utc", "source_ref", "previous_snapshot_ref",
+        "sku", "on_hand_quantity", "reserved_quantity", "damaged_quantity", "inbound_quantity",
+        "on_hand_delta", "reserved_delta", "damaged_delta", "inbound_delta", "comparison_status"
+    ], rows)
+
 @app.get("/api/v1/reports/fbn-grn-reconciliation.csv", dependencies=[Depends(require_admin)])
 def export_fbn_grn_reconciliation_csv(plan_id: int | None = None, db: Session = Depends(get_db)):
     query = select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc(), FbnInboundPlan.id.desc())

@@ -212,3 +212,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - A GRN submission is stored as an immutable canonical payload per inbound plan. Replaying the same per-SKU quantities and notes (line order does not matter) returns HTTP 200 with `already_recorded=true`.
 - Reusing the plan's GRN submission with changed quantities or notes returns HTTP 409 (`FBN_GRN_SUBMISSION_CONFLICT`); the original submission cannot be overwritten.
 - The immutable submitted payload is retained separately from the live reconciliation rows, so retries remain verifiable even after unidentified quantities are subsequently resolved.
+## FBN warehouse snapshot CSV
+- `GET /api/v1/reports/fbn-warehouse-snapshots.csv` exports warehouse snapshots in chronological order, with optional `country=sa|ae` filtering.
+- Each snapshot/SKU row includes the current snapshot quantities and deltas against the immediately preceding snapshot for that market.
+- `comparison_status=compared` means the SKU exists in both snapshots. `new_in_snapshot_or_no_prior_row` means it has no matching prior row. `not_listed_in_current_snapshot` means it existed in the prior snapshot but is absent now; current quantities and deltas remain blank rather than being inferred as zero.
