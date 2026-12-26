@@ -256,7 +256,7 @@ def worker_fail(task_id: int, body: WorkerFailure, db: Session = Depends(get_db)
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
-    if task.status != "running" or task.worker_id != body.worker_id:
+    if task.status != "running" or task.worker_id != body.worker_id or not secrets.compare_digest(task.claim_token or "", body.claim_token):
         raise HTTPException(status_code=409, detail="任务不属于该 Worker 或已不在运行状态")
     result = db.execute(update(Task).where(
         Task.id == task_id, Task.status == "running", Task.worker_id == body.worker_id,
@@ -317,7 +317,7 @@ def append_worker_log(task_id: int, body: WorkerLog, db: Session = Depends(get_d
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
-    if task.status != "running" or task.worker_id != body.worker_id:
+    if task.status != "running" or task.worker_id != body.worker_id or not secrets.compare_digest(task.claim_token or "", body.claim_token):
         raise HTTPException(status_code=409, detail="任务不属于该 Worker 或已不在运行状态")
     row = TaskLog(task_id=task_id, worker_id=body.worker_id, event_code=body.event_code,
                   message=sanitize_log_message(body.message))
