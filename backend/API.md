@@ -69,6 +69,10 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 - GET /api/v1/profit/scenarios — list saved scenarios.
 - GET /api/v1/dashboard/summary — authenticated local operational counters; explicitly reports live_order_sync=false until a documented Noon order API adapter is implemented.
 - POST /api/v1/fbn/inbound-plans — create an internal plan with 1–100 SKU lines; this does not create a Noon ASN.
+- POST /api/v1/fbn/inbound-plans/{plan_id}/procurement-sources — immutably map planned SKU quantities to received purchase-order lines using a source reference. SKU must match; mapped quantity cannot exceed either the FBN plan line or the PO line's received quantity. Exact retries return already_recorded=true; changed retries conflict.
+- GET /api/v1/fbn/inbound-plans/{plan_id}/procurement-sources — list linked supplier, purchase order, receipt and landed-cost coverage.
+- GET /api/v1/reports/fbn-procurement-traceability.csv — export plan-to-PO source mappings, unmapped plan quantities, received and landed-costed PO quantities, and landed-cost allocation references; optional plan_id, country and purchase_order_id filters.
+
 - GET /api/v1/fbn/inbound-plans and GET /api/v1/fbn/inbound-plans/{id} — retrieve internal plans.
 - POST /api/v1/fbn/inbound-plans/{id}/transition — enforce the local plan state machine and require a real Seller Lab ASN reference before recording seller_lab_created.
 - Allowed internal plan lifecycle: draft -> ready_for_seller_lab -> seller_lab_created -> handed_over -> receiving -> grn_completed; draft/ready_for_seller_lab may be cancelled.
