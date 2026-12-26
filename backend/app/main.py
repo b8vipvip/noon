@@ -2852,6 +2852,39 @@ def export_fbn_warehouse_snapshot_delta_csv(
                 comparison_status = "new_in_current_or_no_prior_row"
             else:
                 comparison_status = "not_listed_in_current_snapshot"
+            current_available = (
+                current.on_hand_quantity - current.reserved_quantity - current.damaged_quantity
+                if current else None
+            )
+            capacity_conflict = bool(
+                current and current.reserved_quantity + current.damaged_quantity > current.on_hand_quantity
+            )
+            if current is None or previous is None:
+                stock_change_status = "not_comparable"
+                damage_change_status = "not_comparable"
+                reservation_change_status = "not_comparable"
+            else:
+                stock_change_status = (
+                    "decreased" if comparison["on_hand_delta"] < 0 else
+                    "increased" if comparison["on_hand_delta"] > 0 else "unchanged"
+                )
+                damage_change_status = (
+                    "increased" if comparison["damaged_delta"] > 0 else
+                    "decreased" if comparison["damaged_delta"] < 0 else "unchanged"
+                )
+                reservation_change_status = (
+                    "increased" if comparison["reserved_delta"] > 0 else
+                    "decreased" if comparison["reserved_delta"] < 0 else "unchanged"
+                )
+            risk_flags = []
+            if capacity_conflict:
+                risk_flags.append("reserved_plus_damaged_exceeds_on_hand")
+            if stock_change_status == "decreased":
+                risk_flags.append("on_hand_decreased")
+            if damage_change_status == "increased":
+                risk_flags.append("damaged_quantity_increased")
+            if reservation_change_status == "increased":
+                risk_flags.append("reserved_quantity_increased")
             rows.append([
                 snapshot.snapshot_ref, snapshot.country, snapshot.as_of, snapshot.source_ref,
                 delta["previous_snapshot"]["snapshot_ref"] if delta["previous_snapshot"] else "",
@@ -2860,6 +2893,8 @@ def export_fbn_warehouse_snapshot_delta_csv(
                 current.reserved_quantity if current else "",
                 current.damaged_quantity if current else "",
                 current.inbound_quantity if current else "",
+                current_available if current is not None else "",
+                capacity_conflict if current is not None else "",
                 previous.on_hand_quantity if previous else "",
                 previous.reserved_quantity if previous else "",
                 previous.damaged_quantity if previous else "",
@@ -2868,13 +2903,16 @@ def export_fbn_warehouse_snapshot_delta_csv(
                 comparison["reserved_delta"] if comparison else "",
                 comparison["damaged_delta"] if comparison else "",
                 comparison["inbound_delta"] if comparison else "",
-                comparison_status
+                comparison_status, stock_change_status, reservation_change_status,
+                damage_change_status, ";".join(risk_flags)
             ])
     return _csv_download("noon-fbn-warehouse-snapshot-delta.csv", [
         "snapshot_ref", "country", "as_of", "source_ref", "previous_snapshot_ref", "sku",
         "current_on_hand", "current_reserved", "current_damaged", "current_inbound",
+        "estimated_unreserved_undamaged_quantity", "reserved_plus_damaged_exceeds_on_hand",
         "previous_on_hand", "previous_reserved", "previous_damaged", "previous_inbound",
-        "on_hand_delta", "reserved_delta", "damaged_delta", "inbound_delta", "comparison_status"
+        "on_hand_delta", "reserved_delta", "damaged_delta", "inbound_delta", "comparison_status",
+        "stock_change_status", "reservation_change_status", "damage_change_status", "risk_flags"
     ], rows)
 
 
