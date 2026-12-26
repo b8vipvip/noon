@@ -163,3 +163,16 @@ class NoonExportJob(Base):
     export_status: Mapped[str] = mapped_column(String(48), nullable=False, default="REQUESTED", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class InventoryAdjustment(Base):
+    __tablename__ = "inventory_adjustments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    adjustment_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    quantity_delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="draft", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (CheckConstraint("quantity_delta != 0"),)
