@@ -3139,7 +3139,7 @@ def export_fbn_procurement_traceability_csv(
                         plan.plan_no, plan.country, plan.status, plan_line.id,
                         product.sku if product else str(plan_line.product_id),
                         plan_line.quantity, total_mapped, max(plan_line.quantity - total_mapped, 0),
-                        *grn_fields, "", "", "", "", "", "", "", "", ""
+                        *grn_fields, "", "", "", "", "", "", "", "", "", ""
                     ])
                 continue
             for source in sources:
