@@ -319,3 +319,61 @@ def test_fbn_grn_completion_is_blocked_until_reconciliation_exists(client):
     assert denied.json()["detail"]["code"] == "FBN_GRN_RECONCILIATION_REQUIRED"
     assert client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
                       headers=headers()).json()["complete"] is False
+
+
+
+def test_purchase_order_draft_can_be_cancelled_without_stock_movement(client):
+    product = make_product(client, "PO-CANCEL-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO cancellation supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-CANCEL-001", "supplier_id": supplier["id"],
+        "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "12.50"}]
+    }).json()
+    before = client.get("/api/v1/inventory", headers=headers()).json()
+    cancelled = client.post(f"/api/v1/purchase-orders/{order['id']}/cancel", headers=headers())
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    repeated = client.post(f"/api/v1/purchase-orders/{order['id']}/cancel", headers=headers())
+    assert repeated.status_code == 409
+    after = client.get("/api/v1/inventory", headers=headers()).json()
+    assert after == before
+    events = client.get("/api/v1/audit-events", headers=headers()).json()
+    assert any(event["action"] == "purchase_order.cancelled" for event in events)
+
+
+def test_purchase_order_cannot_be_cancelled_after_approval_or_receipt(client):
+    product = make_product(client, "PO-LOCK-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO locked supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-LOCK-001", "supplier_id": supplier["id"],
+        "lines": [{"product_id": product["id"], "quantity": 2, "unit_cost": "8"}]
+    }).json()
+    approved = client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers())
+    assert approved.status_code == 200
+    denied = client.post(f"/api/v1/purchase-orders/{order['id']}/cancel", headers=headers())
+    assert denied.status_code == 409
+    received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "PO-LOCK-RECEIPT-1"},
+        json={"lines": [{"purchase_order_line_id": order["lines"][0]["id"], "quantity": 2}]})
+    assert received.status_code == 200
+    denied_after_receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/cancel", headers=headers())
+    assert denied_after_receipt.status_code == 409
+
+
+def test_purchase_order_rejects_duplicate_sku_lines(client):
+    product = make_product(client, "PO-DUP-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO duplicate supplier", "country": "China"
+    }).json()
+    response = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-DUP-001", "supplier_id": supplier["id"],
+        "lines": [
+            {"product_id": product["id"], "quantity": 1, "unit_cost": "8"},
+            {"product_id": product["id"], "quantity": 2, "unit_cost": "9"}
+        ]
+    })
+    assert response.status_code == 422
