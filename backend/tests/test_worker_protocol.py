@@ -1,8 +1,9 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-import pytest
 
 from app.db import Base, get_db
 from app.main import app
@@ -26,6 +27,7 @@ def client(monkeypatch):
     monkeypatch.setattr(main.settings, "admin_token", "admin-test")
     monkeypatch.setattr(main.settings, "worker_token", "worker-test")
     app.dependency_overrides[get_db] = override_db
+    app.state.test_session_factory = Session
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -50,17 +52,25 @@ def create_approved(client):
     return created["id"]
 
 
+def claim(client, task_id=None, worker_id="worker-a"):
+    result = client.post("/api/v1/worker/claim", json={"worker_id": worker_id},
+                         headers=worker())
+    assert result.status_code == 200
+    task = result.json()["task"]
+    if task_id is not None:
+        assert task["id"] == task_id
+    if task is not None:
+        assert len(task["claim_token"]) == 32
+    return task
+
+
 def test_worker_authentication_and_claim_only_approved(client):
-    pending = client.post("/api/v1/tasks", json={
-        "title": "未审批", "task_type": "research"
-    }, headers=admin()).json()
+    client.post("/api/v1/tasks", json={"title": "未审批", "task_type": "research"}, headers=admin())
     assert client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}).status_code == 401
     assert client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"},
                        headers=worker()).json() == {"task": None}
     approved_id = create_approved(client)
-    claimed = client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"},
-                          headers=worker()).json()["task"]
-    assert claimed["id"] == approved_id
+    claimed = claim(client, approved_id)
     assert claimed["status"] == "running"
     assert claimed["attempt_count"] == 1
     assert claimed["worker_id"] == "worker-a"
@@ -68,27 +78,24 @@ def test_worker_authentication_and_claim_only_approved(client):
 
 def test_worker_cannot_finish_another_workers_task(client):
     task_id = create_approved(client)
-    claimed = client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"},
-                          headers=worker()).json()["task"]
-    assert claimed["id"] == task_id
+    claimed = claim(client, task_id)
     denied = client.post(f"/api/v1/worker/tasks/{task_id}/complete",
-                         json={"worker_id": "worker-b", "result": {"ok": True}},
-                         headers=worker())
+        json={"worker_id": "worker-b", "claim_token": claimed["claim_token"], "result": {"ok": True}},
+        headers=worker())
     assert denied.status_code == 409
     assert client.get(f"/api/v1/tasks/{task_id}", headers=admin()).json()["status"] == "running"
 
 
 def test_worker_completion_is_terminal_and_audited(client):
     task_id = create_approved(client)
-    client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}, headers=worker())
-    completed = client.post(f"/api/v1/worker/tasks/{task_id}/complete",
-                            json={"worker_id": "worker-a", "result": {"draft_id": "local-123"}},
-                            headers=worker())
+    claimed = claim(client, task_id)
+    body = {"worker_id": "worker-a", "claim_token": claimed["claim_token"], "result": {"draft_id": "local-123"}}
+    completed = client.post(f"/api/v1/worker/tasks/{task_id}/complete", json=body, headers=worker())
     assert completed.status_code == 200
     assert completed.json()["status"] == "succeeded"
     assert completed.json()["result"] == {"draft_id": "local-123"}
     duplicate = client.post(f"/api/v1/worker/tasks/{task_id}/complete",
-                            json={"worker_id": "worker-a", "result": {}}, headers=worker())
+        json={**body, "result": {}}, headers=worker())
     assert duplicate.status_code == 409
     events = client.get("/api/v1/audit-events", params={"task_id": task_id}, headers=admin()).json()
     assert {e["action"] for e in events} >= {"task.created", "task.approved", "task.claimed", "task.succeeded"}
@@ -98,49 +105,95 @@ def test_worker_completion_is_terminal_and_audited(client):
 
 def test_worker_failure_records_sanitized_code(client):
     task_id = create_approved(client)
-    client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}, headers=worker())
+    claimed = claim(client, task_id)
     failed = client.post(f"/api/v1/worker/tasks/{task_id}/fail",
-                         json={"worker_id": "worker-a", "error_code": "UPSTREAM_TIMEOUT",
-                               "message": "Noon adapter timed out"},
-                         headers=worker())
+        json={"worker_id": "worker-a", "claim_token": claimed["claim_token"],
+              "error_code": "UPSTREAM_TIMEOUT", "message": "Noon adapter timed out"},
+        headers=worker())
     assert failed.status_code == 200
     assert failed.json()["status"] == "failed"
     assert failed.json()["result"]["error_code"] == "UPSTREAM_TIMEOUT"
 
 
-def test_worker_heartbeat_requires_current_owner(client):
+def test_worker_heartbeat_requires_current_owner_and_token(client):
     task_id = create_approved(client)
-    client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}, headers=worker())
-    wrong = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
-                        json={"worker_id": "worker-b"}, headers=worker())
-    assert wrong.status_code == 409
+    claimed = claim(client, task_id)
+    wrong_owner = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
+        json={"worker_id": "worker-b", "claim_token": claimed["claim_token"]}, headers=worker())
+    stale_token = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
+        json={"worker_id": "worker-a", "claim_token": "0" * 32}, headers=worker())
     renewed = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
-                          json={"worker_id": "worker-a"}, headers=worker())
+        json={"worker_id": "worker-a", "claim_token": claimed["claim_token"]}, headers=worker())
+    assert wrong_owner.status_code == 409
+    assert stale_token.status_code == 409
     assert renewed.status_code == 200
     assert renewed.json()["status"] == "running"
     assert renewed.json()["lease_seconds"] >= 60
 
 
-def test_worker_logs_are_owner_scoped_and_secrets_redacted(client):
+def test_worker_logs_are_owner_scoped_fenced_and_secrets_redacted(client):
     task_id = create_approved(client)
-    client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}, headers=worker())
+    claimed = claim(client, task_id)
     wrong = client.post(f"/api/v1/worker/tasks/{task_id}/logs",
-                        json={"worker_id": "worker-b", "event_code": "TASK_STARTED",
-                              "message": "started"}, headers=worker())
-    assert wrong.status_code == 409
+        json={"worker_id": "worker-b", "claim_token": claimed["claim_token"],
+              "event_code": "TASK_STARTED", "message": "started"}, headers=worker())
     logged = client.post(f"/api/v1/worker/tasks/{task_id}/logs",
-                         json={"worker_id": "worker-a", "event_code": "TASK_STARTED",
-                               "message": "Bearer abc123 token=secret-value password:secret2\ncontinued"},
-                         headers=worker())
+        json={"worker_id": "worker-a", "claim_token": claimed["claim_token"],
+              "event_code": "TASK_STARTED",
+              "message": "Bearer abc123 token=secret-value password:secret2\ncontinued"},
+        headers=worker())
+    assert wrong.status_code == 409
     assert logged.status_code == 201
     message = logged.json()["message"]
-    assert "abc123" not in message
-    assert "secret-value" not in message
-    assert "secret2" not in message
+    assert "abc123" not in message and "secret-value" not in message and "secret2" not in message
     assert "\n" not in message
     rows = client.get(f"/api/v1/tasks/{task_id}/logs", headers=admin()).json()
     assert len(rows["items"]) == 1
     assert rows["items"][0]["worker_id"] == "worker-a"
+
+
+def test_expired_claim_token_is_fenced_after_reclaim_even_for_same_worker_id(client):
+    from app.models import Task
+
+    task_id = create_approved(client)
+    first = claim(client, task_id, "worker-a")
+    with client.app.state.test_session_factory() as db:
+        task = db.get(Task, task_id)
+        task.claimed_at = datetime.now(timezone.utc) - timedelta(hours=2)
+        db.commit()
+
+    second = claim(client, task_id, "worker-a")
+    assert second["claim_token"] != first["claim_token"]
+    assert second["attempt_count"] == 2
+
+    stale_complete = client.post(f"/api/v1/worker/tasks/{task_id}/complete",
+        json={"worker_id": "worker-a", "claim_token": first["claim_token"], "result": {"stale": True}},
+        headers=worker())
+    stale_heartbeat = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
+        json={"worker_id": "worker-a", "claim_token": first["claim_token"]}, headers=worker())
+    stale_log = client.post(f"/api/v1/worker/tasks/{task_id}/logs",
+        json={"worker_id": "worker-a", "claim_token": first["claim_token"],
+              "event_code": "STALE", "message": "stale worker"}, headers=worker())
+    assert stale_complete.status_code == 409
+    assert stale_heartbeat.status_code == 409
+    assert stale_log.status_code == 409
+
+    current_complete = client.post(f"/api/v1/worker/tasks/{task_id}/complete",
+        json={"worker_id": "worker-a", "claim_token": second["claim_token"], "result": {"fresh": True}},
+        headers=worker())
+    assert current_complete.status_code == 200
+    assert current_complete.json()["result"] == {"fresh": True}
+
+
+def test_missing_or_malformed_claim_token_is_rejected(client):
+    task_id = create_approved(client)
+    claim(client, task_id)
+    missing = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
+        json={"worker_id": "worker-a"}, headers=worker())
+    malformed = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat",
+        json={"worker_id": "worker-a", "claim_token": "not-a-token"}, headers=worker())
+    assert missing.status_code == 422
+    assert malformed.status_code == 422
 
 
 def test_admin_task_logs_require_authentication(client):
@@ -149,11 +202,11 @@ def test_admin_task_logs_require_authentication(client):
 
 def test_task_logs_use_stable_cursor_pagination(client):
     task_id = create_approved(client)
-    client.post("/api/v1/worker/claim", json={"worker_id": "worker-a"}, headers=worker())
+    claimed = claim(client, task_id)
     for index in range(3):
         response = client.post(f"/api/v1/worker/tasks/{task_id}/logs",
-                               json={"worker_id": "worker-a", "event_code": "PROGRESS",
-                                     "message": f"step {index}"}, headers=worker())
+            json={"worker_id": "worker-a", "claim_token": claimed["claim_token"],
+                  "event_code": "PROGRESS", "message": f"step {index}"}, headers=worker())
         assert response.status_code == 201
     first = client.get(f"/api/v1/tasks/{task_id}/logs?limit=2", headers=admin()).json()
     assert len(first["items"]) == 2
