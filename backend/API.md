@@ -136,3 +136,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - FBN handover locks all affected product rows in ascending product ID order before reading stock and posting outbound movements. Manual inventory-adjustment approval acquires the same product-row lock before validating the resulting stock.
 - On PostgreSQL, these `SELECT ... FOR UPDATE` locks serialize competing local stock mutations for the same SKU and reduce cross-plan over-allocation/deadlock risk. All stock-changing workflows must follow this lock order to preserve the guarantee.
 - SQLite does not implement row-level `FOR UPDATE`; SQLite tests cover sequential business invariants only. Production concurrency guarantees require PostgreSQL and the shared lock discipline.
+
+
+## FBN GRN reconciliation export
+- `GET /api/v1/reports/fbn-grn-reconciliation.csv` exports one row per planned SKU across inbound plans, including country, internal status, Seller Lab ASN reference, planned quantity and GRN accepted/rejected/unidentified quantities.
+- Rows for plans that have not yet recorded GRN are retained with blank reconciliation fields, making the export useful as an outstanding-receipt checklist.
+- Optional `plan_id` filters to one inbound plan; an unknown plan returns 404. The export is read-only and does not change inventory or GRN records.
