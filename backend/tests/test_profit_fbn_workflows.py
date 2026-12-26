@@ -1554,3 +1554,48 @@ def test_purchase_order_landed_cost_readiness_reconciles_received_and_costed_uni
     assert client.get("/api/v1/purchase-orders/999999/landed-cost-readiness",
         headers=headers()).status_code == 404
     assert client.get(f"/api/v1/purchase-orders/{order['id']}/landed-cost-readiness").status_code in (401, 403)
+
+def test_purchase_order_landed_cost_profit_preview_uses_allocated_weighted_cost_and_fx(client):
+    product = make_product(client, "PO-LANDED-PROFIT-PREVIEW")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO landed profit supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-LANDED-PROFIT-001", "supplier_id": supplier["id"],
+        "currency": "CNY",
+        "lines": [{"product_id": product["id"], "quantity": 4, "unit_cost": "10.00"}]
+    }).json()
+    line_id = order["lines"][0]["id"]
+    preview_url = f"/api/v1/purchase-order-lines/{line_id}/landed-profit-preview"
+    payload = {"country": "sa", "selling_price": "30.00",
+        "exchange_rate_to_market": "0.5", "fx_note": "manual CNY to SAR test rate"}
+    before_receipt = client.post(preview_url, headers=headers(), json=payload)
+    assert before_receipt.status_code == 409
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
+        headers=headers()).status_code == 200
+    receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "PO-LANDED-PROFIT-RECEIPT"},
+        json={"lines": [{"purchase_order_line_id": line_id, "quantity": 3}]})
+    assert receipt.status_code == 200
+    allocated = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={"allocation_ref": "PO-LANDED-PROFIT-ALLOC",
+            "shipping_cost": "5.00", "customs_cost": "2.00",
+            "lines": [{"purchase_order_line_id": line_id, "quantity": 2}]})
+    assert allocated.status_code == 201, allocated.text
+
+    response = client.post(preview_url, headers=headers(), json=payload)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    source = data["profit_preview"]["purchase_cost_from_landed_cost"]
+    assert source["costed_quantity"] == 2
+    assert source["order_currency"] == "CNY"
+    assert source["landed_total"] == "27.00"
+    assert source["landed_unit_cost"] == "13.5000"
+    assert source["converted_unit_cost"] == "6.7500"
+    assert source["market_currency"] == "SAR"
+    assert data["profit_preview"]["estimated_total_cost"] != "0.00"
+    assert "uncosted received units are excluded" in " ".join(data["profit_preview"]["assumptions"])
+    assert client.post(preview_url, json=payload).status_code in (401, 403)
+    assert client.post("/api/v1/purchase-order-lines/999999/landed-profit-preview",
+        headers=headers(), json=payload).status_code == 404
+
