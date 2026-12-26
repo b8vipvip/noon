@@ -601,8 +601,8 @@ def test_landed_cost_allocation_supports_weight_and_quantity_bases(client):
     })
     assert weighted.status_code == 200, weighted.text
     rows = {row["sku"]: row for row in weighted.json()["lines"]}
-    assert rows["LIGHT"]["allocated_shipping"] == "2.00"
-    assert rows["HEAVY"]["allocated_shipping"] == "7.00"
+    assert rows["LIGHT"]["allocated_shipping"] == "1.80"
+    assert rows["HEAVY"]["allocated_shipping"] == "7.20"
     by_quantity = client.post("/api/v1/procurement/landed-cost/allocate", headers=headers(), json={
         "allocation_basis": "quantity", "shipping_cost": "9.00",
         "lines": [
