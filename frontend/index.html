@@ -113,6 +113,7 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <button class="secondary" id="exportProducts">导出商品 SKU</button>
 <button class="secondary" id="exportPurchaseOrders">导出采购单</button>
 <button class="secondary" id="exportFbnPlans">导出 FBN 入仓计划</button>
+<button class="secondary" id="exportFbnSnapshots">导出 FBN 仓库快照与库存差异</button>
 <button class="secondary" id="exportProfitScenarios">导出利润方案</button>
 </div>
 <div id="reportMsg" class="small muted" style="margin-top:8px">本地 CSV 导出仅读取运营数据，不会更改 Noon 店铺资料。</div>
@@ -265,6 +266,7 @@ async function downloadReport(path,filename){
 $("exportProducts").onclick=()=>downloadReport("/api/v1/reports/products.csv","noon-products.csv");
 $("exportPurchaseOrders").onclick=()=>downloadReport("/api/v1/reports/purchase-orders.csv","noon-purchase-orders.csv");
 $("exportFbnPlans").onclick=()=>downloadReport("/api/v1/reports/fbn-inbound-plans.csv","noon-fbn-inbound-plans.csv");
+$("exportFbnSnapshots").onclick=()=>downloadReport("/api/v1/reports/fbn-warehouse-snapshots.csv","noon-fbn-warehouse-snapshots.csv");
 $("exportProfitScenarios").onclick=()=>downloadReport("/api/v1/reports/profit-scenarios.csv","noon-profit-scenarios.csv");
 
 let noonReportCategoriesCache=[];
