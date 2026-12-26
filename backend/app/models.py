@@ -217,6 +217,37 @@ class FbnGrnUnidentifiedResolution(Base):
     )
 
 
+class FbnWarehouseSnapshot(Base):
+    __tablename__ = "fbn_warehouse_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    snapshot_ref: Mapped[str] = mapped_column(String(96), nullable=False, unique=True, index=True)
+    country: Mapped[str] = mapped_column(String(2), nullable=False, index=True)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    source_ref: Mapped[str] = mapped_column(String(500), nullable=False)
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        UniqueConstraint("country", "as_of", name="uq_fbn_snapshot_country_as_of"),
+    )
+
+
+class FbnWarehouseSnapshotLine(Base):
+    __tablename__ = "fbn_warehouse_snapshot_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    snapshot_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_warehouse_snapshots.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    on_hand_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    reserved_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    damaged_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    inbound_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    __table_args__ = (
+        UniqueConstraint("snapshot_id", "product_id", name="uq_fbn_snapshot_product"),
+        CheckConstraint("on_hand_quantity >= 0 AND reserved_quantity >= 0 AND damaged_quantity >= 0 AND inbound_quantity >= 0"),
+        CheckConstraint("reserved_quantity <= on_hand_quantity"),
+        CheckConstraint("damaged_quantity <= on_hand_quantity"),
+    )
+
+
 class FbnGrnReconciliationLine(Base):
     __tablename__ = "fbn_grn_reconciliation_lines"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
