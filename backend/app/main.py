@@ -3102,11 +3102,45 @@ def export_fbn_procurement_traceability_csv(
             total_mapped = int(db.scalar(select(func.coalesce(func.sum(
                 FbnInboundPlanProcurementSource.quantity), 0
             )).where(FbnInboundPlanProcurementSource.plan_line_id == plan_line.id)) or 0)
+            grn = db.scalar(select(FbnGrnReconciliationLine).where(
+                FbnGrnReconciliationLine.plan_id == plan.id,
+                FbnGrnReconciliationLine.product_id == plan_line.product_id
+            ))
+            resolutions = db.scalars(select(FbnGrnUnidentifiedResolution).where(
+                FbnGrnUnidentifiedResolution.plan_id == plan.id,
+                FbnGrnUnidentifiedResolution.product_id == plan_line.product_id
+            ).order_by(FbnGrnUnidentifiedResolution.created_at,
+                       FbnGrnUnidentifiedResolution.id)).all()
+            returned_quantity = 0
+            return_refs = []
+            return_batches = db.scalars(select(FbnRejectedReturnSubmission).where(
+                FbnRejectedReturnSubmission.plan_id == plan.id
+            ).order_by(FbnRejectedReturnSubmission.created_at,
+                       FbnRejectedReturnSubmission.id)).all()
+            for batch in return_batches:
+                for returned_line in json.loads(batch.payload_json).get("lines", []):
+                    if int(returned_line["product_id"]) == plan_line.product_id:
+                        returned_quantity += int(returned_line["quantity"])
+                        return_refs.append(batch.return_ref)
+            grn_fields = [
+                grn.accepted_quantity if grn else "",
+                grn.rejected_quantity if grn else "",
+                grn.unidentified_quantity if grn else "",
+                sum(item.quantity for item in resolutions if item.outcome == "identified_accepted") if grn else "",
+                sum(item.quantity for item in resolutions if item.outcome == "identified_rejected") if grn else "",
+                ";".join(item.resolution_ref for item in resolutions),
+                returned_quantity if grn else "",
+                max(grn.rejected_quantity - returned_quantity, 0) if grn else "",
+                ";".join(dict.fromkeys(return_refs))
+            ]
             if not sources:
                 if purchase_order_id is None:
-                    rows.append([plan.plan_no, plan.country, plan.status, plan_line.id,
-                        product.sku if product else str(plan_line.product_id), plan_line.quantity,
-                        0, plan_line.quantity, "", "", "", "", "", "", "", "", "", ""])
+                    rows.append([
+                        plan.plan_no, plan.country, plan.status, plan_line.id,
+                        product.sku if product else str(plan_line.product_id),
+                        plan_line.quantity, total_mapped, max(plan_line.quantity - total_mapped, 0),
+                        *grn_fields, "", "", "", "", "", "", "", "", ""
+                    ])
                 continue
             for source in sources:
                 order = db.get(PurchaseOrder, source.purchase_order_id)
@@ -3120,20 +3154,26 @@ def export_fbn_procurement_traceability_csv(
                     .order_by(PurchaseOrderLandedCostAllocation.created_at,
                               PurchaseOrderLandedCostAllocation.id)).all()
                 refs = ";".join(dict.fromkeys(allocation.allocation_ref for allocation, _ in allocations))
-                rows.append([plan.plan_no, plan.country, plan.status, plan_line.id,
-                    product.sku if product else str(plan_line.product_id), plan_line.quantity,
-                    total_mapped, max(plan_line.quantity - total_mapped, 0),
-                    source.source_ref, order.order_no if order else "",
+                rows.append([
+                    plan.plan_no, plan.country, plan.status, plan_line.id,
+                    product.sku if product else str(plan_line.product_id),
+                    plan_line.quantity, total_mapped, max(plan_line.quantity - total_mapped, 0),
+                    *grn_fields, source.source_ref, order.order_no if order else "",
                     supplier.name if supplier else "", order.currency if order else "",
                     source.quantity, po_line.quantity if po_line else "",
                     po_line.received_quantity if po_line else "",
                     po_line.landed_costed_quantity if po_line else "",
                     max(po_line.received_quantity - po_line.landed_costed_quantity, 0) if po_line else "",
-                    refs])
+                    refs
+                ])
     return _csv_download("noon-fbn-procurement-traceability.csv", [
         "fbn_plan_no", "country", "fbn_plan_status", "fbn_plan_line_id", "sku",
         "fbn_planned_quantity", "total_procurement_mapped_quantity",
-        "unmapped_fbn_planned_quantity", "source_ref", "purchase_order_no",
+        "unmapped_fbn_planned_quantity", "grn_accepted_quantity", "grn_rejected_quantity",
+        "grn_unidentified_quantity", "grn_identified_accepted_quantity",
+        "grn_identified_rejected_quantity", "grn_resolution_refs",
+        "grn_rejected_returned_quantity", "grn_rejected_quantity_not_yet_returned",
+        "grn_rejected_return_refs", "source_ref", "purchase_order_no",
         "supplier_name", "purchase_order_currency", "mapped_source_quantity",
         "purchase_order_line_quantity", "purchase_order_received_quantity",
         "purchase_order_landed_costed_quantity", "purchase_order_received_not_landed_costed",
