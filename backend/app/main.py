@@ -2270,7 +2270,7 @@ def create_fbn_procurement_sources(
         FbnInboundPlanLine.plan_id == plan_id)).all()}
     po_line_ids = [line.purchase_order_line_id for line in body.lines]
     po_lines = {row.id: row for row in db.scalars(select(PurchaseOrderLine).where(
-        PurchaseOrderLine.id.in_(po_line_ids)).all()}
+        PurchaseOrderLine.id.in_(po_line_ids))).all()}
     if len(po_lines) != len(set(po_line_ids)):
         raise HTTPException(status_code=422, detail="采购明细不存在")
     planned_additions: dict[int, int] = {}
