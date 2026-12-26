@@ -533,3 +533,38 @@ def test_manual_adjustment_before_handover_blocks_insufficient_fbn_transfer(clie
     assert handed_over.json()["detail"]["code"] == "FBN_HANDOVER_STOCK_CHANGED"
     inventory = client.get("/api/v1/inventory/movements", headers=headers(), params={"product_id": product["id"]}).json()
     assert sum(row["quantity_delta"] for row in inventory["items"]) == 3
+
+
+
+def test_fbn_grn_csv_export_contains_reconciled_and_pending_skus(client):
+    product_a = make_product(client, "GRN-CSV-A")
+    product_b = make_product(client, "GRN-CSV-B")
+    _seed_fbn_inventory(client, product_a["id"], 3, "GRN-CSV-STOCK-A")
+    _seed_fbn_inventory(client, product_b["id"], 2, "GRN-CSV-STOCK-B")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-GRN-CSV-001", "country": "sa", "lines": [
+            {"product_id": product_a["id"], "quantity": 3},
+            {"product_id": product_b["id"], "quantity": 2}
+        ]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    saved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [
+            {"product_id": product_a["id"], "accepted_quantity": 2, "rejected_quantity": 1,
+             "unidentified_quantity": 0, "notes": "Damaged carton"},
+            {"product_id": product_b["id"], "accepted_quantity": 2, "rejected_quantity": 0,
+             "unidentified_quantity": 0}
+        ]})
+    assert saved.status_code == 201
+    response = client.get("/api/v1/reports/fbn-grn-reconciliation.csv", headers=headers())
+    assert response.status_code == 200
+    assert "noon-fbn-grn-reconciliation.csv" in response.headers["content-disposition"]
+    assert "FBN-GRN-CSV-001" in response.text
+    assert "GRN-CSV-A" in response.text
+    assert "Damaged carton" in response.text
+    assert "GRN-CSV-B" in response.text
+    filtered = client.get(f"/api/v1/reports/fbn-grn-reconciliation.csv?plan_id={plan['id']}", headers=headers())
+    assert filtered.status_code == 200
+    assert filtered.text.count("FBN-GRN-CSV-001") == 2
+    missing = client.get("/api/v1/reports/fbn-grn-reconciliation.csv?plan_id=999999", headers=headers())
+    assert missing.status_code == 404
