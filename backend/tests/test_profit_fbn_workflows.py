@@ -39,7 +39,7 @@ def headers():
 def make_product(client, sku="GHUTRAH-RED-55"):
     response = client.post("/api/v1/products", headers=headers(), json={
         "sku": sku, "name": "Generic red-white Shemagh",
-        "pbarcode": "6291234567890", "length_cm": 140, "width_cm": 140,
+        "pbarcode": f"BAR-{sku}", "length_cm": 140, "width_cm": 140,
         "height_cm": 2, "weight_kg": 0.18
     })
     assert response.status_code == 201
