@@ -1495,7 +1495,7 @@ def test_fbn_warehouse_snapshot_delta_csv_preserves_unmatched_sku_semantics(clie
     filtered = client.get(f"/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id={second.json()['id']}",
         headers=headers())
     assert filtered.status_code == 200
-    filtered_rows = list(csv.DictReader(io.StringIO(filtered.text.lstrip("\\ufeff"))))
+    filtered_rows = list(csv.DictReader(io.StringIO(filtered.text.lstrip("\ufeff"))))
     assert filtered_rows and {row["snapshot_ref"] for row in filtered_rows} == {"DELTA-CSV-SA-002"}
     assert all(row["previous_snapshot_ref"] == "DELTA-CSV-SA-001" for row in filtered_rows)
     mismatch = client.get(f"/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id={second.json()['id']}&country=ae",
