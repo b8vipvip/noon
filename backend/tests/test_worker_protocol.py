@@ -229,6 +229,7 @@ def test_worker_claim_queue_uses_skip_locked_on_postgresql_only():
     sqlite_sql = str(statement.compile(dialect=sqlite.dialect())).upper()
     assert "FOR UPDATE SKIP LOCKED" in postgres_sql
     assert "FOR UPDATE" not in sqlite_sql
+    assert "LIMIT 1" in postgres_sql
 
 
 def test_task_claim_queue_composite_index_is_declared():
