@@ -2588,6 +2588,49 @@ def export_fbn_grn_reconciliation_csv(plan_id: int | None = None, db: Session = 
     ], rows)
 
 
+@app.get("/api/v1/reports/purchase-order-landed-costs.csv", dependencies=[Depends(require_admin)])
+def export_purchase_order_landed_costs_csv(
+    purchase_order_id: int | None = None, product_id: int | None = None,
+    db: Session = Depends(get_db)
+):
+    if purchase_order_id is not None and purchase_order_id < 1:
+        raise HTTPException(status_code=422, detail="purchase_order_id 必须为正整数")
+    if product_id is not None and product_id < 1:
+        raise HTTPException(status_code=422, detail="product_id 必须为正整数")
+    query = (select(PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine,
+                    PurchaseOrder, Product)
+             .join(PurchaseOrderLandedCostLine,
+                   PurchaseOrderLandedCostLine.allocation_id == PurchaseOrderLandedCostAllocation.id)
+             .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLandedCostAllocation.purchase_order_id)
+             .join(Product, Product.id == PurchaseOrderLandedCostLine.product_id)
+             .order_by(PurchaseOrderLandedCostAllocation.created_at,
+                       PurchaseOrderLandedCostAllocation.id,
+                       PurchaseOrderLandedCostLine.id))
+    if purchase_order_id is not None:
+        query = query.where(PurchaseOrderLandedCostAllocation.purchase_order_id == purchase_order_id)
+        if db.get(PurchaseOrder, purchase_order_id) is None:
+            raise HTTPException(status_code=404, detail="采购单不存在")
+    if product_id is not None:
+        if db.get(Product, product_id) is None:
+            raise HTTPException(status_code=404, detail="商品不存在")
+        query = query.where(PurchaseOrderLandedCostLine.product_id == product_id)
+    records = db.execute(query).all()
+    rows = [[
+        order.order_no, allocation.allocation_ref, allocation.created_at,
+        allocation.currency, allocation.allocation_basis, product.sku,
+        line.quantity, _money(line.purchase_unit_cost),
+        _money(line.allocated_shipping), _money(line.allocated_customs),
+        _money(line.allocated_handling), _money(line.landed_total),
+        str(line.landed_unit_cost)
+    ] for allocation, line, order, product in records]
+    return _csv_download("noon-purchase-order-landed-costs.csv", [
+        "purchase_order_no", "allocation_ref", "allocated_at", "currency",
+        "allocation_basis", "sku", "quantity", "purchase_unit_cost",
+        "allocated_shipping", "allocated_customs", "allocated_handling",
+        "landed_total", "landed_unit_cost"
+    ], rows)
+
+
 @app.get("/api/v1/reports/fbn-inbound-plans.csv", dependencies=[Depends(require_admin)])
 def export_fbn_inbound_plans_csv(db: Session = Depends(get_db)):
     plans = db.scalars(select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc())).all()
