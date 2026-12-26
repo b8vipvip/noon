@@ -243,6 +243,16 @@ def test_noon_report_export_refresh_updates_status_and_returns_download_url(clie
 
 
 
+def _seed_fbn_inventory(client, product_id, quantity, adjustment_no):
+    created = client.post("/api/v1/inventory/adjustments", headers=headers(), json={
+        "adjustment_no": adjustment_no, "product_id": product_id,
+        "quantity_delta": quantity, "reason": "FBN inbound test stock"
+    })
+    assert created.status_code == 201, created.text
+    approved = client.post(f"/api/v1/inventory/adjustments/{created.json()['id']}/approve", headers=headers())
+    assert approved.status_code == 200, approved.text
+
+
 def _move_fbn_plan_to_receiving(client, plan_id):
     for status, extra in [
         ("ready_for_seller_lab", {}),
@@ -258,6 +268,8 @@ def _move_fbn_plan_to_receiving(client, plan_id):
 def test_fbn_grn_reconciliation_requires_exact_quantity_and_all_skus(client):
     product_a = make_product(client, "GRN-SKU-A")
     product_b = make_product(client, "GRN-SKU-B")
+    _seed_fbn_inventory(client, product_a["id"], 10, "GRN-STOCK-A")
+    _seed_fbn_inventory(client, product_b["id"], 5, "GRN-STOCK-B")
     plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
         "plan_no": "FBN-GRN-001", "lines": [
             {"product_id": product_a["id"], "quantity": 10},
@@ -296,6 +308,7 @@ def test_fbn_grn_reconciliation_requires_exact_quantity_and_all_skus(client):
 
 def test_fbn_grn_completion_is_blocked_until_reconciliation_exists(client):
     product = make_product(client, "GRN-SKU-C")
+    _seed_fbn_inventory(client, product["id"], 3, "GRN-STOCK-C")
     plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
         "plan_no": "FBN-GRN-002", "lines": [{"product_id": product["id"], "quantity": 3}]
     }).json()
