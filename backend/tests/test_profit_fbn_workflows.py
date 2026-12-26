@@ -933,3 +933,47 @@ def test_fbn_unidentified_resolution_requires_existing_grn_row_and_valid_plan_st
         headers=headers(), json={"resolution_ref": "RESOLVE-NONE",
             "product_id": product["id"], "outcome": "identified_accepted", "quantity": 1})
     assert no_unidentified.status_code == 409
+
+
+def test_supplier_quote_profit_preview_uses_explicit_fx_and_market_assumptions(client):
+    product = make_product(client, "QUOTE-PROFIT-PREVIEW")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote profit preview supplier", "country": "China"
+    }).json()
+    quote = client.post("/api/v1/supplier-quotes", headers=headers(), json={
+        "quote_no": "QUOTE-PROFIT-001", "supplier_id": supplier["id"],
+        "product_id": product["id"], "currency": "CNY", "unit_cost": "30"
+    }).json()
+    preview = client.post(f"/api/v1/supplier-quotes/{quote['id']}/profit-preview",
+        headers=headers(), json={"country": "sa", "selling_price": "99",
+            "exchange_rate_to_market": "0.52", "fx_note": "manual quote checked 2026-12-26",
+            "inbound_shipping_cost": "3", "customs_cost": "2", "fulfilment_fee": "10"})
+    assert preview.status_code == 200, preview.text
+    data = preview.json()["profit_preview"]
+    assert data["currency"] == "SAR"
+    assert data["purchase_cost_from_quote"]["converted_unit_cost"] == "15.6000"
+    assert data["purchase_cost_from_quote"]["quote_currency"] == "CNY"
+    assert data["estimated_total_cost"] == "45.45"
+    assert "not a live FX quote" in data["assumptions"][-1]
+    assert "CALCULATION_ONLY" in preview.json()["workflow_boundary"]
+
+
+def test_supplier_quote_profit_preview_rejects_withdrawn_quotes_and_invalid_fx(client):
+    product = make_product(client, "QUOTE-PROFIT-GUARD")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote profit guard supplier", "country": "China"
+    }).json()
+    quote = client.post("/api/v1/supplier-quotes", headers=headers(), json={
+        "quote_no": "QUOTE-PROFIT-GUARD-001", "supplier_id": supplier["id"],
+        "product_id": product["id"], "currency": "CNY", "unit_cost": "20"
+    }).json()
+    bad_fx = client.post(f"/api/v1/supplier-quotes/{quote['id']}/profit-preview",
+        headers=headers(), json={"country": "sa", "selling_price": "99",
+            "exchange_rate_to_market": "0", "fx_note": "invalid"})
+    assert bad_fx.status_code == 422
+    assert client.post(f"/api/v1/supplier-quotes/{quote['id']}/withdraw",
+        headers=headers()).status_code == 200
+    withdrawn = client.post(f"/api/v1/supplier-quotes/{quote['id']}/profit-preview",
+        headers=headers(), json={"country": "sa", "selling_price": "99",
+            "exchange_rate_to_market": "0.5", "fx_note": "manual rate"})
+    assert withdrawn.status_code == 409
