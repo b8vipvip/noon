@@ -111,3 +111,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `POST /api/v1/fbn/inbound-plans/{id}/grn-reconciliation` records the Seller Lab GRN quantities for every planned SKU: accepted, rejected and unidentified. The three quantities must sum exactly to the planned quantity for each SKU; duplicate or partial submissions are rejected.
 - `GET /api/v1/fbn/inbound-plans/{id}/grn-reconciliation` returns the persisted per-SKU and aggregate reconciliation.
 - Transitioning an inbound plan to `grn_completed` is blocked until a complete reconciliation exists. This is a local record of Seller Lab results only; it does not create an ASN or alter local inventory automatically.
+
+
+## Purchase order cancellation and receipt reconciliation
+- `POST /api/v1/purchase-orders/{id}/cancel` cancels draft purchase orders only. Approved, partially received, received or already-cancelled orders return HTTP 409. Cancellation is audited and never writes inventory movements.
+- Purchase order creation rejects duplicate product lines; combine quantities for the same SKU into one line.
+- `GET /api/v1/reports/purchase-orders.csv` now includes remaining quantity, received value and remaining value per SKU line. Values use the purchase order currency and do not convert FX.
