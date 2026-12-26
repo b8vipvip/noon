@@ -1807,7 +1807,23 @@ def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, response: Re
         source_ref=source_ref, notes=body.notes
     )
     db.add(snapshot)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        # The unique snapshot_ref constraint may reject a concurrent replay
+        # during INSERT/flush, before the later commit boundary.
+        existing_snapshot = db.scalar(select(FbnWarehouseSnapshot).where(
+            FbnWarehouseSnapshot.snapshot_ref == snapshot_ref))
+        if existing_snapshot is not None and _fbn_snapshot_matches_request(
+            db, existing_snapshot, body, source_ref, as_of
+        ):
+            response.status_code = 200
+            return _fbn_snapshot_replay_response(db, existing_snapshot)
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_SNAPSHOT_CONFLICT",
+            "message": "快照提交与现有记录冲突；历史快照不会被覆盖"
+        })
     db.add_all([FbnWarehouseSnapshotLine(
         snapshot_id=snapshot.id, product_id=line.product_id,
         on_hand_quantity=line.on_hand_quantity, reserved_quantity=line.reserved_quantity,
