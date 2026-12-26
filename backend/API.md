@@ -167,3 +167,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 
 
 - `POST /api/v1/supplier-quotes/{quote_id}/purchase-order-draft` creates a draft purchase order using the quote's supplier, SKU, currency and unit price. Quantity must meet MOQ and the quote must remain active and unexpired. The created order remains `draft`; this action does not approve the purchase, receive stock or contact the supplier.
+
+
+## FBN GRN unidentified-unit resolution
+- `POST /api/v1/fbn/inbound-plans/{plan_id}/grn-unidentified-resolutions` records a later evidence-backed classification of previously unidentified GRN units as `identified_accepted` or `identified_rejected`.
+- The endpoint locks the plan and SKU GRN row, reduces the unresolved quantity, and increases the corresponding accepted/rejected quantity while preserving the planned-quantity equation. The resolution reference is idempotent; exact retries do not apply twice and changed content returns 409.
+- The operation is audited and does not create local inventory movements. Accepted units are already at Noon; rejected units only become eligible for local stock restoration after a separate physical-return confirmation through the rejected-return endpoint.
