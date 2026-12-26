@@ -2835,19 +2835,67 @@ def export_fbn_warehouse_snapshot_delta_csv(
 
 
 @app.get("/api/v1/reports/fbn-inbound-plans.csv", dependencies=[Depends(require_admin)])
-def export_fbn_inbound_plans_csv(db: Session = Depends(get_db)):
-    plans = db.scalars(select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc())).all()
+def export_fbn_inbound_plans_csv(
+    plan_id: int | None = None, country: str | None = None, db: Session = Depends(get_db)
+):
+    if plan_id is not None and plan_id < 1:
+        raise HTTPException(status_code=422, detail="plan_id 必须为正整数")
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    query = select(FbnInboundPlan)
+    if plan_id is not None:
+        plan = db.get(FbnInboundPlan, plan_id)
+        if plan is None:
+            raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+        if country is not None and plan.country != country:
+            raise HTTPException(status_code=422, detail="plan_id 与 country 不匹配")
+        query = query.where(FbnInboundPlan.id == plan_id)
+    if country is not None:
+        query = query.where(FbnInboundPlan.country == country)
+    plans = db.scalars(query.order_by(
+        FbnInboundPlan.created_at.desc(), FbnInboundPlan.id.desc()
+    )).all()
     rows = []
     for plan in plans:
         lines = db.scalars(select(FbnInboundPlanLine).where(
-            FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+            FbnInboundPlanLine.plan_id == plan.id
+        ).order_by(FbnInboundPlanLine.id)).all()
+        readiness = _fbn_readiness_report(db, plan)
+        readiness_by_product = {item["product_id"]: item for item in readiness["lines"]}
         for line in lines:
             product = db.get(Product, line.product_id)
-            rows.append([plan.plan_no, plan.country, plan.status, plan.seller_lab_asn_ref,
-                         product.sku if product else "", line.quantity, plan.created_at, plan.notes])
+            status = readiness_by_product.get(line.product_id, {})
+            dimensions_complete = bool(product and product.pbarcode and all(
+                value is not None and value > 0 for value in (
+                    product.length_cm, product.width_cm, product.height_cm, product.weight_kg
+                )
+            ))
+            rows.append([
+                plan.plan_no, plan.country, plan.status, plan.seller_lab_asn_ref or "",
+                product.sku if product else str(line.product_id),
+                product.name if product else "",
+                product.pbarcode if product else "",
+                line.quantity,
+                str(product.length_cm) if product and product.length_cm is not None else "",
+                str(product.width_cm) if product and product.width_cm is not None else "",
+                str(product.height_cm) if product and product.height_cm is not None else "",
+                str(product.weight_kg) if product and product.weight_kg is not None else "",
+                status.get("on_hand", ""),
+                status.get("reserved_by_other_plans", ""),
+                status.get("available_for_plan", ""),
+                status.get("sufficient", False),
+                dimensions_complete,
+                readiness["ready"],
+                plan.created_at,
+                plan.notes or ""
+            ])
     return _csv_download("noon-fbn-inbound-plans.csv", [
         "plan_no", "country", "internal_status", "seller_lab_asn_ref",
-        "sku", "quantity", "created_at", "notes"
+        "partner_sku", "product_name", "pbarcode", "planned_quantity",
+        "length_cm", "width_cm", "height_cm", "weight_kg",
+        "local_on_hand", "reserved_by_other_plans", "available_for_plan",
+        "stock_sufficient", "dimensions_complete", "plan_ready",
+        "created_at", "notes"
     ], rows)
 
 
