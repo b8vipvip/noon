@@ -1251,3 +1251,16 @@ def test_fbn_rejected_return_batch_reference_is_scoped_to_plan(client):
     assert first.status_code == 200
     assert client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
         headers=headers(), json=payload).json()["already_recorded"] is True
+    second_plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-BATCH-SCOPE-002",
+        "lines": [{"product_id": product["id"], "quantity": 2}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, second_plan["id"])
+    second_grn = client.post(f"/api/v1/fbn/inbound-plans/{second_plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{"product_id": product["id"],
+            "accepted_quantity": 1, "rejected_quantity": 1, "unidentified_quantity": 0}]})
+    assert second_grn.status_code == 201, second_grn.text
+    scoped = client.post(f"/api/v1/fbn/inbound-plans/{second_plan['id']}/rejected-returns",
+        headers=headers(), json=payload)
+    assert scoped.status_code == 200, scoped.text
+    assert scoped.json()["already_recorded"] is False
