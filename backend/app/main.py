@@ -1741,16 +1741,44 @@ def _fbn_snapshot_delta(db: Session, snapshot: FbnWarehouseSnapshot) -> dict[str
     }
 
 
+def _fbn_snapshot_matches_request(db: Session, snapshot: FbnWarehouseSnapshot,
+                                 body: FbnWarehouseSnapshotCreate, source_ref: str,
+                                 as_of: datetime) -> bool:
+    stored_as_of = snapshot.as_of
+    if stored_as_of.tzinfo is None:
+        stored_as_of = stored_as_of.replace(tzinfo=timezone.utc)
+    if (snapshot.country != body.country or
+            stored_as_of.astimezone(timezone.utc) != as_of or
+            snapshot.source_ref != source_ref or snapshot.notes != body.notes):
+        return False
+    rows = db.scalars(select(FbnWarehouseSnapshotLine).where(
+        FbnWarehouseSnapshotLine.snapshot_id == snapshot.id)).all()
+    stored = {r.product_id: (r.on_hand_quantity, r.reserved_quantity, r.damaged_quantity, r.inbound_quantity) for r in rows}
+    submitted = {x.product_id: (x.on_hand_quantity, x.reserved_quantity, x.damaged_quantity, x.inbound_quantity) for x in body.lines}
+    return stored == submitted
+
+
+def _fbn_snapshot_replay_response(db: Session, snapshot: FbnWarehouseSnapshot) -> dict[str, Any]:
+    result = _fbn_snapshot_dict(db, snapshot)
+    result["already_recorded"] = True
+    return result
+
 @app.post("/api/v1/fbn/warehouse-snapshots", status_code=201, dependencies=[Depends(require_admin)])
-def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, db: Session = Depends(get_db)):
+def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, response: Response, db: Session = Depends(get_db)):
     snapshot_ref = body.snapshot_ref.strip()
     source_ref = body.source_ref.strip()
     if not snapshot_ref or not source_ref:
         raise HTTPException(status_code=422, detail="快照编号和来源引用不能为空")
-    if db.scalar(select(FbnWarehouseSnapshot.id).where(
-        FbnWarehouseSnapshot.snapshot_ref == snapshot_ref
-    )):
-        raise HTTPException(status_code=409, detail="仓库快照编号已存在")
+    as_of = body.as_of.astimezone(timezone.utc)
+    existing_snapshot = db.scalar(select(FbnWarehouseSnapshot).where(FbnWarehouseSnapshot.snapshot_ref == snapshot_ref))
+    if existing_snapshot is not None:
+        if _fbn_snapshot_matches_request(db, existing_snapshot, body, source_ref, as_of):
+            response.status_code = 200
+            return _fbn_snapshot_replay_response(db, existing_snapshot)
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_SNAPSHOT_REFERENCE_CONFLICT",
+            "message": "快照编号已存在，但提交内容与原始记录不一致；不可覆盖历史快照"
+        })
     product_ids = [line.product_id for line in body.lines]
     if len(set(product_ids)) != len(product_ids):
         raise HTTPException(status_code=422, detail="同一快照中 SKU 不允许重复")
@@ -1760,7 +1788,6 @@ def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, db: Session 
     existing_products = set(db.scalars(select(Product.id).where(Product.id.in_(product_ids))).all())
     if existing_products != set(product_ids):
         raise HTTPException(status_code=422, detail="快照包含不存在的商品 SKU")
-    as_of = body.as_of.astimezone(timezone.utc)
     latest = db.scalar(select(FbnWarehouseSnapshot).where(
         FbnWarehouseSnapshot.country == body.country
     ).order_by(FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc()).limit(1))
@@ -1780,7 +1807,23 @@ def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, db: Session 
         source_ref=source_ref, notes=body.notes
     )
     db.add(snapshot)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        # The unique snapshot_ref constraint may reject a concurrent replay
+        # during INSERT/flush, before the later commit boundary.
+        existing_snapshot = db.scalar(select(FbnWarehouseSnapshot).where(
+            FbnWarehouseSnapshot.snapshot_ref == snapshot_ref))
+        if existing_snapshot is not None and _fbn_snapshot_matches_request(
+            db, existing_snapshot, body, source_ref, as_of
+        ):
+            response.status_code = 200
+            return _fbn_snapshot_replay_response(db, existing_snapshot)
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_SNAPSHOT_CONFLICT",
+            "message": "快照提交与现有记录冲突；历史快照不会被覆盖"
+        })
     db.add_all([FbnWarehouseSnapshotLine(
         snapshot_id=snapshot.id, product_id=line.product_id,
         on_hand_quantity=line.on_hand_quantity, reserved_quantity=line.reserved_quantity,
@@ -1791,9 +1834,22 @@ def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, db: Session 
         "country": snapshot.country, "as_of": snapshot.as_of.isoformat(),
         "sku_count": len(body.lines), "source_ref": snapshot.source_ref
     })
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing_snapshot = db.scalar(select(FbnWarehouseSnapshot).where(FbnWarehouseSnapshot.snapshot_ref == snapshot_ref))
+        if existing_snapshot is not None and _fbn_snapshot_matches_request(db, existing_snapshot, body, source_ref, as_of):
+            response.status_code = 200
+            return _fbn_snapshot_replay_response(db, existing_snapshot)
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_SNAPSHOT_CONFLICT",
+            "message": "快照提交与现有记录冲突；历史快照不会被覆盖"
+        })
     db.refresh(snapshot)
-    return _fbn_snapshot_dict(db, snapshot)
+    result = _fbn_snapshot_dict(db, snapshot)
+    result["already_recorded"] = False
+    return result
 
 
 @app.get("/api/v1/fbn/warehouse-snapshots", dependencies=[Depends(require_admin)])

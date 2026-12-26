@@ -142,3 +142,4 @@ Live FBN order export acceptance: the connected Noon account accepted a one-day 
 - PostgreSQL Worker 领取候选任务时使用 SELECT ... FOR UPDATE SKIP LOCKED，不同 Worker 可并行领取不同任务；任务状态仍由条件 SQL 更新和 claim_token fencing 保护。
 - 新增 (status, claimed_at) 复合索引，支持待领取任务与过期租约筛选；启动时对已有数据库执行 CREATE INDEX IF NOT EXISTS 增量迁移。
 - SQLite 仅作为当前单节点过渡存储，SQLite 不提供该行级锁语义；生产多 Worker 并发保证需先完成 PostgreSQL 迁移。当前不部署 Redis，后续只有出现明确的吞吐、延迟或跨服务事件需求时再评估引入。
+FBN snapshot ingestion now supports safe exact retries: the same reference, normalized UTC timestamp, metadata and SKU quantities returns the existing immutable snapshot (HTTP 200); changed content under the same reference returns HTTP 409. Concurrent duplicate submissions are resolved against the committed unique-reference winner. This prevents interrupted imports from creating duplicates or silently overwriting a prior warehouse snapshot.

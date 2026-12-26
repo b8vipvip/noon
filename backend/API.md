@@ -196,3 +196,8 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - Preflight rejects a target containing tables or views (and materialized views where the dialect exposes them).
 - Target schema creation, batched inserts, PostgreSQL sequence alignment, and row-count/SHA-256 verification run in one transaction. A verification mismatch rolls back target DDL and rows, leaving the target safe to retry.
 - `--dry-run` writes no target data. Production cutover, application URL change, maintenance window, and rollback remain separate operator-approved steps.
+
+## FBN warehouse snapshot idempotency
+- Reposting the same `snapshot_ref` with identical market, UTC instant, source reference, notes and per-SKU quantities returns HTTP 200 with `already_recorded=true`; no duplicate snapshot or audit event is created.
+- Reusing a snapshot reference with changed content returns HTTP 409 (`FBN_SNAPSHOT_REFERENCE_CONFLICT`). Snapshots remain immutable; corrections require a new, later snapshot or a separately approved correction workflow.
+- Concurrent exact retries are reconciled after the unique constraint chooses one committed record. Other uniqueness conflicts remain HTTP 409.
