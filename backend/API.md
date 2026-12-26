@@ -246,6 +246,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 
 ## FBN warehouse snapshot delta CSV
 - `GET /api/v1/reports/fbn-warehouse-snapshot-delta.csv` exports each selected snapshot against the immediately preceding snapshot for the same market, including current and previous quantities and SKU deltas.
+- The export also classifies on-hand decreases, reservation increases, damaged-stock increases, and the local arithmetic conflict where reserved plus damaged quantity exceeds on-hand. It reports estimated unreserved/undamaged quantity without assuming unmatched SKUs are zero; first snapshots are explicitly marked not comparable. These are review flags, not automatic Noon stock adjustments.
 - Optional `country` and `snapshot_id` filters can be combined. Unknown snapshots return 404; invalid market values, non-positive IDs, or mismatched market filters return 422.
 - Missing SKUs are explicitly marked `not_listed_in_current_snapshot`; their quantities and deltas remain blank and are never interpreted as zero. This is a read-only reconciliation aid, not a live Noon balance.
 
