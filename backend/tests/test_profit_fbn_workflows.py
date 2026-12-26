@@ -803,3 +803,45 @@ def test_supplier_quote_rejects_unknown_supplier_product_and_duplicate_number(cl
         **payload, "quote_no": "QUOTE-MISSING-PRODUCT", "product_id": 999999
     })
     assert missing_product.status_code == 404
+
+
+def test_supplier_quote_creates_only_a_draft_purchase_order_at_or_above_moq(client):
+    product = make_product(client, "QUOTE-PO-DRAFT-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote PO draft supplier", "country": "China"
+    }).json()
+    quote = client.post("/api/v1/supplier-quotes", headers=headers(), json={
+        "quote_no": "QUOTE-PO-DRAFT-001", "supplier_id": supplier["id"],
+        "product_id": product["id"], "currency": "CNY", "unit_cost": "18.75",
+        "moq": 20, "lead_time_days": 8
+    }).json()
+    too_small = client.post(f"/api/v1/supplier-quotes/{quote['id']}/purchase-order-draft",
+        headers=headers(), json={"order_no": "QUOTE-PO-SMALL", "quantity": 19})
+    assert too_small.status_code == 422
+    draft = client.post(f"/api/v1/supplier-quotes/{quote['id']}/purchase-order-draft",
+        headers=headers(), json={"order_no": "QUOTE-PO-DRAFT-001", "quantity": 20})
+    assert draft.status_code == 201, draft.text
+    data = draft.json()
+    assert data["status"] == "draft"
+    assert data["currency"] == "CNY"
+    assert data["total_amount"] == "375.0000"
+    assert data["lines"][0]["quantity"] == 20
+    assert data["lines"][0]["unit_cost"] == "18.7500"
+    inventory = client.get("/api/v1/inventory", headers=headers()).json()
+    assert next(row for row in inventory if row["product_id"] == product["id"])["on_hand"] == 0
+
+
+def test_withdrawn_supplier_quote_cannot_create_purchase_order_draft(client):
+    product = make_product(client, "QUOTE-PO-WITHDRAWN-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote PO withdrawn supplier", "country": "China"
+    }).json()
+    quote = client.post("/api/v1/supplier-quotes", headers=headers(), json={
+        "quote_no": "QUOTE-PO-WITHDRAWN-001", "supplier_id": supplier["id"],
+        "product_id": product["id"], "currency": "CNY", "unit_cost": "8"
+    }).json()
+    assert client.post(f"/api/v1/supplier-quotes/{quote['id']}/withdraw",
+        headers=headers()).status_code == 200
+    response = client.post(f"/api/v1/supplier-quotes/{quote['id']}/purchase-order-draft",
+        headers=headers(), json={"order_no": "QUOTE-PO-WITHDRAWN-DRAFT", "quantity": 1})
+    assert response.status_code == 409
