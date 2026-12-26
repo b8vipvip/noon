@@ -1169,6 +1169,23 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
         Product.id.in_(product_ids)).order_by(Product.id).with_for_update()).all()
     if len(products) != len(product_ids):
         raise HTTPException(status_code=404, detail="退回商品不存在")
+    # Recheck idempotency after acquiring SKU locks. A concurrent retry may have
+    # committed while this request waited for the same product row lock.
+    prior_by_key = {
+        row.idempotency_key: row for row in db.scalars(select(InventoryMovement).where(
+            InventoryMovement.idempotency_key.in_(list(keys.values())))).all()
+    }
+    if prior_by_key:
+        if len(prior_by_key) == len(body.lines) and all(
+            prior_by_key[keys[line.product_id]].quantity_delta == line.quantity
+            for line in body.lines
+        ):
+            return {"plan_id": plan_id, "return_ref": body.return_ref,
+                    "already_recorded": True, "lines": [
+                        {"product_id": line.product_id, "quantity": line.quantity}
+                        for line in body.lines
+                    ]}
+        raise HTTPException(status_code=409, detail="退回单编号已用于其他 SKU/数量，请使用原始内容重试或更换编号")
     prior_returns = db.execute(select(
         InventoryMovement.product_id, func.coalesce(func.sum(InventoryMovement.quantity_delta), 0)
     ).where(
