@@ -1118,6 +1118,93 @@ class FbnGrnReconciliationCreate(BaseModel):
     lines: list[FbnGrnLineInput] = Field(min_length=1, max_length=100)
 
 
+class FbnRejectedReturnLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=100000)
+
+
+class FbnRejectedReturnCreate(BaseModel):
+    return_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    lines: list[FbnRejectedReturnLineInput] = Field(min_length=1, max_length=100)
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/rejected-returns", dependencies=[Depends(require_admin)])
+def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    if plan.status not in ("receiving", "grn_completed"):
+        raise HTTPException(status_code=409, detail="只有已登记 GRN 的 receiving/grn_completed 计划可以登记拒收退回")
+    grn_rows = db.scalars(select(FbnGrnReconciliationLine).where(
+        FbnGrnReconciliationLine.plan_id == plan_id)).all()
+    if not grn_rows:
+        raise HTTPException(status_code=409, detail="必须先完成 GRN 对账，才能登记拒收商品退回")
+    grn_by_product = {row.product_id: row for row in grn_rows}
+    submitted_ids = [line.product_id for line in body.lines]
+    if len(set(submitted_ids)) != len(submitted_ids):
+        raise HTTPException(status_code=422, detail="同一退回单中 SKU 不允许重复")
+    if any(product_id not in grn_by_product for product_id in submitted_ids):
+        raise HTTPException(status_code=422, detail="退回商品必须属于该入仓计划的 GRN SKU")
+    keys = {
+        line.product_id: f"fbn-rejected-return:{plan_id}:{body.return_ref}:{line.product_id}"
+        for line in body.lines
+    }
+    prior_by_key = {
+        row.idempotency_key: row for row in db.scalars(select(InventoryMovement).where(
+            InventoryMovement.idempotency_key.in_(list(keys.values())))).all()
+    }
+    if prior_by_key:
+        if len(prior_by_key) == len(body.lines) and all(
+            prior_by_key[keys[line.product_id]].quantity_delta == line.quantity
+            for line in body.lines
+        ):
+            return {"plan_id": plan_id, "return_ref": body.return_ref,
+                    "already_recorded": True, "lines": [
+                        {"product_id": line.product_id, "quantity": line.quantity}
+                        for line in body.lines
+                    ]}
+        raise HTTPException(status_code=409, detail="退回单编号已用于其他 SKU/数量，请使用原始内容重试或更换编号")
+    product_ids = sorted(set(submitted_ids))
+    products = db.scalars(select(Product).where(
+        Product.id.in_(product_ids)).order_by(Product.id).with_for_update()).all()
+    if len(products) != len(product_ids):
+        raise HTTPException(status_code=404, detail="退回商品不存在")
+    prior_returns = db.execute(select(
+        InventoryMovement.product_id, func.coalesce(func.sum(InventoryMovement.quantity_delta), 0)
+    ).where(
+        InventoryMovement.reference_type == "fbn_inbound_plan",
+        InventoryMovement.reference_id == plan_id,
+        InventoryMovement.movement_type == "fbn_rejected_return"
+    ).group_by(InventoryMovement.product_id)).all()
+    returned_by_product = {int(row[0]): int(row[1]) for row in prior_returns}
+    for line in body.lines:
+        rejected = grn_by_product[line.product_id].rejected_quantity
+        already_returned = returned_by_product.get(line.product_id, 0)
+        if line.quantity + already_returned > rejected:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_REJECTED_RETURN_EXCEEDS_GRN",
+                "message": "登记退回数量不能超过 GRN 拒收数量",
+                "product_id": line.product_id, "rejected_quantity": rejected,
+                "already_returned": already_returned, "requested": line.quantity
+            })
+    movements = []
+    for line in body.lines:
+        movements.append(InventoryMovement(
+            product_id=line.product_id, quantity_delta=line.quantity,
+            movement_type="fbn_rejected_return", reference_type="fbn_inbound_plan",
+            reference_id=plan_id, idempotency_key=keys[line.product_id],
+            note=f"FBN rejected goods physically returned; ref {body.return_ref}"
+        ))
+    db.add_all(movements)
+    audit(db, None, "fbn.rejected_goods.returned", plan.status, plan.status, {
+        "plan_id": plan_id, "plan_no": plan.plan_no, "return_ref": body.return_ref,
+        "lines": [{"product_id": line.product_id, "quantity": line.quantity} for line in body.lines]
+    })
+    db.commit()
+    return {"plan_id": plan_id, "return_ref": body.return_ref, "already_recorded": False,
+            "lines": [{"product_id": line.product_id, "quantity": line.quantity} for line in body.lines]}
+
+
 def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
     lines = db.scalars(select(FbnInboundPlanLine).where(
         FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
