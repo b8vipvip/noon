@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, FbnGrnSubmission, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1513,6 +1513,57 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
     plan = db.get(FbnInboundPlan, plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    submitted_ids = [line.product_id for line in body.lines]
+    if len(set(submitted_ids)) != len(submitted_ids):
+        raise HTTPException(status_code=422, detail="同一退回单中 SKU 不允许重复")
+    canonical_payload = json.dumps({
+        "lines": sorted([{"product_id": line.product_id, "quantity": line.quantity}
+                         for line in body.lines], key=lambda item: item["product_id"])
+    }, sort_keys=True, separators=(",", ":"))
+    existing_batch = db.scalar(select(FbnRejectedReturnSubmission).where(
+        FbnRejectedReturnSubmission.plan_id == plan_id,
+        FbnRejectedReturnSubmission.return_ref == body.return_ref
+    ))
+    if existing_batch is not None:
+        if existing_batch.payload_json != canonical_payload:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_REJECTED_RETURN_BATCH_CONFLICT",
+                "message": "退回单编号已用于不同 SKU 或数量；原始批次不可覆盖"
+            })
+        return {"plan_id": plan_id, "return_ref": body.return_ref,
+                "already_recorded": True, "lines": json.loads(existing_batch.payload_json)["lines"]}
+    # Backward compatibility for per-SKU idempotency records created before batch headers existed.
+    legacy_prefix = f"fbn-rejected-return:{plan_id}:{body.return_ref}:"
+    legacy_rows = db.scalars(select(InventoryMovement).where(
+        InventoryMovement.idempotency_key.like(legacy_prefix + "%")
+    )).all()
+    if legacy_rows:
+        legacy_payload = json.dumps({"lines": sorted([{
+            "product_id": row.product_id, "quantity": row.quantity_delta
+        } for row in legacy_rows], key=lambda item: item["product_id"])},
+            sort_keys=True, separators=(",", ":"))
+        if legacy_payload != canonical_payload:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_REJECTED_RETURN_BATCH_CONFLICT",
+                "message": "退回单编号已用于不同 SKU 或数量；原始批次不可覆盖"
+            })
+        db.add(FbnRejectedReturnSubmission(plan_id=plan_id, return_ref=body.return_ref,
+                                           payload_json=canonical_payload))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            winner = db.scalar(select(FbnRejectedReturnSubmission).where(
+                FbnRejectedReturnSubmission.plan_id == plan_id,
+                FbnRejectedReturnSubmission.return_ref == body.return_ref
+            ))
+            if winner is None or winner.payload_json != canonical_payload:
+                raise HTTPException(status_code=409, detail={
+                    "code": "FBN_REJECTED_RETURN_BATCH_CONFLICT",
+                    "message": "退回批次与现有记录冲突；原始批次不可覆盖"
+                })
+        return {"plan_id": plan_id, "return_ref": body.return_ref,
+                "already_recorded": True, "lines": json.loads(canonical_payload)["lines"]}
     if plan.status not in ("receiving", "grn_completed"):
         raise HTTPException(status_code=409, detail="只有已登记 GRN 的 receiving/grn_completed 计划可以登记拒收退回")
     grn_rows = db.scalars(select(FbnGrnReconciliationLine).where(
@@ -1520,52 +1571,25 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
     if not grn_rows:
         raise HTTPException(status_code=409, detail="必须先完成 GRN 对账，才能登记拒收商品退回")
     grn_by_product = {row.product_id: row for row in grn_rows}
-    submitted_ids = [line.product_id for line in body.lines]
-    if len(set(submitted_ids)) != len(submitted_ids):
-        raise HTTPException(status_code=422, detail="同一退回单中 SKU 不允许重复")
     if any(product_id not in grn_by_product for product_id in submitted_ids):
         raise HTTPException(status_code=422, detail="退回商品必须属于该入仓计划的 GRN SKU")
-    keys = {
-        line.product_id: f"fbn-rejected-return:{plan_id}:{body.return_ref}:{line.product_id}"
-        for line in body.lines
-    }
-    prior_by_key = {
-        row.idempotency_key: row for row in db.scalars(select(InventoryMovement).where(
-            InventoryMovement.idempotency_key.in_(list(keys.values())))).all()
-    }
-    if prior_by_key:
-        if len(prior_by_key) == len(body.lines) and all(
-            prior_by_key[keys[line.product_id]].quantity_delta == line.quantity
-            for line in body.lines
-        ):
-            return {"plan_id": plan_id, "return_ref": body.return_ref,
-                    "already_recorded": True, "lines": [
-                        {"product_id": line.product_id, "quantity": line.quantity}
-                        for line in body.lines
-                    ]}
-        raise HTTPException(status_code=409, detail="退回单编号已用于其他 SKU/数量，请使用原始内容重试或更换编号")
+    keys = {line.product_id: f"fbn-rejected-return:{plan_id}:{body.return_ref}:{line.product_id}"
+            for line in body.lines}
     product_ids = sorted(set(submitted_ids))
     products = db.scalars(select(Product).where(
         Product.id.in_(product_ids)).order_by(Product.id).with_for_update()).all()
     if len(products) != len(product_ids):
         raise HTTPException(status_code=404, detail="退回商品不存在")
-    # Recheck idempotency after acquiring SKU locks. A concurrent retry may have
-    # committed while this request waited for the same product row lock.
-    prior_by_key = {
-        row.idempotency_key: row for row in db.scalars(select(InventoryMovement).where(
-            InventoryMovement.idempotency_key.in_(list(keys.values())))).all()
-    }
-    if prior_by_key:
-        if len(prior_by_key) == len(body.lines) and all(
-            prior_by_key[keys[line.product_id]].quantity_delta == line.quantity
-            for line in body.lines
-        ):
-            return {"plan_id": plan_id, "return_ref": body.return_ref,
-                    "already_recorded": True, "lines": [
-                        {"product_id": line.product_id, "quantity": line.quantity}
-                        for line in body.lines
-                    ]}
-        raise HTTPException(status_code=409, detail="退回单编号已用于其他 SKU/数量，请使用原始内容重试或更换编号")
+    # Recheck the whole batch after acquiring SKU locks; never accept a subset replay.
+    existing_batch = db.scalar(select(FbnRejectedReturnSubmission).where(
+        FbnRejectedReturnSubmission.plan_id == plan_id,
+        FbnRejectedReturnSubmission.return_ref == body.return_ref
+    ))
+    if existing_batch is not None:
+        if existing_batch.payload_json != canonical_payload:
+            raise HTTPException(status_code=409, detail="退回单编号已用于不同 SKU 或数量")
+        return {"plan_id": plan_id, "return_ref": body.return_ref,
+                "already_recorded": True, "lines": json.loads(existing_batch.payload_json)["lines"]}
     prior_returns = db.execute(select(
         InventoryMovement.product_id, func.coalesce(func.sum(InventoryMovement.quantity_delta), 0)
     ).where(
@@ -1584,23 +1608,36 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
                 "product_id": line.product_id, "rejected_quantity": rejected,
                 "already_returned": already_returned, "requested": line.quantity
             })
-    movements = []
-    for line in body.lines:
-        movements.append(InventoryMovement(
-            product_id=line.product_id, quantity_delta=line.quantity,
-            movement_type="fbn_rejected_return", reference_type="fbn_inbound_plan",
-            reference_id=plan_id, idempotency_key=keys[line.product_id],
-            note=f"FBN rejected goods physically returned; ref {body.return_ref}"
-        ))
+    db.add(FbnRejectedReturnSubmission(plan_id=plan_id, return_ref=body.return_ref,
+                                       payload_json=canonical_payload))
+    movements = [InventoryMovement(
+        product_id=line.product_id, quantity_delta=line.quantity,
+        movement_type="fbn_rejected_return", reference_type="fbn_inbound_plan",
+        reference_id=plan_id, idempotency_key=keys[line.product_id],
+        note=f"FBN rejected goods physically returned; ref {body.return_ref}"
+    ) for line in body.lines]
     db.add_all(movements)
     audit(db, None, "fbn.rejected_goods.returned", plan.status, plan.status, {
         "plan_id": plan_id, "plan_no": plan.plan_no, "return_ref": body.return_ref,
         "lines": [{"product_id": line.product_id, "quantity": line.quantity} for line in body.lines]
     })
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing_batch = db.scalar(select(FbnRejectedReturnSubmission).where(
+            FbnRejectedReturnSubmission.plan_id == plan_id,
+            FbnRejectedReturnSubmission.return_ref == body.return_ref
+        ))
+        if existing_batch is not None and existing_batch.payload_json == canonical_payload:
+            return {"plan_id": plan_id, "return_ref": body.return_ref,
+                    "already_recorded": True, "lines": json.loads(existing_batch.payload_json)["lines"]}
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_REJECTED_RETURN_BATCH_CONFLICT",
+            "message": "退回批次与现有记录冲突；库存流水未重复入账"
+        })
     return {"plan_id": plan_id, "return_ref": body.return_ref, "already_recorded": False,
-            "lines": [{"product_id": line.product_id, "quantity": line.quantity} for line in body.lines]}
-
+            "lines": json.loads(canonical_payload)["lines"]}
 
 def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
     lines = db.scalars(select(FbnInboundPlanLine).where(

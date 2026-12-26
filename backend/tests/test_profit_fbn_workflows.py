@@ -1180,3 +1180,87 @@ def test_fbn_warehouse_snapshot_csv_exports_deltas_and_explicit_unmatched_skus(c
 def test_fbn_warehouse_snapshot_csv_export_requires_admin_auth(client):
     response = client.get("/api/v1/reports/fbn-warehouse-snapshots.csv")
     assert response.status_code in (401, 403)
+
+
+def test_fbn_rejected_return_batch_replay_requires_the_entire_original_payload(client):
+    product_a = make_product(client, "FBN-RETURN-BATCH-A")
+    product_b = make_product(client, "FBN-RETURN-BATCH-B")
+    _seed_fbn_inventory(client, product_a["id"], 3, "FBN-RETURN-BATCH-STOCK-A")
+    _seed_fbn_inventory(client, product_b["id"], 4, "FBN-RETURN-BATCH-STOCK-B")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-BATCH-001", "lines": [
+            {"product_id": product_a["id"], "quantity": 3},
+            {"product_id": product_b["id"], "quantity": 4}
+        ]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [
+            {"product_id": product_a["id"], "accepted_quantity": 1, "rejected_quantity": 2, "unidentified_quantity": 0},
+            {"product_id": product_b["id"], "accepted_quantity": 1, "rejected_quantity": 3, "unidentified_quantity": 0}
+        ]})
+    assert grn.status_code == 201, grn.text
+    payload = {"return_ref": "RMA-BATCH-ATOMIC-001", "lines": [
+        {"product_id": product_a["id"], "quantity": 1},
+        {"product_id": product_b["id"], "quantity": 2}
+    ]}
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["already_recorded"] is False
+    subset = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={"return_ref": payload["return_ref"], "lines": payload["lines"][:1]})
+    assert subset.status_code == 409
+    assert subset.json()["detail"]["code"] == "FBN_REJECTED_RETURN_BATCH_CONFLICT"
+    changed = {"return_ref": payload["return_ref"], "lines": [
+        {"product_id": product_a["id"], "quantity": 2},
+        {"product_id": product_b["id"], "quantity": 2}
+    ]}
+    conflict = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=changed)
+    assert conflict.status_code == 409
+    reordered = {"return_ref": payload["return_ref"], "lines": list(reversed(payload["lines"]))}
+    replay = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=reordered)
+    assert replay.status_code == 200
+    assert replay.json()["already_recorded"] is True
+    for product in (product_a, product_b):
+        movements = client.get("/api/v1/inventory/movements", headers=headers(),
+            params={"product_id": product["id"]}).json()["items"]
+        returned = [row["quantity_delta"] for row in movements if row["movement_type"] == "fbn_rejected_return"]
+        expected = 1 if product["id"] == product_a["id"] else 2
+        assert sum(returned) == expected
+
+
+def test_fbn_rejected_return_batch_reference_is_scoped_to_plan(client):
+    product = make_product(client, "FBN-RETURN-BATCH-SCOPE")
+    _seed_fbn_inventory(client, product["id"], 4, "FBN-RETURN-BATCH-SCOPE-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-BATCH-SCOPE-001",
+        "lines": [{"product_id": product["id"], "quantity": 2}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{"product_id": product["id"],
+            "accepted_quantity": 1, "rejected_quantity": 1, "unidentified_quantity": 0}]})
+    assert grn.status_code == 201
+    payload = {"return_ref": "RMA-SAME-REF-DIFFERENT-PLAN",
+               "lines": [{"product_id": product["id"], "quantity": 1}]}
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=payload)
+    assert first.status_code == 200
+    assert client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=payload).json()["already_recorded"] is True
+    second_plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-BATCH-SCOPE-002",
+        "lines": [{"product_id": product["id"], "quantity": 2}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, second_plan["id"])
+    second_grn = client.post(f"/api/v1/fbn/inbound-plans/{second_plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{"product_id": product["id"],
+            "accepted_quantity": 1, "rejected_quantity": 1, "unidentified_quantity": 0}]})
+    assert second_grn.status_code == 201, second_grn.text
+    scoped = client.post(f"/api/v1/fbn/inbound-plans/{second_plan['id']}/rejected-returns",
+        headers=headers(), json=payload)
+    assert scoped.status_code == 200, scoped.text
+    assert scoped.json()["already_recorded"] is False

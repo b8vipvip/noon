@@ -216,3 +216,8 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/reports/fbn-warehouse-snapshots.csv` exports warehouse snapshots in chronological order, with optional `country=sa|ae` filtering.
 - Each snapshot/SKU row includes the current snapshot quantities and deltas against the immediately preceding snapshot for that market.
 - `comparison_status=compared` means the SKU exists in both snapshots. `new_in_snapshot_or_no_prior_row` means it has no matching prior row. `not_listed_in_current_snapshot` means it existed in the prior snapshot but is absent now; current quantities and deltas remain blank rather than being inferred as zero.
+## FBN rejected-return batch idempotency
+- `POST /api/v1/fbn/inbound-plans/{plan_id}/rejected-returns` treats `return_ref` as one immutable batch identity scoped to the inbound plan.
+- The canonical batch payload contains the complete set of SKU IDs and physically returned quantities; SKU line order is ignored. An exact replay returns `already_recorded=true` without creating inventory movements.
+- Reusing the same return reference with a subset, additional SKU, or changed quantity returns HTTP 409 (`FBN_REJECTED_RETURN_BATCH_CONFLICT`). A genuinely separate physical return must use a new reference.
+- Batch identity and inventory movements are committed in the same transaction. Existing pre-upgrade per-SKU movement records are checked as a complete legacy batch before a submission header is backfilled.
