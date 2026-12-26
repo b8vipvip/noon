@@ -1446,6 +1446,42 @@ def export_purchase_orders_csv(db: Session = Depends(get_db)):
     ], rows)
 
 
+@app.get("/api/v1/reports/fbn-grn-reconciliation.csv", dependencies=[Depends(require_admin)])
+def export_fbn_grn_reconciliation_csv(plan_id: int | None = None, db: Session = Depends(get_db)):
+    query = select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc(), FbnInboundPlan.id.desc())
+    if plan_id is not None:
+        if plan_id < 1:
+            raise HTTPException(status_code=422, detail="plan_id 必须为正整数")
+        query = query.where(FbnInboundPlan.id == plan_id)
+    plans = db.scalars(query).all()
+    if plan_id is not None and not plans:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    rows = []
+    for plan in plans:
+        plan_lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+        reconciliations = db.scalars(select(FbnGrnReconciliationLine).where(
+            FbnGrnReconciliationLine.plan_id == plan.id)).all()
+        by_product = {row.product_id: row for row in reconciliations}
+        for line in plan_lines:
+            product = db.get(Product, line.product_id)
+            reconciliation = by_product.get(line.product_id)
+            rows.append([
+                plan.plan_no, plan.country, plan.status, plan.seller_lab_asn_ref or "",
+                product.sku if product else str(line.product_id), line.quantity,
+                reconciliation.accepted_quantity if reconciliation else "",
+                reconciliation.rejected_quantity if reconciliation else "",
+                reconciliation.unidentified_quantity if reconciliation else "",
+                reconciliation.notes or "" if reconciliation else "",
+                reconciliation.created_at if reconciliation else ""
+            ])
+    return _csv_download("noon-fbn-grn-reconciliation.csv", [
+        "plan_no", "country", "internal_status", "seller_lab_asn_ref", "sku",
+        "planned_quantity", "accepted_quantity", "rejected_quantity",
+        "unidentified_quantity", "grn_notes", "reconciled_at"
+    ], rows)
+
+
 @app.get("/api/v1/reports/fbn-inbound-plans.csv", dependencies=[Depends(require_admin)])
 def export_fbn_inbound_plans_csv(db: Session = Depends(get_db)):
     plans = db.scalars(select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc())).all()
