@@ -377,3 +377,47 @@ def test_purchase_order_rejects_duplicate_sku_lines(client):
         ]
     })
     assert response.status_code == 422
+
+
+
+def test_fbn_readiness_preflight_accounts_for_other_active_plans(client):
+    product = make_product(client, "FBN-RESERVED-SKU")
+    _seed_fbn_inventory(client, product["id"], 10, "FBN-RESERVED-STOCK")
+    first = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RESERVE-001", "lines": [{"product_id": product["id"], "quantity": 7}]
+    }).json()
+    second = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RESERVE-002", "lines": [{"product_id": product["id"], "quantity": 5}]
+    }).json()
+    first_ready = client.get(f"/api/v1/fbn/inbound-plans/{first['id']}/readiness", headers=headers())
+    assert first_ready.status_code == 200
+    assert first_ready.json()["ready"] is True
+    first_transition = client.post(f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
+        headers=headers(), json={"status": "ready_for_seller_lab"})
+    assert first_transition.status_code == 200
+    second_ready = client.get(f"/api/v1/fbn/inbound-plans/{second['id']}/readiness", headers=headers())
+    assert second_ready.status_code == 200
+    assert second_ready.json()["ready"] is False
+    assert second_ready.json()["lines"][0]["reserved_by_other_plans"] == 7
+    denied = client.post(f"/api/v1/fbn/inbound-plans/{second['id']}/transition",
+        headers=headers(), json={"status": "ready_for_seller_lab"})
+    assert denied.status_code == 409
+    assert denied.json()["detail"]["code"] == "FBN_PLAN_NOT_READY"
+
+
+def test_fbn_readiness_reports_dimensions_and_inventory_without_mutating_state(client):
+    product = make_product(client, "FBN-READINESS-DETAIL")
+    _seed_fbn_inventory(client, product["id"], 4, "FBN-READINESS-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-READINESS-DETAIL-001", "lines": [{"product_id": product["id"], "quantity": 3}]
+    }).json()
+    before = client.get("/api/v1/inventory/movements", headers=headers()).json()
+    report = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/readiness", headers=headers())
+    assert report.status_code == 200
+    assert report.json()["ready"] is True
+    line = report.json()["lines"][0]
+    assert line["on_hand"] == 4
+    assert line["available_for_plan"] == 4
+    assert line["planned_quantity"] == 3
+    after = client.get("/api/v1/inventory/movements", headers=headers()).json()
+    assert after == before
