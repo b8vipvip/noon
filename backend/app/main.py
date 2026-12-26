@@ -220,7 +220,8 @@ def worker_claim(body: WorkerClaim, db: Session = Depends(get_db)):
             ((Task.status == "approved") |
              ((Task.status == "running") & (Task.claimed_at < stale_before)))
         ).values(status="running", worker_id=body.worker_id, claimed_at=now,
-                 claim_token=secrets.token_hex(16), attempt_count=Task.attempt_count + 1))
+                 claim_token=secrets.token_hex(16), attempt_count=Task.attempt_count + 1),
+            execution_options={"synchronize_session": False})
         if result.rowcount == 1:
             audit(db, task.id, "task.claimed", previous_status, "running",
                   {"worker_id": body.worker_id, "attempt": task.attempt_count + 1}, actor=f"worker:{body.worker_id}")
