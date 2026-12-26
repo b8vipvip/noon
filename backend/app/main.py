@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, FbnGrnSubmission, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1921,14 +1921,34 @@ def get_fbn_inbound_plan(plan_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/grn-reconciliation", status_code=201, dependencies=[Depends(require_admin)])
-def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate, db: Session = Depends(get_db)):
+def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate, response: Response, db: Session = Depends(get_db)):
     plan = db.get(FbnInboundPlan, plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    canonical_payload = json.dumps({
+        "lines": sorted([{
+            "product_id": line.product_id,
+            "accepted_quantity": line.accepted_quantity,
+            "rejected_quantity": line.rejected_quantity,
+            "unidentified_quantity": line.unidentified_quantity,
+            "notes": line.notes,
+        } for line in body.lines], key=lambda item: item["product_id"])
+    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    existing_submission = db.scalar(select(FbnGrnSubmission).where(FbnGrnSubmission.plan_id == plan_id))
+    if existing_submission is not None:
+        if existing_submission.payload_json != canonical_payload:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_GRN_SUBMISSION_CONFLICT",
+                "message": "该入仓计划已提交不同内容的 GRN；原始提交不可覆盖"
+            })
+        response.status_code = 200
+        result = get_fbn_grn_reconciliation(plan_id, db)
+        result["already_recorded"] = True
+        return result
     if plan.status != "receiving":
         raise HTTPException(status_code=409, detail="只有 receiving 状态的入仓计划可以登记 GRN 对账")
     if db.scalar(select(FbnGrnReconciliationLine.id).where(FbnGrnReconciliationLine.plan_id == plan_id)):
-        raise HTTPException(status_code=409, detail="该入仓计划已登记 GRN 对账，不允许重复提交")
+        raise HTTPException(status_code=409, detail="GRN 对账明细已存在但缺少原始提交记录，请先人工核查")
     plan_lines = db.scalars(select(FbnInboundPlanLine).where(
         FbnInboundPlanLine.plan_id == plan_id)).all()
     expected = {line.product_id: line.quantity for line in plan_lines}
@@ -1946,6 +1966,7 @@ def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate
             accepted_quantity=line.accepted_quantity, rejected_quantity=line.rejected_quantity,
             unidentified_quantity=line.unidentified_quantity, notes=line.notes
         ))
+    db.add(FbnGrnSubmission(plan_id=plan_id, payload_json=canonical_payload))
     db.add_all(records)
     audit(db, None, "fbn.grn_reconciliation.created", "receiving", "receiving", {
         "plan_id": plan_id, "plan_no": plan.plan_no, "line_count": len(records),
@@ -1953,8 +1974,23 @@ def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate
         "rejected_units": sum(row.rejected_quantity for row in records),
         "unidentified_units": sum(row.unidentified_quantity for row in records)
     })
-    db.commit()
-    return get_fbn_grn_reconciliation(plan_id, db)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing_submission = db.scalar(select(FbnGrnSubmission).where(FbnGrnSubmission.plan_id == plan_id))
+        if existing_submission is not None and existing_submission.payload_json == canonical_payload:
+            response.status_code = 200
+            result = get_fbn_grn_reconciliation(plan_id, db)
+            result["already_recorded"] = True
+            return result
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_GRN_SUBMISSION_CONFLICT",
+            "message": "GRN 提交与已有记录冲突；原始提交不可覆盖"
+        })
+    result = get_fbn_grn_reconciliation(plan_id, db)
+    result["already_recorded"] = False
+    return result
 
 
 @app.get("/api/v1/fbn/inbound-plans/{plan_id}/grn-reconciliation", dependencies=[Depends(require_admin)])

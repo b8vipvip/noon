@@ -208,3 +208,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `POST /api/v1/purchase-orders/{id}/receive` accepts one or more distinct purchase-order line IDs in a single receipt batch. Each quantity is applied atomically; if any line exceeds its remaining ordered quantity, the entire batch rolls back.
 - The `Idempotency-Key` identifies the whole receipt batch. Replaying the same key returns the current purchase-order state without applying stock movements again. Use a new key for a genuinely new receipt batch.
 - The operations console collects a quantity for every still-open line (zero skips that SKU), confirms the batch, and requires a stable batch reference so a network retry can reuse the same idempotency key.
+## FBN GRN submission idempotency
+- A GRN submission is stored as an immutable canonical payload per inbound plan. Replaying the same per-SKU quantities and notes (line order does not matter) returns HTTP 200 with `already_recorded=true`.
+- Reusing the plan's GRN submission with changed quantities or notes returns HTTP 409 (`FBN_GRN_SUBMISSION_CONFLICT`); the original submission cannot be overwritten.
+- The immutable submitted payload is retained separately from the live reconciliation rows, so retries remain verifiable even after unidentified quantities are subsequently resolved.
