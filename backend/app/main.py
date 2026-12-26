@@ -1136,6 +1136,56 @@ def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
             "workflow_boundary": "LOCAL_PREPARATION_ONLY; create and manage the official ASN in Noon Seller Lab"}
 
 
+def _fbn_readiness_report(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
+    lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+    committed_statuses = ("ready_for_seller_lab", "seller_lab_created", "handed_over", "receiving")
+    other_plan_ids = db.scalars(select(FbnInboundPlan.id).where(
+        FbnInboundPlan.status.in_(committed_statuses), FbnInboundPlan.id != plan.id
+    )).all()
+    reserved: dict[int, int] = {}
+    if other_plan_ids:
+        other_lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id.in_(other_plan_ids))).all()
+        for row in other_lines:
+            reserved[row.product_id] = reserved.get(row.product_id, 0) + row.quantity
+    issues = []
+    line_results = []
+    for line in lines:
+        product = db.get(Product, line.product_id)
+        if product is None:
+            issues.append(f"商品 ID {line.product_id} 不存在")
+            continue
+        if not product.pbarcode or any(value is None or value <= 0 for value in (
+            product.length_cm, product.width_cm, product.height_cm, product.weight_kg
+        )):
+            issues.append(f"{product.sku} 缺少 PBarcode、有效长宽高或重量")
+        on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
+                                .where(InventoryMovement.product_id == product.id)) or 0)
+        reserved_elsewhere = reserved.get(product.id, 0)
+        available = on_hand - reserved_elsewhere
+        if available < line.quantity:
+            issues.append(f"{product.sku} 可用库存 {available}（现有 {on_hand}，其他有效 FBN 计划占用 {reserved_elsewhere}），低于本计划数量 {line.quantity}")
+        line_results.append({
+            "product_id": product.id, "sku": product.sku, "planned_quantity": line.quantity,
+            "on_hand": on_hand, "reserved_by_other_plans": reserved_elsewhere,
+            "available_for_plan": available, "sufficient": available >= line.quantity,
+            "dimensions_complete": bool(product.pbarcode and product.length_cm and product.width_cm
+                                        and product.height_cm and product.weight_kg)
+        })
+    return {"plan_id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
+            "ready": not issues and bool(lines), "issues": issues, "lines": line_results,
+            "reservation_scope": "LOCAL_PRECHECK_ONLY; quantities are derived from active local plans and are not a Noon warehouse reservation"}
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/readiness", dependencies=[Depends(require_admin)])
+def get_fbn_inbound_plan_readiness(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    return _fbn_readiness_report(db, plan)
+
+
 @app.post("/api/v1/fbn/inbound-plans", status_code=201, dependencies=[Depends(require_admin)])
 def create_fbn_inbound_plan(body: FbnInboundPlanCreate, db: Session = Depends(get_db)):
     if db.scalar(select(FbnInboundPlan).where(FbnInboundPlan.plan_no == body.plan_no.strip())):
@@ -1251,26 +1301,11 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
     if body.status not in transitions.get(plan.status, set()):
         raise HTTPException(status_code=409, detail=f"不允许从 {plan.status} 转换到 {body.status}")
     if body.status == "ready_for_seller_lab":
-        readiness_issues = []
-        lines = db.scalars(select(FbnInboundPlanLine).where(
-            FbnInboundPlanLine.plan_id == plan.id)).all()
-        for line in lines:
-            product = db.get(Product, line.product_id)
-            if product is None:
-                readiness_issues.append(f"商品 ID {line.product_id} 不存在")
-                continue
-            if not product.pbarcode or any(value is None or value <= 0 for value in (
-                product.length_cm, product.width_cm, product.height_cm, product.weight_kg
-            )):
-                readiness_issues.append(f"{product.sku} 缺少 PBarcode、有效长宽高或重量")
-            on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
-                                    .where(InventoryMovement.product_id == product.id)) or 0)
-            if on_hand < line.quantity:
-                readiness_issues.append(f"{product.sku} 本地库存 {on_hand}，低于计划数量 {line.quantity}")
-        if readiness_issues:
+        readiness = _fbn_readiness_report(db, plan)
+        if not readiness["ready"]:
             raise HTTPException(status_code=409, detail={
                 "code": "FBN_PLAN_NOT_READY", "message": "入仓计划未通过本地预检",
-                "issues": readiness_issues
+                "issues": readiness["issues"]
             })
     if body.status == "seller_lab_created" and not (body.seller_lab_asn_ref or "").strip():
         raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
