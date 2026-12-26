@@ -1485,6 +1485,63 @@ def create_purchase_order_landed_cost_allocation(order_id: int, body: PurchaseOr
     return result
 
 
+@app.get("/api/v1/purchase-orders/{order_id}/landed-cost-readiness", dependencies=[Depends(require_admin)])
+def get_purchase_order_landed_cost_readiness(order_id: int, db: Session = Depends(get_db)):
+    order = db.get(PurchaseOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="采购单不存在")
+    po_lines = db.scalars(select(PurchaseOrderLine).where(
+        PurchaseOrderLine.purchase_order_id == order_id
+    ).order_by(PurchaseOrderLine.id)).all()
+    result_lines = []
+    totals = {"ordered": 0, "received": 0, "costed": 0, "uncosted_received": 0}
+    for line in po_lines:
+        product = db.get(Product, line.product_id)
+        allocations = db.execute(
+            select(PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine)
+            .join(PurchaseOrderLandedCostLine,
+                  PurchaseOrderLandedCostLine.allocation_id == PurchaseOrderLandedCostAllocation.id)
+            .where(PurchaseOrderLandedCostAllocation.purchase_order_id == order_id,
+                   PurchaseOrderLandedCostLine.purchase_order_line_id == line.id)
+            .order_by(PurchaseOrderLandedCostAllocation.created_at,
+                      PurchaseOrderLandedCostAllocation.id)
+        ).all()
+        allocated_total = sum((entry.landed_total for _, entry in allocations), Decimal("0"))
+        allocated_purchase_total = sum((entry.purchase_unit_cost * entry.quantity for _, entry in allocations), Decimal("0"))
+        totals["ordered"] += line.quantity
+        totals["received"] += line.received_quantity
+        totals["costed"] += line.landed_costed_quantity
+        uncosted = line.received_quantity - line.landed_costed_quantity
+        totals["uncosted_received"] += uncosted
+        result_lines.append({
+            "purchase_order_line_id": line.id, "product_id": line.product_id,
+            "sku": product.sku if product else None, "product_name": product.name if product else None,
+            "ordered_quantity": line.quantity, "received_quantity": line.received_quantity,
+            "landed_costed_quantity": line.landed_costed_quantity,
+            "uncosted_received_quantity": uncosted,
+            "unreceived_quantity": line.quantity - line.received_quantity,
+            "purchase_unit_cost": str(line.unit_cost), "currency": order.currency,
+            "allocated_purchase_total": _money(allocated_purchase_total),
+            "allocated_landed_total": _money(allocated_total),
+            "landed_unit_cost_weighted": str((allocated_total / line.landed_costed_quantity).quantize(Decimal("0.0001")))
+                if line.landed_costed_quantity else None,
+            "allocation_refs": [allocation.allocation_ref for allocation, _ in allocations],
+            "status": ("not_received" if line.received_quantity == 0 else
+                       "fully_costed" if uncosted == 0 else
+                       "partially_costed" if line.landed_costed_quantity else "awaiting_landed_cost")
+        })
+    totals["unreceived"] = totals["ordered"] - totals["received"]
+    totals["landed_cost_coverage_percent"] = str(
+        (Decimal(totals["costed"]) / Decimal(totals["received"]) * Decimal("100")).quantize(Decimal("0.01"))
+    ) if totals["received"] else "0.00"
+    return {
+        "purchase_order_id": order.id, "order_no": order.order_no,
+        "order_status": order.status, "currency": order.currency,
+        "totals": totals, "lines": result_lines,
+        "data_boundary": "READ_ONLY_RECONCILIATION_OF_RECORDED_RECEIPTS_AND_IMMUTABLE_LANDED_COST_ALLOCATIONS"
+    }
+
+
 @app.get("/api/v1/purchase-orders/{order_id}/landed-cost-allocations", dependencies=[Depends(require_admin)])
 def list_purchase_order_landed_cost_allocations(order_id: int, db: Session = Depends(get_db)):
     if db.get(PurchaseOrder, order_id) is None:
