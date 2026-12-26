@@ -232,3 +232,8 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - Each batch uses `(purchase_order_id, allocation_ref)` as its idempotency identity. Exact payload replay returns HTTP 200; changed fees, quantities or basis return HTTP 409.
 - A received purchase-order line can only be costed up to its received quantity across all batches. `landed_costed_quantity` is reserved with a conditional database update in the same transaction as the allocation header and line records; additive startup migration adds the field to existing SQLite databases.
 - `GET /api/v1/purchase-orders/{order_id}/landed-cost-allocations` lists immutable allocation batches and per-SKU landed unit costs. This is a cost ledger only; it does not change inventory or write to Noon.
+
+## Purchase-order landed-cost CSV report
+- `GET /api/v1/reports/purchase-order-landed-costs.csv` exports one row per immutable landed-cost allocation SKU line, including PO number, allocation reference, source currency, allocation basis, original purchase unit cost, each shared-cost component and landed unit cost.
+- Optional `purchase_order_id` and `product_id` filters can be combined. Unknown IDs return 404 and non-positive IDs return 422.
+- The report is read-only and does not change purchase orders, inventory or Noon.
