@@ -163,3 +163,40 @@ def test_inventory_adjustment_cannot_reduce_stock_below_zero(client):
     assert denied.status_code == 409
     assert client.get("/api/v1/inventory/adjustments", headers=auth()).json()[0]["status"] == "draft"
     assert client.get("/api/v1/inventory", headers=auth()).json()[0]["on_hand"] == 0
+
+
+
+def test_inventory_adjustment_can_only_be_cancelled_before_approval(client):
+    _, product_id = setup_catalog(client)
+    created = client.post("/api/v1/inventory/adjustments", headers=auth(), json={
+        "adjustment_no": "ADJ-CANCEL-01", "product_id": product_id,
+        "quantity_delta": 5, "reason": "Count correction"
+    })
+    adjustment_id = created.json()["id"]
+    cancelled = client.post(f"/api/v1/inventory/adjustments/{adjustment_id}/cancel", headers=auth())
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    assert client.post(f"/api/v1/inventory/adjustments/{adjustment_id}/approve", headers=auth()).status_code == 409
+    assert client.get("/api/v1/inventory", headers=auth()).json()[0]["on_hand"] == 0
+
+
+def test_inventory_movement_history_is_authenticated_and_cursor_paginated(client):
+    _, product_id = setup_catalog(client)
+    assert client.get("/api/v1/inventory/movements").status_code == 401
+    for index in range(3):
+        created = client.post("/api/v1/inventory/adjustments", headers=auth(), json={
+            "adjustment_no": f"ADJ-HISTORY-{index}", "product_id": product_id,
+            "quantity_delta": 1, "reason": "Opening count"
+        })
+        assert created.status_code == 201
+        assert client.post(f"/api/v1/inventory/adjustments/{created.json()['id']}/approve", headers=auth()).status_code == 200
+    first = client.get("/api/v1/inventory/movements?limit=2", headers=auth())
+    assert first.status_code == 200
+    page = first.json()
+    assert len(page["items"]) == 2 and page["next_before_id"] is not None
+    second = client.get(f"/api/v1/inventory/movements?limit=2&before_id={page['next_before_id']}", headers=auth())
+    assert second.status_code == 200
+    assert len(second.json()["items"]) == 1
+    assert set(x["id"] for x in page["items"]).isdisjoint(x["id"] for x in second.json()["items"])
+    filtered = client.get(f"/api/v1/inventory/movements?product_id={product_id}", headers=auth())
+    assert len(filtered.json()["items"]) == 3
