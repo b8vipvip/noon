@@ -1599,3 +1599,56 @@ def test_purchase_order_landed_cost_profit_preview_uses_allocated_weighted_cost_
     assert client.post("/api/v1/purchase-order-lines/999999/landed-profit-preview",
         headers=headers(), json=payload).status_code == 404
 
+
+
+def test_fbn_grn_reconciliation_csv_closes_resolution_and_rejected_return_loop(client):
+    product = make_product(client, "FBN-GRN-CLOSURE-SKU")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-GRN-CLOSURE-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-GRN-CLOSURE-001", "country": "sa",
+        "lines": [{"product_id": product["id"], "quantity": 5}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product["id"], "accepted_quantity": 2,
+            "rejected_quantity": 1, "unidentified_quantity": 2
+        }]})
+    assert grn.status_code == 201
+    resolution = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={"product_id": product["id"],
+            "resolution_ref": "GRN-CLOSURE-RES-01",
+            "outcome": "identified_accepted", "quantity": 1}
+    )
+    assert resolution.status_code == 200
+    returned = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={"return_ref": "GRN-CLOSURE-RETURN-01",
+            "lines": [{"product_id": product["id"], "quantity": 1}]})
+    assert returned.status_code == 200
+
+    response = client.get(
+        f"/api/v1/reports/fbn-grn-reconciliation.csv?plan_id={plan['id']}&country=sa",
+        headers=headers()
+    )
+    assert response.status_code == 200
+    assert response.content.startswith(b"\\xef\\xbb\\xbf")
+    row = next(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert row["accepted_quantity"] == "3"
+    assert row["rejected_quantity"] == "1"
+    assert row["unidentified_quantity"] == "1"
+    assert row["identified_accepted_quantity"] == "1"
+    assert row["identified_rejected_quantity"] == "0"
+    assert row["resolution_refs"] == "GRN-CLOSURE-RES-01"
+    assert row["rejected_returned_quantity"] == "1"
+    assert row["rejected_quantity_not_yet_returned"] == "0"
+    assert row["unidentified_quantity_remaining"] == "1"
+    assert row["rejected_return_refs"] == "GRN-CLOSURE-RETURN-01"
+    assert client.get("/api/v1/reports/fbn-grn-reconciliation.csv").status_code in (401, 403)
+    assert client.get("/api/v1/reports/fbn-grn-reconciliation.csv?plan_id=999999",
+        headers=headers()).status_code == 404
+    assert client.get(f"/api/v1/reports/fbn-grn-reconciliation.csv?plan_id={plan['id']}&country=ae",
+        headers=headers()).status_code == 422
+    assert client.get("/api/v1/reports/fbn-grn-reconciliation.csv?country=xx",
+        headers=headers()).status_code == 422
+
