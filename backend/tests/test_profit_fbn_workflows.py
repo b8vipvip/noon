@@ -1599,3 +1599,74 @@ def test_purchase_order_landed_cost_profit_preview_uses_allocated_weighted_cost_
     assert client.post("/api/v1/purchase-order-lines/999999/landed-profit-preview",
         headers=headers(), json=payload).status_code == 404
 
+
+
+def test_fbn_inbound_plan_csv_exports_seller_lab_prep_and_live_local_readiness(client):
+    product = make_product(client, "FBN-PACKING-SHEET-SKU")
+    _seed_fbn_inventory(client, product["id"], 12, "FBN-PACKING-SHEET-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-PACKING-SHEET-001", "country": "sa",
+        "notes": "First KSA pilot carton",
+        "lines": [{"product_id": product["id"], "quantity": 10}]
+    }).json()
+    response = client.get(
+        f"/api/v1/reports/fbn-inbound-plans.csv?plan_id={plan['id']}&country=sa",
+        headers=headers()
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.content.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["plan_no"] == "FBN-PACKING-SHEET-001"
+    assert row["partner_sku"] == "FBN-PACKING-SHEET-SKU"
+    assert row["pbarcode"] == "BAR-FBN-PACKING-SHEET-SKU"
+    assert row["planned_quantity"] == "10"
+    assert row["length_cm"] == "140.00"
+    assert row["width_cm"] == "140.00"
+    assert row["height_cm"] == "2.00"
+    assert row["weight_kg"] == "0.180"
+    assert row["local_on_hand"] == "12"
+    assert row["available_for_plan"] == "12"
+    assert row["stock_sufficient"] == "True"
+    assert row["dimensions_complete"] == "True"
+    assert row["plan_ready"] == "True"
+    assert client.get("/api/v1/reports/fbn-inbound-plans.csv").status_code in (401, 403)
+
+
+def test_fbn_inbound_plan_csv_filters_validate_and_show_other_plan_reservations(client):
+    product = make_product(client, "FBN-PACKING-RESERVED-SKU")
+    _seed_fbn_inventory(client, product["id"], 10, "FBN-PACKING-RESERVED-STOCK")
+    first = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-PACKING-RESERVE-001",
+        "lines": [{"product_id": product["id"], "quantity": 7}]
+    }).json()
+    second = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-PACKING-RESERVE-002",
+        "lines": [{"product_id": product["id"], "quantity": 5}]
+    }).json()
+    approved = client.post(
+        f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
+        headers=headers(), json={"status": "ready_for_seller_lab"}
+    )
+    assert approved.status_code == 200
+    response = client.get(
+        f"/api/v1/reports/fbn-inbound-plans.csv?plan_id={second['id']}",
+        headers=headers()
+    )
+    assert response.status_code == 200
+    row = next(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert row["reserved_by_other_plans"] == "7"
+    assert row["available_for_plan"] == "3"
+    assert row["stock_sufficient"] == "False"
+    assert row["plan_ready"] == "False"
+    assert client.get("/api/v1/reports/fbn-inbound-plans.csv?plan_id=999999",
+        headers=headers()).status_code == 404
+    assert client.get(f"/api/v1/reports/fbn-inbound-plans.csv?plan_id={second['id']}&country=ae",
+        headers=headers()).status_code == 422
+    assert client.get("/api/v1/reports/fbn-inbound-plans.csv?plan_id=0",
+        headers=headers()).status_code == 422
+    assert client.get("/api/v1/reports/fbn-inbound-plans.csv?country=xx",
+        headers=headers()).status_code == 422
+
