@@ -174,8 +174,9 @@ def test_full_sqlite_to_postgres_migration_preserves_rows_and_advances_sequence(
     try:
         with target.begin() as connection:
             rows = connection.execute(text("SELECT id, value, payload, created_at FROM sample ORDER BY id")).all()
-            assert [(row.id, row.value, bytes(row.payload)) for row in rows] == [
-                (1, "one", b"first"), (2, "two", b"second")
+            assert [(row.id, row.value, bytes(row.payload), row.created_at.isoformat()) for row in rows] == [
+                (1, "one", b"first", "2026-12-25T10:00:00"),
+                (2, "two", b"second", "2026-12-26T10:00:00"),
             ]
             next_id = connection.execute(
                 text("INSERT INTO sample(value, payload, created_at) VALUES ('three', :payload, '2026-12-27 10:00:00') RETURNING id"),
