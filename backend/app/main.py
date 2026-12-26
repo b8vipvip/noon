@@ -363,6 +363,23 @@ class SupplierQuotePurchaseDraftInput(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+
+class SupplierQuoteProfitPreviewInput(BaseModel):
+    country: str = Field(default="sa", pattern=r"^(sa|ae)$")
+    selling_price: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
+    exchange_rate_to_market: Decimal = Field(gt=0, max_digits=14, decimal_places=8)
+    fx_note: str = Field(min_length=3, max_length=200)
+    inbound_shipping_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    customs_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    referral_fee_rate: Decimal = Field(default=Decimal("0.15"), ge=0, le=1, max_digits=8, decimal_places=6)
+    fulfilment_fee: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    storage_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    advertising_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    return_reserve: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    other_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    vat_rate: Decimal | None = Field(default=None, ge=0, le=1, max_digits=8, decimal_places=6)
+
+
 class ProductCreate(BaseModel):
     sku: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     name: str = Field(min_length=2, max_length=180)
@@ -561,6 +578,47 @@ def compare_supplier_quotes(product_id: int, db: Session = Depends(get_db)):
             "Unit prices exclude freight, duties, VAT, samples and other landed costs unless included by the supplier in its quoted unit price.",
             "This comparison is informational and does not approve a supplier or create a purchase order."
         ]
+    }
+
+
+@app.post("/api/v1/supplier-quotes/{quote_id}/profit-preview", dependencies=[Depends(require_admin)])
+def preview_supplier_quote_profit(quote_id: int, body: SupplierQuoteProfitPreviewInput,
+                                  db: Session = Depends(get_db)):
+    quote = db.get(SupplierQuote, quote_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="供应商报价不存在")
+    if quote.status != "active":
+        raise HTTPException(status_code=409, detail="已撤回报价不能用于利润测算")
+    if quote.valid_until is not None and quote.valid_until < date.today():
+        raise HTTPException(status_code=409, detail="报价已过期，不能用于利润测算")
+    product = db.get(Product, quote.product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="报价关联商品不存在")
+    market_currency = "SAR" if body.country == "sa" else "AED"
+    purchase_cost = (quote.unit_cost * body.exchange_rate_to_market).quantize(Decimal("0.0001"))
+    scenario = ProfitScenarioInput(
+        name=f"Quote {quote.quote_no} preview", sku=product.sku, country=body.country,
+        selling_price=body.selling_price, purchase_cost=purchase_cost,
+        inbound_shipping_cost=body.inbound_shipping_cost, customs_cost=body.customs_cost,
+        referral_fee_rate=body.referral_fee_rate, fulfilment_fee=body.fulfilment_fee,
+        storage_cost=body.storage_cost, advertising_cost=body.advertising_cost,
+        return_reserve=body.return_reserve, other_cost=body.other_cost, vat_rate=body.vat_rate
+    )
+    result = _profit_result(scenario)
+    result["purchase_cost_from_quote"] = {
+        "quote_no": quote.quote_no, "quote_currency": quote.currency,
+        "quote_unit_cost": str(quote.unit_cost), "exchange_rate_to_market": str(body.exchange_rate_to_market),
+        "market_currency": market_currency, "converted_unit_cost": str(purchase_cost),
+        "fx_note": body.fx_note
+    }
+    result["assumptions"].append(
+        "The supplied exchange rate and note are user-entered assumptions, not a live FX quote; refresh them before a purchase decision."
+    )
+    return {
+        "quote_id": quote.id, "quote_no": quote.quote_no,
+        "supplier_id": quote.supplier_id, "product_id": product.id, "sku": product.sku,
+        "profit_preview": result,
+        "workflow_boundary": "CALCULATION_ONLY; does not approve quote, create purchase order or place order"
     }
 
 
