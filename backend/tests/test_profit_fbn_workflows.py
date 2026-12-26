@@ -1722,3 +1722,49 @@ def test_fbn_grn_reconciliation_csv_closes_resolution_and_rejected_return_loop(c
     assert client.get("/api/v1/reports/fbn-grn-reconciliation.csv?country=xx",
         headers=headers()).status_code == 422
 
+
+
+def test_fbn_warehouse_snapshot_delta_csv_classifies_stock_risks_without_zero_filling(client):
+    product = make_product(client, "FBN-SNAPSHOT-RISK-SKU")
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "SNAPSHOT-RISK-001", "country": "sa",
+        "as_of": "2026-12-20T00:00:00Z", "source_ref": "seller-lab-export-001",
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 20,
+                   "reserved_quantity": 2, "damaged_quantity": 1, "inbound_quantity": 0}]
+    })
+    assert first.status_code == 201
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "SNAPSHOT-RISK-002", "country": "sa",
+        "as_of": "2026-12-21T00:00:00Z", "source_ref": "seller-lab-export-002",
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 15,
+                   "reserved_quantity": 10, "damaged_quantity": 8, "inbound_quantity": 3}]
+    })
+    assert second.status_code == 201
+    response = client.get(
+        f"/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id={second.json()['id']}",
+        headers=headers()
+    )
+    assert response.status_code == 200
+    row = next(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert row["estimated_unreserved_undamaged_quantity"] == "-3"
+    assert row["reserved_plus_damaged_exceeds_on_hand"] == "True"
+    assert row["on_hand_delta"] == "-5"
+    assert row["reserved_delta"] == "8"
+    assert row["damaged_delta"] == "7"
+    assert row["stock_change_status"] == "decreased"
+    assert row["reservation_change_status"] == "increased"
+    assert row["damage_change_status"] == "increased"
+    assert row["risk_flags"] == (
+        "reserved_plus_damaged_exceeds_on_hand;on_hand_decreased;"
+        "damaged_quantity_increased;reserved_quantity_increased"
+    )
+    first_export = client.get(
+        f"/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id={first.json()['id']}",
+        headers=headers()
+    )
+    first_row = next(csv.DictReader(io.StringIO(first_export.content.decode("utf-8-sig"))))
+    assert first_row["comparison_status"] == "new_in_current_or_no_prior_row"
+    assert first_row["stock_change_status"] == "not_comparable"
+    assert first_row["risk_flags"] == ""
+
+
