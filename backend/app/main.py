@@ -592,8 +592,8 @@ def create_purchase_order(body: PurchaseOrderCreate, db: Session = Depends(get_d
     product_ids = [line.product_id for line in body.lines]
     if len(set(product_ids)) != len(product_ids):
         raise HTTPException(status_code=422, detail="同一采购单不能重复出现同一 SKU，请先合并数量")
-    existing_ids = set(db.scalars(select(Product.id).where(Product.id.in_(product_ids))).all())
-    if existing_ids != product_ids:
+    existing_ids = set(db.scalars(select(Product.id).where(Product.id.in_(set(product_ids)))).all())
+    if existing_ids != set(product_ids):
         raise HTTPException(status_code=422, detail="采购单包含不存在的商品")
     total = sum((line.unit_cost * line.quantity for line in body.lines), Decimal("0"))
     order = PurchaseOrder(order_no=body.order_no.strip(), supplier_id=body.supplier_id,
