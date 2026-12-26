@@ -201,3 +201,6 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - Reposting the same `snapshot_ref` with identical market, UTC instant, source reference, notes and per-SKU quantities returns HTTP 200 with `already_recorded=true`; no duplicate snapshot or audit event is created.
 - Reusing a snapshot reference with changed content returns HTTP 409 (`FBN_SNAPSHOT_REFERENCE_CONFLICT`). Snapshots remain immutable; corrections require a new, later snapshot or a separately approved correction workflow.
 - Concurrent exact retries are reconciled after the unique constraint chooses one committed record. Other uniqueness conflicts remain HTTP 409.
+## PostgreSQL migration integration coverage
+- CI uses a disposable PostgreSQL 16 service and isolated per-test schemas to exercise the real PostgreSQL dialect, not only SQL compilation or SQLite transaction simulation.
+- Acceptance covers a full SQLite-to-PostgreSQL migration, row checksum verification, preservation of the source SQLite file, post-copy auto-increment sequence behavior, and transactional DDL rollback after checksum mismatch.
