@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -56,6 +56,27 @@ class Supplier(Base):
     notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SupplierQuote(Base):
+    __tablename__ = "supplier_quotes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    quote_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    supplier_id: Mapped[int] = mapped_column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="CNY")
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    moq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active", index=True)
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        CheckConstraint("unit_cost >= 0"),
+        CheckConstraint("moq > 0"),
+        CheckConstraint("lead_time_days >= 0"),
+    )
 
 
 class Product(Base):

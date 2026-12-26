@@ -156,3 +156,14 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - Each request has a unique `return_ref` and one or more unique plan SKUs. Returned quantities across all references cannot exceed the SKU's GRN rejected quantity.
 - The endpoint locks product rows in ascending ID order, writes positive inventory movements with deterministic idempotency keys and audits the receipt. Replaying the same return reference and exact SKU quantities returns `already_recorded=true` without double-crediting stock; reusing a reference with different content returns 409.
 - Merely recording GRN rejection does not increase local inventory. This endpoint is the explicit physical-return confirmation boundary.
+
+
+## Supplier quotes and comparison
+- `POST /api/v1/supplier-quotes` records a supplier's SKU quote, currency, unit price, MOQ, lead time, validity date and notes. Quote numbers are unique; inactive suppliers and unknown products are rejected.
+- `GET /api/v1/supplier-quotes` supports product, supplier and currency filters.
+- `GET /api/v1/supplier-quotes/compare?product_id={id}` excludes expired and withdrawn quotes and ranks active quotes separately within each currency by unit cost, then MOQ, then lead time. It never converts currencies or presents unlike currencies as a single ranking.
+- `POST /api/v1/supplier-quotes/{quote_id}/withdraw` withdraws an active quote and audits the action. Withdrawal is one-way.
+- Quote comparison is informational only; freight, duties, VAT, samples and other landed costs must be evaluated separately. It does not approve a supplier or create a purchase order.
+
+
+- `POST /api/v1/supplier-quotes/{quote_id}/purchase-order-draft` creates a draft purchase order using the quote's supplier, SKU, currency and unit price. Quantity must meet MOQ and the quote must remain active and unexpired. The created order remains `draft`; this action does not approve the purchase, receive stock or contact the supplier.
