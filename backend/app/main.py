@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -344,6 +344,18 @@ class SupplierCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class SupplierQuoteCreate(BaseModel):
+    quote_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    supplier_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    currency: str = Field(default="CNY", pattern=r"^(CNY|SAR|AED|USD)$")
+    unit_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    moq: int = Field(default=1, gt=0, le=1000000)
+    lead_time_days: int = Field(default=0, ge=0, le=3650)
+    valid_until: date | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 class ProductCreate(BaseModel):
     sku: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     name: str = Field(min_length=2, max_length=180)
@@ -440,6 +452,127 @@ def create_supplier(body: SupplierCreate, db: Session = Depends(get_db)):
 def list_suppliers(limit: int = 100, db: Session = Depends(get_db)):
     rows = db.scalars(select(Supplier).order_by(Supplier.id.desc()).limit(max(1, min(limit, 500)))).all()
     return [supplier_dict(row) for row in rows]
+
+
+def supplier_quote_dict(db: Session, row: SupplierQuote):
+    supplier = db.get(Supplier, row.supplier_id)
+    product = db.get(Product, row.product_id)
+    return {
+        "id": row.id, "quote_no": row.quote_no, "supplier_id": row.supplier_id,
+        "supplier_name": supplier.name if supplier else None,
+        "product_id": row.product_id, "sku": product.sku if product else None,
+        "product_name": product.name if product else None, "currency": row.currency,
+        "unit_cost": str(row.unit_cost), "moq": row.moq,
+        "lead_time_days": row.lead_time_days, "valid_until": row.valid_until,
+        "status": row.status, "notes": row.notes, "created_at": row.created_at
+    }
+
+
+@app.post("/api/v1/supplier-quotes", status_code=201, dependencies=[Depends(require_admin)])
+def create_supplier_quote(body: SupplierQuoteCreate, db: Session = Depends(get_db)):
+    quote_no = body.quote_no.strip()
+    if db.scalar(select(SupplierQuote.id).where(SupplierQuote.quote_no == quote_no)):
+        raise HTTPException(status_code=409, detail="供应商报价编号已存在")
+    supplier = db.get(Supplier, body.supplier_id)
+    if supplier is None or supplier.status != "active":
+        raise HTTPException(status_code=404, detail="供应商不存在或已停用")
+    product = db.get(Product, body.product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    if body.valid_until is not None and body.valid_until < date.today():
+        raise HTTPException(status_code=422, detail="报价有效期不能早于今天")
+    row = SupplierQuote(
+        quote_no=quote_no, supplier_id=body.supplier_id, product_id=body.product_id,
+        currency=body.currency, unit_cost=body.unit_cost, moq=body.moq,
+        lead_time_days=body.lead_time_days, valid_until=body.valid_until, notes=body.notes
+    )
+    db.add(row)
+    db.flush()
+    audit(db, None, "supplier_quote.created", None, "active", {
+        "quote_id": row.id, "quote_no": row.quote_no, "supplier_id": row.supplier_id,
+        "product_id": row.product_id, "currency": row.currency
+    })
+    db.commit()
+    db.refresh(row)
+    return supplier_quote_dict(db, row)
+
+
+@app.get("/api/v1/supplier-quotes", dependencies=[Depends(require_admin)])
+def list_supplier_quotes(product_id: int | None = None, supplier_id: int | None = None,
+                         currency: str | None = None, limit: int = 200,
+                         db: Session = Depends(get_db)):
+    if currency is not None and currency not in ("CNY", "SAR", "AED", "USD"):
+        raise HTTPException(status_code=422, detail="不支持的报价币种")
+    query = select(SupplierQuote)
+    if product_id is not None:
+        query = query.where(SupplierQuote.product_id == product_id)
+    if supplier_id is not None:
+        query = query.where(SupplierQuote.supplier_id == supplier_id)
+    if currency is not None:
+        query = query.where(SupplierQuote.currency == currency)
+    rows = db.scalars(query.order_by(SupplierQuote.created_at.desc(), SupplierQuote.id.desc())
+                      .limit(max(1, min(limit, 500)))).all()
+    return [supplier_quote_dict(db, row) for row in rows]
+
+
+@app.get("/api/v1/supplier-quotes/compare", dependencies=[Depends(require_admin)])
+def compare_supplier_quotes(product_id: int, db: Session = Depends(get_db)):
+    if product_id <= 0:
+        raise HTTPException(status_code=422, detail="product_id 必须大于零")
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    today = date.today()
+    rows = db.scalars(select(SupplierQuote).where(
+        SupplierQuote.product_id == product_id,
+        SupplierQuote.status == "active",
+        (SupplierQuote.valid_until.is_(None)) | (SupplierQuote.valid_until >= today)
+    )).all()
+    supplier_ids = sorted({row.supplier_id for row in rows})
+    suppliers = {item.id: item.name for item in db.scalars(
+        select(Supplier).where(Supplier.id.in_(supplier_ids))).all()} if supplier_ids else {}
+    grouped: dict[str, list[SupplierQuote]] = {}
+    for row in rows:
+        grouped.setdefault(row.currency, []).append(row)
+    comparisons = {}
+    for currency, quotes in grouped.items():
+        quotes.sort(key=lambda row: (row.unit_cost, row.moq, row.lead_time_days, row.id))
+        comparisons[currency] = [{
+            "rank": index + 1, "quote_id": row.id, "quote_no": row.quote_no,
+            "supplier_id": row.supplier_id, "supplier_name": suppliers.get(row.supplier_id),
+            "unit_cost": str(row.unit_cost), "moq": row.moq,
+            "lead_time_days": row.lead_time_days, "valid_until": row.valid_until,
+            "notes": row.notes
+        } for index, row in enumerate(quotes)]
+    return {
+        "product_id": product.id, "sku": product.sku, "product_name": product.name,
+        "comparison_date": today, "quotes_by_currency": comparisons,
+        "ranking_basis": "unit_cost, then MOQ, then lead_time_days; only comparable within the same currency",
+        "excluded": {"expired_or_withdrawn": "not included"},
+        "assumptions": [
+            "Different currencies are deliberately not converted or ranked against each other.",
+            "Unit prices exclude freight, duties, VAT, samples and other landed costs unless included by the supplier in its quoted unit price.",
+            "This comparison is informational and does not approve a supplier or create a purchase order."
+        ]
+    }
+
+
+@app.post("/api/v1/supplier-quotes/{quote_id}/withdraw", dependencies=[Depends(require_admin)])
+def withdraw_supplier_quote(quote_id: int, db: Session = Depends(get_db)):
+    row = db.get(SupplierQuote, quote_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="供应商报价不存在")
+    changed = db.execute(update(SupplierQuote).where(
+        SupplierQuote.id == quote_id, SupplierQuote.status == "active"
+    ).values(status="withdrawn"))
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="报价已撤回，不能重复操作")
+    audit(db, None, "supplier_quote.withdrawn", "active", "withdrawn", {
+        "quote_id": row.id, "quote_no": row.quote_no
+    })
+    db.commit()
+    return {"id": quote_id, "status": "withdrawn"}
 
 
 @app.post("/api/v1/products", status_code=201, dependencies=[Depends(require_admin)])
