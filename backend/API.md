@@ -142,3 +142,10 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/reports/fbn-grn-reconciliation.csv` exports one row per planned SKU across inbound plans, including country, internal status, Seller Lab ASN reference, planned quantity and GRN accepted/rejected/unidentified quantities.
 - Rows for plans that have not yet recorded GRN are retained with blank reconciliation fields, making the export useful as an outstanding-receipt checklist.
 - Optional `plan_id` filters to one inbound plan; an unknown plan returns 404. The export is read-only and does not change inventory or GRN records.
+
+
+## FBN rejected-goods physical return
+- `POST /api/v1/fbn/inbound-plans/{plan_id}/rejected-returns` records rejected units only after a GRN reconciliation exists and the goods have physically returned to the seller.
+- Each request has a unique `return_ref` and one or more unique plan SKUs. Returned quantities across all references cannot exceed the SKU's GRN rejected quantity.
+- The endpoint locks product rows in ascending ID order, writes positive inventory movements with deterministic idempotency keys and audits the receipt. Replaying the same return reference and exact SKU quantities returns `already_recorded=true` without double-crediting stock; reusing a reference with different content returns 409.
+- Merely recording GRN rejection does not increase local inventory. This endpoint is the explicit physical-return confirmation boundary.
