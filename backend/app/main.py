@@ -43,6 +43,8 @@ async def lifespan(_: FastAPI):
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN worker_id VARCHAR(128)")
         if "claimed_at" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claimed_at DATETIME")
+        if "claim_token" not in columns:
+            conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claim_token VARCHAR(32)")
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
         product_additions = {
@@ -184,11 +186,13 @@ class WorkerClaim(BaseModel):
 
 class WorkerFinish(BaseModel):
     worker_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    claim_token: str = Field(min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
     result: dict[str, Any] = Field(default_factory=dict)
 
 
 class WorkerFailure(BaseModel):
     worker_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    claim_token: str = Field(min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
     error_code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     message: str = Field(min_length=1, max_length=500)
 
@@ -216,13 +220,14 @@ def worker_claim(body: WorkerClaim, db: Session = Depends(get_db)):
             ((Task.status == "approved") |
              ((Task.status == "running") & (Task.claimed_at < stale_before)))
         ).values(status="running", worker_id=body.worker_id, claimed_at=now,
-                 attempt_count=Task.attempt_count + 1))
+                 claim_token=secrets.token_hex(16), attempt_count=Task.attempt_count + 1),
+            execution_options={"synchronize_session": False})
         if result.rowcount == 1:
             audit(db, task.id, "task.claimed", previous_status, "running",
                   {"worker_id": body.worker_id, "attempt": task.attempt_count + 1}, actor=f"worker:{body.worker_id}")
             db.commit()
             db.refresh(task)
-            return {"task": task_dict(task)}
+            return {"task": {**task_dict(task), "claim_token": task.claim_token}}
     db.rollback()
     return {"task": None}
 
@@ -232,10 +237,11 @@ def worker_complete(task_id: int, body: WorkerFinish, db: Session = Depends(get_
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
-    if task.status != "running" or task.worker_id != body.worker_id:
+    if task.status != "running" or task.worker_id != body.worker_id or not secrets.compare_digest(task.claim_token or "", body.claim_token):
         raise HTTPException(status_code=409, detail="任务不属于该 Worker 或已不在运行状态")
     result = db.execute(update(Task).where(
-        Task.id == task_id, Task.status == "running", Task.worker_id == body.worker_id
+        Task.id == task_id, Task.status == "running", Task.worker_id == body.worker_id,
+        Task.claim_token == body.claim_token
     ).values(status="succeeded", result_json=json.dumps(body.result, ensure_ascii=False)))
     if result.rowcount != 1:
         db.rollback()
@@ -251,10 +257,11 @@ def worker_fail(task_id: int, body: WorkerFailure, db: Session = Depends(get_db)
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
-    if task.status != "running" or task.worker_id != body.worker_id:
+    if task.status != "running" or task.worker_id != body.worker_id or not secrets.compare_digest(task.claim_token or "", body.claim_token):
         raise HTTPException(status_code=409, detail="任务不属于该 Worker 或已不在运行状态")
     result = db.execute(update(Task).where(
-        Task.id == task_id, Task.status == "running", Task.worker_id == body.worker_id
+        Task.id == task_id, Task.status == "running", Task.worker_id == body.worker_id,
+        Task.claim_token == body.claim_token
     ).values(status="failed", result_json=json.dumps({
         "error_code": body.error_code, "message": body.message
     }, ensure_ascii=False)))
@@ -270,13 +277,15 @@ def worker_fail(task_id: int, body: WorkerFailure, db: Session = Depends(get_db)
 
 class WorkerHeartbeat(BaseModel):
     worker_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    claim_token: str = Field(min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
 
 
 @app.post("/api/v1/worker/tasks/{task_id}/heartbeat", dependencies=[Depends(require_worker)])
 def worker_heartbeat(task_id: int, body: WorkerHeartbeat, db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)
     result = db.execute(update(Task).where(
-        Task.id == task_id, Task.status == "running", Task.worker_id == body.worker_id
+        Task.id == task_id, Task.status == "running", Task.worker_id == body.worker_id,
+        Task.claim_token == body.claim_token
     ).values(claimed_at=now))
     if result.rowcount != 1:
         db.rollback()
@@ -292,6 +301,7 @@ def worker_heartbeat(task_id: int, body: WorkerHeartbeat, db: Session = Depends(
 
 class WorkerLog(BaseModel):
     worker_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    claim_token: str = Field(min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
     event_code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9_.-]+$")
     message: str = Field(min_length=1, max_length=500)
 
@@ -308,7 +318,7 @@ def append_worker_log(task_id: int, body: WorkerLog, db: Session = Depends(get_d
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
-    if task.status != "running" or task.worker_id != body.worker_id:
+    if task.status != "running" or task.worker_id != body.worker_id or not secrets.compare_digest(task.claim_token or "", body.claim_token):
         raise HTTPException(status_code=409, detail="任务不属于该 Worker 或已不在运行状态")
     row = TaskLog(task_id=task_id, worker_id=body.worker_id, event_code=body.event_code,
                   message=sanitize_log_message(body.message))
