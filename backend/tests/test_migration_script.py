@@ -149,11 +149,11 @@ def test_full_sqlite_to_postgres_migration_preserves_rows_and_advances_sequence(
     source = tmp_path / "source.sqlite3"
     connection = sqlite3.connect(source)
     connection.execute(
-        "CREATE TABLE sample (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT NOT NULL, payload BLOB)"
+        "CREATE TABLE sample (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT NOT NULL, payload BLOB, created_at DATETIME NOT NULL)"
     )
     connection.executemany(
-        "INSERT INTO sample(value, payload) VALUES (?, ?)",
-        [("one", b"first"), ("two", b"second")],
+        "INSERT INTO sample(value, payload, created_at) VALUES (?, ?, ?)",
+        [("one", b"first", "2026-12-25 10:00:00"), ("two", b"second", "2026-12-26 10:00:00")],
     )
     connection.commit()
     connection.close()
@@ -173,12 +173,12 @@ def test_full_sqlite_to_postgres_migration_preserves_rows_and_advances_sequence(
     target = create_engine(postgres_target_url, pool_pre_ping=True)
     try:
         with target.begin() as connection:
-            rows = connection.execute(text("SELECT id, value, payload FROM sample ORDER BY id")).all()
+            rows = connection.execute(text("SELECT id, value, payload, created_at FROM sample ORDER BY id")).all()
             assert [(row.id, row.value, bytes(row.payload)) for row in rows] == [
                 (1, "one", b"first"), (2, "two", b"second")
             ]
             next_id = connection.execute(
-                text("INSERT INTO sample(value, payload) VALUES ('three', :payload) RETURNING id"),
+                text("INSERT INTO sample(value, payload, created_at) VALUES ('three', :payload, '2026-12-27 10:00:00') RETURNING id"),
                 {"payload": b"third"},
             ).scalar_one()
             assert next_id == 3
