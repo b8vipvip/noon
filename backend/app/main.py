@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnInboundPlan, FbnInboundPlanLine, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -382,6 +382,13 @@ class PurchaseReceipt(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class InventoryAdjustmentCreate(BaseModel):
+    adjustment_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    product_id: int = Field(gt=0)
+    quantity_delta: int = Field(ne=0, ge=-100000, le=100000)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 def supplier_dict(item: Supplier):
     return {"id": item.id, "name": item.name, "country": item.country,
             "website": item.website, "notes": item.notes, "status": item.status,
@@ -470,6 +477,68 @@ def list_inventory(db: Session = Depends(get_db)):
         result.append({"product_id": product.id, "sku": product.sku, "name": product.name,
                        "on_hand": int(quantity or 0)})
     return result
+
+
+@app.post("/api/v1/inventory/adjustments", status_code=201, dependencies=[Depends(require_admin)])
+def create_inventory_adjustment(body: InventoryAdjustmentCreate, db: Session = Depends(get_db)):
+    if db.scalar(select(InventoryAdjustment).where(InventoryAdjustment.adjustment_no == body.adjustment_no.strip())):
+        raise HTTPException(status_code=409, detail="库存调整单号已存在")
+    product = db.get(Product, body.product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    item = InventoryAdjustment(adjustment_no=body.adjustment_no.strip(), product_id=body.product_id,
+                               quantity_delta=body.quantity_delta, reason=body.reason.strip())
+    db.add(item)
+    db.flush()
+    audit(db, None, "inventory_adjustment.created", None, "draft", {
+        "adjustment_id": item.id, "adjustment_no": item.adjustment_no, "product_id": item.product_id,
+        "quantity_delta": item.quantity_delta, "reason": item.reason
+    })
+    db.commit()
+    db.refresh(item)
+    return {"id": item.id, "adjustment_no": item.adjustment_no, "product_id": item.product_id,
+            "sku": product.sku, "quantity_delta": item.quantity_delta, "reason": item.reason,
+            "status": item.status, "created_at": item.created_at, "approved_at": item.approved_at}
+
+
+@app.get("/api/v1/inventory/adjustments", dependencies=[Depends(require_admin)])
+def list_inventory_adjustments(limit: int = 100, db: Session = Depends(get_db)):
+    rows = db.scalars(select(InventoryAdjustment).order_by(InventoryAdjustment.id.desc())
+                      .limit(max(1, min(limit, 500)))).all()
+    return [{"id": row.id, "adjustment_no": row.adjustment_no, "product_id": row.product_id,
+             "quantity_delta": row.quantity_delta, "reason": row.reason, "status": row.status,
+             "created_at": row.created_at, "approved_at": row.approved_at} for row in rows]
+
+
+@app.post("/api/v1/inventory/adjustments/{adjustment_id}/approve", dependencies=[Depends(require_admin)])
+def approve_inventory_adjustment(adjustment_id: int, db: Session = Depends(get_db)):
+    item = db.get(InventoryAdjustment, adjustment_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="库存调整单不存在")
+    if item.status != "draft":
+        raise HTTPException(status_code=409, detail="库存调整单已处理，不能重复审批")
+    on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
+                            .where(InventoryMovement.product_id == item.product_id)) or 0)
+    if on_hand + item.quantity_delta < 0:
+        raise HTTPException(status_code=409, detail="调整后库存不能为负数")
+    changed = db.execute(update(InventoryAdjustment).where(
+        InventoryAdjustment.id == adjustment_id, InventoryAdjustment.status == "draft"
+    ).values(status="approved", approved_at=datetime.now(timezone.utc)))
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="库存调整单状态已变化，请刷新后重试")
+    db.add(InventoryMovement(product_id=item.product_id, quantity_delta=item.quantity_delta,
+                             movement_type="manual_adjustment", reference_type="inventory_adjustment",
+                             reference_id=item.id, idempotency_key=f"inventory-adjustment:{item.id}",
+                             note=item.reason))
+    audit(db, None, "inventory_adjustment.approved", "draft", "approved", {
+        "adjustment_id": item.id, "product_id": item.product_id, "quantity_delta": item.quantity_delta
+    })
+    db.commit()
+    db.refresh(item)
+    return {"id": item.id, "adjustment_no": item.adjustment_no, "product_id": item.product_id,
+            "quantity_delta": item.quantity_delta, "reason": item.reason, "status": item.status,
+            "approved_at": item.approved_at}
 
 
 @app.post("/api/v1/purchase-orders", status_code=201, dependencies=[Depends(require_admin)])
