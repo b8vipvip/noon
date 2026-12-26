@@ -559,6 +559,11 @@ def approve_inventory_adjustment(adjustment_id: int, db: Session = Depends(get_d
         raise HTTPException(status_code=404, detail="库存调整单不存在")
     if item.status != "draft":
         raise HTTPException(status_code=409, detail="库存调整单已处理，不能重复审批")
+    # Share the product-row lock with FBN handover so a manual stock decrease
+    # cannot race an outbound FBN movement and drive local stock below zero.
+    product = db.scalar(select(Product).where(Product.id == item.product_id).with_for_update())
+    if product is None:
+        raise HTTPException(status_code=404, detail="库存调整对应商品不存在")
     on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
                             .where(InventoryMovement.product_id == item.product_id)) or 0)
     if on_hand + item.quantity_delta < 0:
@@ -1323,9 +1328,15 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
             })
     before = plan.status
     if body.status == "handed_over":
-        # Re-check stock at physical handover; readiness may have gone stale.
+        # Lock product rows in deterministic order. Inventory adjustments use the
+        # same locks, serializing every local stock-consuming operation per SKU.
         lines = db.scalars(select(FbnInboundPlanLine).where(
             FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.product_id)).all()
+        product_ids = sorted({line.product_id for line in lines})
+        locked_products = db.scalars(select(Product).where(
+            Product.id.in_(product_ids)).order_by(Product.id).with_for_update()).all()
+        if len(locked_products) != len(product_ids):
+            raise HTTPException(status_code=409, detail="入仓计划商品已变化，请刷新后重试")
         for line in lines:
             on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
                                     .where(InventoryMovement.product_id == line.product_id)) or 0)
