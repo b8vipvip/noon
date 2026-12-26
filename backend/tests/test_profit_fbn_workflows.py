@@ -39,7 +39,7 @@ def headers():
 def make_product(client, sku="GHUTRAH-RED-55"):
     response = client.post("/api/v1/products", headers=headers(), json={
         "sku": sku, "name": "Generic red-white Shemagh",
-        "pbarcode": "6291234567890", "length_cm": 140, "width_cm": 140,
+        "pbarcode": f"BAR-{sku}", "length_cm": 140, "width_cm": 140,
         "height_cm": 2, "weight_kg": 0.18
     })
     assert response.status_code == 201
@@ -240,3 +240,82 @@ def test_noon_report_export_refresh_updates_status_and_returns_download_url(clie
     assert refreshed.json()["download_url"] == "https://downloads.example.test/report.csv"
     rows = client.get("/api/v1/noon/reports/exports", headers=headers()).json()
     assert rows[0]["export_status"] == "COMPLETED"
+
+
+
+def _seed_fbn_inventory(client, product_id, quantity, adjustment_no):
+    created = client.post("/api/v1/inventory/adjustments", headers=headers(), json={
+        "adjustment_no": adjustment_no, "product_id": product_id,
+        "quantity_delta": quantity, "reason": "FBN inbound test stock"
+    })
+    assert created.status_code == 201, created.text
+    approved = client.post(f"/api/v1/inventory/adjustments/{created.json()['id']}/approve", headers=headers())
+    assert approved.status_code == 200, approved.text
+
+
+def _move_fbn_plan_to_receiving(client, plan_id):
+    for status, extra in [
+        ("ready_for_seller_lab", {}),
+        ("seller_lab_created", {"seller_lab_asn_ref": "ASN-GRN-TEST-001"}),
+        ("handed_over", {}),
+        ("receiving", {}),
+    ]:
+        response = client.post(f"/api/v1/fbn/inbound-plans/{plan_id}/transition",
+                               headers=headers(), json={"status": status, **extra})
+        assert response.status_code == 200, response.text
+
+
+def test_fbn_grn_reconciliation_requires_exact_quantity_and_all_skus(client):
+    product_a = make_product(client, "GRN-SKU-A")
+    product_b = make_product(client, "GRN-SKU-B")
+    _seed_fbn_inventory(client, product_a["id"], 10, "GRN-STOCK-A")
+    _seed_fbn_inventory(client, product_b["id"], 5, "GRN-STOCK-B")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-GRN-001", "lines": [
+            {"product_id": product_a["id"], "quantity": 10},
+            {"product_id": product_b["id"], "quantity": 5},
+        ]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    incomplete = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product_a["id"], "accepted_quantity": 9,
+            "rejected_quantity": 0, "unidentified_quantity": 0
+        }]})
+    assert incomplete.status_code == 422
+    wrong_total = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [
+            {"product_id": product_a["id"], "accepted_quantity": 9, "rejected_quantity": 0, "unidentified_quantity": 0},
+            {"product_id": product_b["id"], "accepted_quantity": 5, "rejected_quantity": 0, "unidentified_quantity": 0},
+        ]})
+    assert wrong_total.status_code == 422
+    payload = {"lines": [
+        {"product_id": product_a["id"], "accepted_quantity": 9, "rejected_quantity": 1, "unidentified_quantity": 0, "notes": "One damaged"},
+        {"product_id": product_b["id"], "accepted_quantity": 4, "rejected_quantity": 0, "unidentified_quantity": 1},
+    ]}
+    saved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+                        headers=headers(), json=payload)
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["complete"] is True
+    assert saved.json()["totals"] == {"planned": 15, "accepted": 13, "rejected": 1, "unidentified": 1}
+    duplicate = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+                            headers=headers(), json=payload)
+    assert duplicate.status_code == 409
+    completed = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+                            headers=headers(), json={"status": "grn_completed"})
+    assert completed.status_code == 200
+
+
+def test_fbn_grn_completion_is_blocked_until_reconciliation_exists(client):
+    product = make_product(client, "GRN-SKU-C")
+    _seed_fbn_inventory(client, product["id"], 3, "GRN-STOCK-C")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-GRN-002", "lines": [{"product_id": product["id"], "quantity": 3}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    denied = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+                         headers=headers(), json={"status": "grn_completed"})
+    assert denied.status_code == 409
+    assert denied.json()["detail"]["code"] == "FBN_GRN_RECONCILIATION_REQUIRED"
+    assert client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+                      headers=headers()).json()["complete"] is False
