@@ -47,6 +47,7 @@ async def lifespan(_: FastAPI):
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claim_token VARCHAR(32)")
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_status_claimed_at ON tasks (status, claimed_at)")
         product_additions = {
             "pbarcode": "VARCHAR(64)",
             "length_cm": "NUMERIC(10, 2)",
@@ -204,15 +205,20 @@ def require_worker(x_worker_token: str | None = Header(default=None, alias="X-Wo
         raise HTTPException(status_code=401, detail="Worker 未授权")
 
 
+def worker_claim_candidates_query(stale_before: datetime):
+    """Build a queue query that skips tasks locked by other PostgreSQL workers."""
+    return select(Task).where(
+        (Task.status == "approved") |
+        ((Task.status == "running") & (Task.claimed_at < stale_before))
+    ).order_by(Task.id.asc()).limit(20).with_for_update(skip_locked=True)
+
+
 @app.post("/api/v1/worker/claim", dependencies=[Depends(require_worker)])
 def worker_claim(body: WorkerClaim, db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)
     lease_seconds = max(60, min(settings.worker_lease_seconds, 3600))
     stale_before = now - timedelta(seconds=lease_seconds)
-    candidates = db.scalars(select(Task).where(
-        (Task.status == "approved") |
-        ((Task.status == "running") & (Task.claimed_at < stale_before))
-    ).order_by(Task.id.asc()).limit(20)).all()
+    candidates = db.scalars(worker_claim_candidates_query(stale_before)).all()
     for task in candidates:
         previous_status = task.status
         result = db.execute(update(Task).where(
