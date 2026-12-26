@@ -991,6 +991,98 @@ def noon_content_product_status(body: NoonContentStatusQuery):
 
 
 # Profitability workbench: estimates are scenario models, not tax filings or Noon fee quotes.
+class LandedCostLineInput(BaseModel):
+    sku: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    quantity: int = Field(gt=0, le=1000000)
+    purchase_unit_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    unit_weight_kg: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=4)
+
+
+class LandedCostAllocationInput(BaseModel):
+    currency: str = Field(default="SAR", pattern=r"^(SAR|AED|CNY)$")
+    allocation_basis: str = Field(default="value", pattern=r"^(value|quantity|weight)$")
+    shipping_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    customs_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    handling_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    lines: list[LandedCostLineInput] = Field(min_length=1, max_length=100)
+
+
+def _allocate_cost_cents(total: Decimal, weights: list[Decimal], skus: list[str]) -> list[int]:
+    """Allocate an amount in cents by largest remainder; allocated cents always sum exactly."""
+    cents = int(total * 100)
+    denominator = sum(weights, Decimal("0"))
+    if denominator <= 0:
+        raise HTTPException(status_code=422, detail="所选分摊依据的合计必须大于零")
+    exact = [Decimal(cents) * weight / denominator for weight in weights]
+    allocated = [int(value) for value in exact]
+    remainder = cents - sum(allocated)
+    order = sorted(range(len(weights)), key=lambda index: (-(exact[index] - allocated[index]), skus[index]))
+    for index in order[:remainder]:
+        allocated[index] += 1
+    return allocated
+
+
+@app.post("/api/v1/procurement/landed-cost/allocate", dependencies=[Depends(require_admin)])
+def allocate_landed_cost(body: LandedCostAllocationInput):
+    skus = [line.sku for line in body.lines]
+    if len({sku.casefold() for sku in skus}) != len(skus):
+        raise HTTPException(status_code=422, detail="SKU 不允许重复")
+    if body.allocation_basis == "value":
+        weights = [line.purchase_unit_cost * line.quantity for line in body.lines]
+    elif body.allocation_basis == "quantity":
+        weights = [Decimal(line.quantity) for line in body.lines]
+    else:
+        if any(line.unit_weight_kg is None for line in body.lines):
+            raise HTTPException(status_code=422, detail="按重量分摊时每个 SKU 都必须提供 unit_weight_kg")
+        weights = [line.unit_weight_kg * line.quantity for line in body.lines]
+    if sum(weights, Decimal("0")) <= 0:
+        raise HTTPException(status_code=422, detail="所选分摊依据的合计必须大于零")
+    components = {
+        "shipping": body.shipping_cost,
+        "customs": body.customs_cost,
+        "handling": body.handling_cost
+    }
+    allocated = {
+        name: _allocate_cost_cents(amount, weights, skus) if amount > 0 else [0] * len(body.lines)
+        for name, amount in components.items()
+    }
+    results = []
+    for index, line in enumerate(body.lines):
+        shipping = allocated["shipping"][index]
+        customs = allocated["customs"][index]
+        handling = allocated["handling"][index]
+        shared = shipping + customs + handling
+        purchase_total = line.purchase_unit_cost * line.quantity
+        landed_total = purchase_total + Decimal(shared) / 100
+        results.append({
+            "sku": line.sku, "quantity": line.quantity,
+            "purchase_unit_cost": str(line.purchase_unit_cost),
+            "purchase_total": _money(purchase_total),
+            "allocated_shipping": _money(Decimal(shipping) / 100),
+            "allocated_customs": _money(Decimal(customs) / 100),
+            "allocated_handling": _money(Decimal(handling) / 100),
+            "allocated_shared_cost": _money(Decimal(shared) / 100),
+            "landed_total": _money(landed_total),
+            "landed_unit_cost": str((landed_total / line.quantity).quantize(Decimal("0.0001")))
+        })
+    return {
+        "currency": body.currency, "allocation_basis": body.allocation_basis,
+        "totals": {
+            "purchase": _money(sum((line.purchase_unit_cost * line.quantity for line in body.lines), Decimal("0"))),
+            "shipping": _money(body.shipping_cost), "customs": _money(body.customs_cost),
+            "handling": _money(body.handling_cost),
+            "shared_cost": _money(sum(components.values(), Decimal("0"))),
+            "landed": _money(sum((line.purchase_unit_cost * line.quantity for line in body.lines), Decimal("0")) + sum(components.values(), Decimal("0")))
+        },
+        "lines": results,
+        "assumptions": [
+            "Shared costs are allocated independently by the selected basis using largest-remainder cent rounding.",
+            "Import VAT, recoverable tax, insurance and other costs must be entered in the appropriate cost field or modeled separately.",
+            "This calculation does not post inventory, create a purchase receipt or write to Noon."
+        ]
+    }
+
+
 class ProfitScenarioInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     sku: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
