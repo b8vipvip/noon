@@ -142,3 +142,10 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/reports/fbn-grn-reconciliation.csv` exports one row per planned SKU across inbound plans, including country, internal status, Seller Lab ASN reference, planned quantity and GRN accepted/rejected/unidentified quantities.
 - Rows for plans that have not yet recorded GRN are retained with blank reconciliation fields, making the export useful as an outstanding-receipt checklist.
 - Optional `plan_id` filters to one inbound plan; an unknown plan returns 404. The export is read-only and does not change inventory or GRN records.
+
+
+## Purchase landed-cost allocation
+- `POST /api/v1/procurement/landed-cost/allocate` calculates per-SKU landed costs without posting inventory or creating a purchase receipt.
+- Inputs include currency (SAR/AED/CNY), SKU quantities, purchase unit cost and shared shipping/customs/handling costs. Shared costs may be allocated by purchase value, quantity or total SKU weight.
+- Every shared-cost component is allocated in cents using the largest-remainder method, so per-SKU allocations exactly reconcile to the submitted total even when fractional shares occur. Weight allocation requires a positive unit weight for every SKU; value allocation requires a positive aggregate purchase value.
+- The result includes per-SKU allocated components, landed total and landed unit cost. VAT recoverability, insurance and tax/accounting treatment remain explicit assumptions and are not inferred.

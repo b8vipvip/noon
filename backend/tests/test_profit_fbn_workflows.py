@@ -1,4 +1,5 @@
 import pytest
+from decimal import Decimal
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -568,3 +569,66 @@ def test_fbn_grn_csv_export_contains_reconciled_and_pending_skus(client):
     assert filtered.text.count("FBN-GRN-CSV-001") == 2
     missing = client.get("/api/v1/reports/fbn-grn-reconciliation.csv?plan_id=999999", headers=headers())
     assert missing.status_code == 404
+
+
+def test_landed_cost_allocation_preserves_every_cost_cent(client):
+    response = client.post("/api/v1/procurement/landed-cost/allocate", headers=headers(), json={
+        "currency": "SAR", "allocation_basis": "value",
+        "shipping_cost": "10.01", "customs_cost": "3.33", "handling_cost": "1.00",
+        "lines": [
+            {"sku": "SCARF-A", "quantity": 2, "purchase_unit_cost": "10.00"},
+            {"sku": "SCARF-B", "quantity": 1, "purchase_unit_cost": "30.00"}
+        ]
+    })
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["totals"]["purchase"] == "50.00"
+    assert data["totals"]["shared_cost"] == "14.34"
+    assert data["totals"]["landed"] == "64.34"
+    assert sum(Decimal(row["allocated_shipping"]) for row in data["lines"]) == Decimal("10.01")
+    assert sum(Decimal(row["allocated_customs"]) for row in data["lines"]) == Decimal("3.33")
+    assert sum(Decimal(row["allocated_handling"]) for row in data["lines"]) == Decimal("1.00")
+    assert sum(Decimal(row["landed_total"]) for row in data["lines"]) == Decimal("64.34")
+
+
+def test_landed_cost_allocation_supports_weight_and_quantity_bases(client):
+    weighted = client.post("/api/v1/procurement/landed-cost/allocate", headers=headers(), json={
+        "allocation_basis": "weight", "shipping_cost": "9.00",
+        "lines": [
+            {"sku": "LIGHT", "quantity": 2, "purchase_unit_cost": "5", "unit_weight_kg": "0.1"},
+            {"sku": "HEAVY", "quantity": 1, "purchase_unit_cost": "5", "unit_weight_kg": "0.8"}
+        ]
+    })
+    assert weighted.status_code == 200, weighted.text
+    rows = {row["sku"]: row for row in weighted.json()["lines"]}
+    assert rows["LIGHT"]["allocated_shipping"] == "1.80"
+    assert rows["HEAVY"]["allocated_shipping"] == "7.20"
+    by_quantity = client.post("/api/v1/procurement/landed-cost/allocate", headers=headers(), json={
+        "allocation_basis": "quantity", "shipping_cost": "9.00",
+        "lines": [
+            {"sku": "QTY-A", "quantity": 2, "purchase_unit_cost": "0"},
+            {"sku": "QTY-B", "quantity": 1, "purchase_unit_cost": "0"}
+        ]
+    })
+    assert by_quantity.status_code == 200
+    assert [row["allocated_shipping"] for row in by_quantity.json()["lines"]] == ["6.00", "3.00"]
+
+
+def test_landed_cost_allocation_rejects_ambiguous_inputs(client):
+    duplicate = client.post("/api/v1/procurement/landed-cost/allocate", headers=headers(), json={
+        "shipping_cost": "1.00", "lines": [
+            {"sku": "DUP", "quantity": 1, "purchase_unit_cost": "1"},
+            {"sku": "dup", "quantity": 1, "purchase_unit_cost": "1"}
+        ]
+    })
+    assert duplicate.status_code == 422
+    missing_weight = client.post("/api/v1/procurement/landed-cost/allocate", headers=headers(), json={
+        "allocation_basis": "weight", "shipping_cost": "1.00",
+        "lines": [{"sku": "NO-WEIGHT", "quantity": 1, "purchase_unit_cost": "1"}]
+    })
+    assert missing_weight.status_code == 422
+    zero_value = client.post("/api/v1/procurement/landed-cost/allocate", headers=headers(), json={
+        "allocation_basis": "value", "shipping_cost": "1.00",
+        "lines": [{"sku": "ZERO", "quantity": 1, "purchase_unit_cost": "0"}]
+    })
+    assert zero_value.status_code == 422
