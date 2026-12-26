@@ -589,7 +589,9 @@ def create_purchase_order(body: PurchaseOrderCreate, db: Session = Depends(get_d
         raise HTTPException(status_code=409, detail="采购单号已存在")
     if db.get(Supplier, body.supplier_id) is None:
         raise HTTPException(status_code=404, detail="供应商不存在")
-    product_ids = {line.product_id for line in body.lines}
+    product_ids = [line.product_id for line in body.lines]
+    if len(set(product_ids)) != len(product_ids):
+        raise HTTPException(status_code=422, detail="同一采购单不能重复出现同一 SKU，请先合并数量")
     existing_ids = set(db.scalars(select(Product.id).where(Product.id.in_(product_ids))).all())
     if existing_ids != product_ids:
         raise HTTPException(status_code=422, detail="采购单包含不存在的商品")
@@ -613,6 +615,24 @@ def list_purchase_orders(limit: int = 100, db: Session = Depends(get_db)):
     rows = db.scalars(select(PurchaseOrder).order_by(PurchaseOrder.id.desc())
                       .limit(max(1, min(limit, 500)))).all()
     return [purchase_order_dict(db, row) for row in rows]
+
+
+@app.post("/api/v1/purchase-orders/{order_id}/cancel", dependencies=[Depends(require_admin)])
+def cancel_purchase_order(order_id: int, db: Session = Depends(get_db)):
+    order = db.get(PurchaseOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="采购单不存在")
+    changed = db.execute(update(PurchaseOrder).where(
+        PurchaseOrder.id == order_id, PurchaseOrder.status == "draft"
+    ).values(status="cancelled"))
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="只有草稿采购单可以撤销；已审批或已收货采购单不可撤销")
+    audit(db, None, "purchase_order.cancelled", "draft", "cancelled",
+          {"purchase_order_id": order_id, "order_no": order.order_no})
+    db.commit()
+    db.refresh(order)
+    return purchase_order_dict(db, order)
 
 
 @app.post("/api/v1/purchase-orders/{order_id}/approve", dependencies=[Depends(require_admin)])
@@ -1339,10 +1359,14 @@ def export_purchase_orders_csv(db: Session = Depends(get_db)):
             product = db.get(Product, line.product_id)
             rows.append([order.order_no, order.status, supplier.name if supplier else "",
                          order.currency, product.sku if product else "", line.quantity,
-                         line.received_quantity, str(line.unit_cost), str(order.total_amount), order.created_at])
+                         line.received_quantity, line.quantity - line.received_quantity,
+                         str(line.unit_cost), str(line.unit_cost * line.received_quantity),
+                         str(line.unit_cost * (line.quantity - line.received_quantity)),
+                         str(order.total_amount), order.created_at])
     return _csv_download("noon-purchase-orders.csv", [
         "order_no", "status", "supplier", "currency", "sku", "quantity",
-        "received_quantity", "unit_cost", "order_total", "created_at"
+        "received_quantity", "remaining_quantity", "unit_cost", "received_value",
+        "remaining_value", "order_total", "created_at"
     ], rows)
 
 
