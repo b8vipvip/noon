@@ -707,3 +707,99 @@ def test_fbn_rejected_return_requires_grn_and_plan_sku(client):
     bad_sku = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
         headers=headers(), json={"return_ref": "RMA-BAD-SKU", "lines": [{"product_id": 999999, "quantity": 1}]})
     assert bad_sku.status_code == 422
+
+
+def test_supplier_quotes_are_persisted_and_compared_within_currency(client):
+    product = make_product(client, "QUOTE-COMPARE-SKU")
+    supplier_a = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote supplier A", "country": "China"
+    }).json()
+    supplier_b = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote supplier B", "country": "China"
+    }).json()
+    payload = {
+        "quote_no": "QUOTE-A-001", "supplier_id": supplier_a["id"],
+        "product_id": product["id"], "currency": "CNY", "unit_cost": "28.50",
+        "moq": 100, "lead_time_days": 12, "valid_until": "2027-01-31"
+    }
+    first = client.post("/api/v1/supplier-quotes", headers=headers(), json=payload)
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/supplier-quotes", headers=headers(), json={
+        **payload, "quote_no": "QUOTE-B-001", "supplier_id": supplier_b["id"],
+        "unit_cost": "27.90", "moq": 200, "lead_time_days": 15
+    })
+    assert second.status_code == 201, second.text
+    compare = client.get(f"/api/v1/supplier-quotes/compare?product_id={product['id']}",
+        headers=headers())
+    assert compare.status_code == 200
+    ranked = compare.json()["quotes_by_currency"]["CNY"]
+    assert [row["quote_no"] for row in ranked] == ["QUOTE-B-001", "QUOTE-A-001"]
+    assert ranked[0]["rank"] == 1
+    assert "SAR" not in compare.json()["quotes_by_currency"]
+
+
+def test_supplier_quote_comparison_never_mixes_currencies_and_filters_expired(client):
+    product = make_product(client, "QUOTE-CURRENCY-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote currency supplier", "country": "China"
+    }).json()
+    common = {"supplier_id": supplier["id"], "product_id": product["id"],
+              "moq": 1, "lead_time_days": 3}
+    for quote_no, currency, cost, expiry in [
+        ("QUOTE-CNY-001", "CNY", "10", "2027-01-31"),
+        ("QUOTE-SAR-001", "SAR", "20", "2027-01-31"),
+        ("QUOTE-OLD-001", "CNY", "1", "2025-01-01")
+    ]:
+        payload = {"quote_no": quote_no, "currency": currency,
+                   "unit_cost": cost, "valid_until": expiry, **common}
+        response = client.post("/api/v1/supplier-quotes", headers=headers(), json=payload)
+        if quote_no == "QUOTE-OLD-001":
+            assert response.status_code == 422
+        else:
+            assert response.status_code == 201
+    compare = client.get(f"/api/v1/supplier-quotes/compare?product_id={product['id']}",
+        headers=headers())
+    data = compare.json()["quotes_by_currency"]
+    assert data["CNY"][0]["unit_cost"] == "10.0000"
+    assert data["SAR"][0]["unit_cost"] == "20.0000"
+
+
+def test_supplier_quote_withdrawal_removes_quote_from_comparison(client):
+    product = make_product(client, "QUOTE-WITHDRAW-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote withdrawal supplier", "country": "China"
+    }).json()
+    created = client.post("/api/v1/supplier-quotes", headers=headers(), json={
+        "quote_no": "QUOTE-WITHDRAW-001", "supplier_id": supplier["id"],
+        "product_id": product["id"], "currency": "CNY", "unit_cost": "9.9"
+    }).json()
+    withdrawn = client.post(f"/api/v1/supplier-quotes/{created['id']}/withdraw",
+        headers=headers())
+    assert withdrawn.status_code == 200
+    repeated = client.post(f"/api/v1/supplier-quotes/{created['id']}/withdraw",
+        headers=headers())
+    assert repeated.status_code == 409
+    compare = client.get(f"/api/v1/supplier-quotes/compare?product_id={product['id']}",
+        headers=headers())
+    assert compare.json()["quotes_by_currency"] == {}
+
+
+def test_supplier_quote_rejects_unknown_supplier_product_and_duplicate_number(client):
+    product = make_product(client, "QUOTE-VALIDATION-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "Quote validation supplier", "country": "China"
+    }).json()
+    payload = {"quote_no": "QUOTE-VALIDATION-001", "supplier_id": supplier["id"],
+        "product_id": product["id"], "currency": "CNY", "unit_cost": "10"}
+    created = client.post("/api/v1/supplier-quotes", headers=headers(), json=payload)
+    assert created.status_code == 201
+    duplicate = client.post("/api/v1/supplier-quotes", headers=headers(), json=payload)
+    assert duplicate.status_code == 409
+    missing_supplier = client.post("/api/v1/supplier-quotes", headers=headers(), json={
+        **payload, "quote_no": "QUOTE-MISSING-SUPPLIER", "supplier_id": 999999
+    })
+    assert missing_supplier.status_code == 404
+    missing_product = client.post("/api/v1/supplier-quotes", headers=headers(), json={
+        **payload, "quote_no": "QUOTE-MISSING-PRODUCT", "product_id": 999999
+    })
+    assert missing_product.status_code == 404
