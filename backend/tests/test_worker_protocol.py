@@ -225,8 +225,8 @@ def test_worker_claim_queue_uses_skip_locked_on_postgresql_only():
     from app.main import worker_claim_candidates_query
 
     statement = worker_claim_candidates_query(datetime.now(timezone.utc))
-    postgres_sql = str(statement.compile(dialect=postgresql.dialect())).upper()
-    sqlite_sql = str(statement.compile(dialect=sqlite.dialect())).upper()
+    postgres_sql = str(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})).upper()
+    sqlite_sql = str(statement.compile(dialect=sqlite.dialect(), compile_kwargs={"literal_binds": True})).upper()
     assert "FOR UPDATE SKIP LOCKED" in postgres_sql
     assert "FOR UPDATE" not in sqlite_sql
     assert "LIMIT 1" in postgres_sql
