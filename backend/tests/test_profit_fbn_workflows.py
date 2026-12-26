@@ -1847,12 +1847,14 @@ def test_fbn_procurement_source_mapping_rejects_sku_and_quantity_mismatches(clie
         json={"lines": [{"purchase_order_line_id": po_line_id, "quantity": 3}]})
     plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
         "plan_no": "FBN-TRACE-VALIDATION-PLAN",
-        "lines": [{"product_id": product["id"], "quantity": 4}]
+        "lines": [{"product_id": product["id"], "quantity": 4},
+                  {"product_id": other["id"], "quantity": 1}]
     }).json()
     plan_line_id = plan["lines"][0]["id"]
+    other_plan_line_id = plan["lines"][1]["id"]
     endpoint = f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-sources"
     mismatch = client.post(endpoint, headers=headers(), json={"source_ref": "TRACE-MISMATCH",
-        "lines": [{"inbound_plan_line_id": plan_line_id, "purchase_order_line_id": order["lines"][0]["id"], "quantity": 1}]})
+        "lines": [{"inbound_plan_line_id": other_plan_line_id, "purchase_order_line_id": order["lines"][0]["id"], "quantity": 1}]})
     assert mismatch.status_code == 422
     too_many = client.post(endpoint, headers=headers(), json={"source_ref": "TRACE-TOO-MANY",
         "lines": [{"inbound_plan_line_id": plan_line_id, "purchase_order_line_id": po_line_id, "quantity": 4}]})
