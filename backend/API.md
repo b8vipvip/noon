@@ -248,3 +248,10 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/purchase-orders/{order_id}/landed-cost-readiness` reconciles ordered, received, and landed-costed quantities for each purchase-order line.
 - Reports unreceived and received-but-uncosted units separately, lists immutable allocation references, weighted landed unit cost, and overall landed-cost coverage.
 - The endpoint is read-only; it does not create or modify allocations, receipts, inventory, or profit scenarios. Unknown purchase orders return 404.
+
+## Purchase-order landed-cost profit preview
+- `POST /api/v1/purchase-order-lines/{line_id}/landed-profit-preview` calculates a non-persisted contribution estimate using the weighted unit cost from immutable landed-cost allocation rows for that purchase-order line.
+- Requires at least one costed unit and verifies the allocation-row quantity matches the purchase line's landed-costed quantity; missing allocations return 409 and ledger mismatches return 409.
+- The request supplies an explicit market, exchange rate, and FX note. The exchange rate is an operator-entered assumption, not a live quote.
+- Uncosted received units are excluded. Since allocated landed unit cost already includes purchase and allocated freight/customs/handling, those components are not charged a second time by this preview. Other marketplace and operating costs remain editable assumptions.
+- This is calculation-only: it does not persist a scenario, change procurement/inventory, approve a purchase, or place an order.
