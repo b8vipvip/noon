@@ -1234,7 +1234,7 @@ def test_fbn_rejected_return_batch_replay_requires_the_entire_original_payload(c
 
 def test_fbn_rejected_return_batch_reference_is_scoped_to_plan(client):
     product = make_product(client, "FBN-RETURN-BATCH-SCOPE")
-    _seed_fbn_inventory(client, product["id"], 2, "FBN-RETURN-BATCH-SCOPE-STOCK")
+    _seed_fbn_inventory(client, product["id"], 4, "FBN-RETURN-BATCH-SCOPE-STOCK")
     plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
         "plan_no": "FBN-RETURN-BATCH-SCOPE-001",
         "lines": [{"product_id": product["id"], "quantity": 2}]
