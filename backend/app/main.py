@@ -1345,14 +1345,6 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
                     "reserved_by_other_plans": int(reserved_elsewhere),
                     "available": available, "required": line.quantity
                 })
-        for line in lines:
-            db.add(InventoryMovement(
-                product_id=line.product_id, quantity_delta=-line.quantity,
-                movement_type="fbn_handover", reference_type="fbn_inbound_plan",
-                reference_id=plan.id,
-                idempotency_key=f"fbn-handover:{plan.id}:{line.product_id}",
-                note=f"FBN plan {plan.plan_no} handed over to carrier/warehouse"
-            ))
     changed = db.execute(update(FbnInboundPlan).where(
         FbnInboundPlan.id == plan_id, FbnInboundPlan.status == before
     ).values(status=body.status,
@@ -1362,6 +1354,18 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
     if changed.rowcount != 1:
         db.rollback()
         raise HTTPException(status_code=409, detail="入仓计划状态已变化，请刷新后重试")
+    # Claim the expected status transition before inserting ledger rows. A competing
+    # request for the same plan then loses the conditional update and cannot race
+    # the unique idempotency key insertion.
+    if body.status == "handed_over":
+        for line in lines:
+            db.add(InventoryMovement(
+                product_id=line.product_id, quantity_delta=-line.quantity,
+                movement_type="fbn_handover", reference_type="fbn_inbound_plan",
+                reference_id=plan.id,
+                idempotency_key=f"fbn-handover:{plan.id}:{line.product_id}",
+                note=f"FBN plan {plan.plan_no} handed over to carrier/warehouse"
+            ))
     audit(db, None, "fbn.inbound_plan.transitioned", before, body.status, {
         "plan_id": plan.id, "plan_no": plan.plan_no,
         "seller_lab_asn_ref": plan.seller_lab_asn_ref
