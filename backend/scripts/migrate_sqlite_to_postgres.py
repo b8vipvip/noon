@@ -18,7 +18,7 @@ from typing import Any
 
 from sqlalchemy import MetaData, create_engine, inspect, select, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.sql.sqltypes import LargeBinary
+from sqlalchemy.sql.sqltypes import DateTime, LargeBinary
 
 
 def normalize(value: Any) -> Any:
@@ -105,6 +105,18 @@ def assert_empty_target(target_engine) -> None:
         )
 
 
+def normalize_reflected_types(metadata: MetaData) -> None:
+    """Replace SQLite-only reflected types with portable SQLAlchemy types."""
+    for table in metadata.tables.values():
+        for column in table.columns:
+            module = column.type.__class__.__module__
+            if isinstance(column.type, LargeBinary):
+                column.type = LargeBinary()
+            elif isinstance(column.type, DateTime):
+                column.type = DateTime(timezone=bool(getattr(column.type, "timezone", False)))
+            elif module.startswith("sqlalchemy.dialects.sqlite"):
+                column.type = column.type.as_generic()
+
 def copy_and_verify(tables, source_data, target_engine, batch_size, report) -> None:
     """Create schema, copy rows and verify checksums in one target transaction."""
     with target_engine.begin() as dst:
@@ -172,6 +184,7 @@ def main() -> int:
     metadata = MetaData()
     try:
         metadata.reflect(bind=source_engine)
+        normalize_reflected_types(metadata)
         tables = [metadata.tables[name] for name in sorted(metadata.tables)]
         source_data: dict[str, list[dict[str, Any]]] = {}
         report: dict[str, Any] = {

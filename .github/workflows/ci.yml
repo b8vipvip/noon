@@ -12,6 +12,20 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: noon_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d noon_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,6 +42,7 @@ jobs:
           PYTHONPATH: backend
           ENVIRONMENT: test
           DATABASE_URL: sqlite:///./ci-noon.db
+          TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/noon_test
         run: pytest -q backend/tests
 
   frontend:
