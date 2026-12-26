@@ -2282,6 +2282,67 @@ def export_purchase_orders_csv(db: Session = Depends(get_db)):
     ], rows)
 
 
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/rejected-returns", dependencies=[Depends(require_admin)])
+def list_fbn_rejected_returns(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    batches = db.scalars(select(FbnRejectedReturnSubmission).where(
+        FbnRejectedReturnSubmission.plan_id == plan_id
+    ).order_by(FbnRejectedReturnSubmission.created_at.desc(),
+               FbnRejectedReturnSubmission.id.desc())).all()
+    result = []
+    for batch in batches:
+        payload = json.loads(batch.payload_json)
+        lines = []
+        for item in payload["lines"]:
+            product = db.get(Product, item["product_id"])
+            lines.append({
+                "product_id": item["product_id"],
+                "sku": product.sku if product else None,
+                "product_name": product.name if product else None,
+                "quantity": item["quantity"]
+            })
+        result.append({
+            "id": batch.id, "plan_id": plan.id, "plan_no": plan.plan_no,
+            "country": plan.country, "return_ref": batch.return_ref,
+            "created_at": batch.created_at, "lines": lines,
+            "total_units": sum(item["quantity"] for item in lines)
+        })
+    return result
+
+
+@app.get("/api/v1/reports/fbn-rejected-returns.csv", dependencies=[Depends(require_admin)])
+def export_fbn_rejected_returns_csv(country: str | None = None, plan_id: int | None = None,
+                                    db: Session = Depends(get_db)):
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if plan_id is not None and plan_id < 1:
+        raise HTTPException(status_code=422, detail="plan_id 必须为正整数")
+    query = select(FbnRejectedReturnSubmission).join(
+        FbnInboundPlan, FbnInboundPlan.id == FbnRejectedReturnSubmission.plan_id
+    )
+    if country is not None:
+        query = query.where(FbnInboundPlan.country == country)
+    if plan_id is not None:
+        query = query.where(FbnRejectedReturnSubmission.plan_id == plan_id)
+    batches = db.scalars(query.order_by(FbnRejectedReturnSubmission.created_at.desc(),
+        FbnRejectedReturnSubmission.id.desc())).all()
+    rows = []
+    for batch in batches:
+        plan = db.get(FbnInboundPlan, batch.plan_id)
+        for item in json.loads(batch.payload_json)["lines"]:
+            product = db.get(Product, item["product_id"])
+            rows.append([
+                plan.plan_no if plan else "", plan.country if plan else "",
+                batch.return_ref, batch.created_at,
+                product.sku if product else str(item["product_id"]),
+                product.name if product else "", item["quantity"]
+            ])
+    return _csv_download("noon-fbn-rejected-returns.csv", [
+        "plan_no", "country", "return_ref", "created_at", "sku", "product_name", "returned_quantity"
+    ], rows)
+
 @app.get("/api/v1/reports/fbn-warehouse-snapshots.csv", dependencies=[Depends(require_admin)])
 def export_fbn_warehouse_snapshots_csv(country: str | None = None, db: Session = Depends(get_db)):
     if country is not None and country not in ("sa", "ae"):
