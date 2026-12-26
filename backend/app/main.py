@@ -2683,15 +2683,26 @@ def export_fbn_warehouse_snapshots_csv(country: str | None = None, db: Session =
     ], rows)
 
 @app.get("/api/v1/reports/fbn-grn-reconciliation.csv", dependencies=[Depends(require_admin)])
-def export_fbn_grn_reconciliation_csv(plan_id: int | None = None, db: Session = Depends(get_db)):
-    query = select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc(), FbnInboundPlan.id.desc())
+def export_fbn_grn_reconciliation_csv(
+    plan_id: int | None = None, country: str | None = None, db: Session = Depends(get_db)
+):
+    if plan_id is not None and plan_id < 1:
+        raise HTTPException(status_code=422, detail="plan_id 必须为正整数")
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    query = select(FbnInboundPlan)
     if plan_id is not None:
-        if plan_id < 1:
-            raise HTTPException(status_code=422, detail="plan_id 必须为正整数")
+        plan = db.get(FbnInboundPlan, plan_id)
+        if plan is None:
+            raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+        if country is not None and plan.country != country:
+            raise HTTPException(status_code=422, detail="plan_id 与 country 不匹配")
         query = query.where(FbnInboundPlan.id == plan_id)
-    plans = db.scalars(query).all()
-    if plan_id is not None and not plans:
-        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    if country is not None:
+        query = query.where(FbnInboundPlan.country == country)
+    plans = db.scalars(query.order_by(
+        FbnInboundPlan.created_at.desc(), FbnInboundPlan.id.desc()
+    )).all()
     rows = []
     for plan in plans:
         plan_lines = db.scalars(select(FbnInboundPlanLine).where(
@@ -2699,24 +2710,57 @@ def export_fbn_grn_reconciliation_csv(plan_id: int | None = None, db: Session = 
         reconciliations = db.scalars(select(FbnGrnReconciliationLine).where(
             FbnGrnReconciliationLine.plan_id == plan.id)).all()
         by_product = {row.product_id: row for row in reconciliations}
+        resolutions = db.scalars(select(FbnGrnUnidentifiedResolution).where(
+            FbnGrnUnidentifiedResolution.plan_id == plan.id
+        ).order_by(FbnGrnUnidentifiedResolution.created_at, FbnGrnUnidentifiedResolution.id)).all()
+        resolutions_by_product: dict[int, list[FbnGrnUnidentifiedResolution]] = {}
+        for item in resolutions:
+            resolutions_by_product.setdefault(item.product_id, []).append(item)
+        returned_by_product: dict[int, int] = {}
+        return_refs_by_product: dict[int, list[str]] = {}
+        return_batches = db.scalars(select(FbnRejectedReturnSubmission).where(
+            FbnRejectedReturnSubmission.plan_id == plan.id
+        ).order_by(FbnRejectedReturnSubmission.created_at, FbnRejectedReturnSubmission.id)).all()
+        for batch in return_batches:
+            for item in json.loads(batch.payload_json).get("lines", []):
+                product_id = int(item["product_id"])
+                returned_by_product[product_id] = returned_by_product.get(product_id, 0) + int(item["quantity"])
+                return_refs_by_product.setdefault(product_id, []).append(batch.return_ref)
         for line in plan_lines:
             product = db.get(Product, line.product_id)
             reconciliation = by_product.get(line.product_id)
+            product_resolutions = resolutions_by_product.get(line.product_id, [])
+            accepted_resolved = sum(item.quantity for item in product_resolutions
+                                    if item.outcome == "identified_accepted")
+            rejected_resolved = sum(item.quantity for item in product_resolutions
+                                    if item.outcome == "identified_rejected")
+            returned = returned_by_product.get(line.product_id, 0)
+            rejected = reconciliation.rejected_quantity if reconciliation else ""
+            unidentified = reconciliation.unidentified_quantity if reconciliation else ""
             rows.append([
                 plan.plan_no, plan.country, plan.status, plan.seller_lab_asn_ref or "",
                 product.sku if product else str(line.product_id), line.quantity,
                 reconciliation.accepted_quantity if reconciliation else "",
-                reconciliation.rejected_quantity if reconciliation else "",
-                reconciliation.unidentified_quantity if reconciliation else "",
+                rejected, unidentified,
                 (reconciliation.notes or "") if reconciliation else "",
-                reconciliation.created_at if reconciliation else ""
+                reconciliation.created_at if reconciliation else "",
+                accepted_resolved if reconciliation else "",
+                rejected_resolved if reconciliation else "",
+                ";".join(item.resolution_ref for item in product_resolutions),
+                returned if reconciliation else "",
+                max(int(rejected) - returned, 0) if reconciliation else "",
+                unidentified if reconciliation else "",
+                ";".join(return_refs_by_product.get(line.product_id, []))
             ])
     return _csv_download("noon-fbn-grn-reconciliation.csv", [
         "plan_no", "country", "internal_status", "seller_lab_asn_ref", "sku",
         "planned_quantity", "accepted_quantity", "rejected_quantity",
-        "unidentified_quantity", "grn_notes", "reconciled_at"
+        "unidentified_quantity", "grn_notes", "reconciled_at",
+        "identified_accepted_quantity", "identified_rejected_quantity",
+        "resolution_refs", "rejected_returned_quantity",
+        "rejected_quantity_not_yet_returned", "unidentified_quantity_remaining",
+        "rejected_return_refs"
     ], rows)
-
 
 @app.get("/api/v1/reports/purchase-order-landed-costs.csv", dependencies=[Depends(require_admin)])
 def export_purchase_order_landed_costs_csv(
