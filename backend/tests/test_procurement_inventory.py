@@ -200,3 +200,60 @@ def test_inventory_movement_history_is_authenticated_and_cursor_paginated(client
     assert set(x["id"] for x in page["items"]).isdisjoint(x["id"] for x in second.json()["items"])
     filtered = client.get(f"/api/v1/inventory/movements?product_id={product_id}", headers=auth())
     assert len(filtered.json()["items"]) == 3
+
+def test_purchase_order_multi_line_receipt_updates_each_sku_and_retries_idempotently(client):
+    supplier_id, first_product_id = setup_catalog(client)
+    second = client.post("/api/v1/products", headers=auth(), json={
+        "sku": "SHEMAGH-BLUE-55", "name": "Blue-white shemagh"
+    })
+    assert second.status_code == 201, second.text
+    order = client.post("/api/v1/purchase-orders", headers=auth(), json={
+        "order_no": "PO-MULTI-LINE-RECEIPT", "supplier_id": supplier_id, "currency": "CNY",
+        "lines": [
+            {"product_id": first_product_id, "quantity": 10, "unit_cost": "28.5"},
+            {"product_id": second.json()["id"], "quantity": 6, "unit_cost": "31.0"}
+        ]
+    })
+    assert order.status_code == 201, order.text
+    data = order.json()
+    assert len(data["lines"]) == 2
+    assert client.post(f"/api/v1/purchase-orders/{data['id']}/approve", headers=auth()).status_code == 200
+    payload = {"lines": [
+        {"purchase_order_line_id": data["lines"][0]["id"], "quantity": 4},
+        {"purchase_order_line_id": data["lines"][1]["id"], "quantity": 2}
+    ], "note": "first partial receipt"}
+    headers = {**auth(), "Idempotency-Key": "receipt-multi-line-batch-001"}
+    first = client.post(f"/api/v1/purchase-orders/{data['id']}/receive", headers=headers, json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "partially_received"
+    assert [line["received_quantity"] for line in first.json()["lines"]] == [4, 2]
+    replay = client.post(f"/api/v1/purchase-orders/{data['id']}/receive", headers=headers, json=payload)
+    assert replay.status_code == 200
+    assert [line["received_quantity"] for line in replay.json()["lines"]] == [4, 2]
+    stock = {row["product_id"]: row["on_hand"] for row in client.get("/api/v1/inventory", headers=auth()).json()}
+    assert stock[first_product_id] == 4
+    assert stock[second.json()["id"]] == 2
+
+
+def test_multi_line_receipt_rolls_back_all_skus_when_one_line_exceeds_remaining(client):
+    supplier_id, first_product_id = setup_catalog(client)
+    second = client.post("/api/v1/products", headers=auth(), json={
+        "sku": "SHEMAGH-GREEN-55", "name": "Green-white shemagh"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=auth(), json={
+        "order_no": "PO-MULTI-LINE-ATOMIC", "supplier_id": supplier_id,
+        "lines": [
+            {"product_id": first_product_id, "quantity": 5, "unit_cost": "10"},
+            {"product_id": second["id"], "quantity": 2, "unit_cost": "12"}
+        ]
+    }).json()
+    client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=auth())
+    result = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**auth(), "Idempotency-Key": "receipt-multi-line-atomic-001"}, json={"lines": [
+            {"purchase_order_line_id": order["lines"][0]["id"], "quantity": 3},
+            {"purchase_order_line_id": order["lines"][1]["id"], "quantity": 3}
+        ]})
+    assert result.status_code == 409
+    current = client.get(f"/api/v1/purchase-orders", headers=auth()).json()[0]
+    assert [line["received_quantity"] for line in current["lines"]] == [0, 0]
+    assert all(row["on_hand"] == 0 for row in client.get("/api/v1/inventory", headers=auth()).json())

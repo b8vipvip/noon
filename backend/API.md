@@ -204,3 +204,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 ## PostgreSQL migration integration coverage
 - CI uses a disposable PostgreSQL 16 service and isolated per-test schemas to exercise the real PostgreSQL dialect, not only SQL compilation or SQLite transaction simulation.
 - Acceptance covers a full SQLite-to-PostgreSQL migration, row checksum verification, preservation of the source SQLite file, post-copy auto-increment sequence behavior, and transactional DDL rollback after checksum mismatch.
+## Multi-line purchase receipts
+- `POST /api/v1/purchase-orders/{id}/receive` accepts one or more distinct purchase-order line IDs in a single receipt batch. Each quantity is applied atomically; if any line exceeds its remaining ordered quantity, the entire batch rolls back.
+- The `Idempotency-Key` identifies the whole receipt batch. Replaying the same key returns the current purchase-order state without applying stock movements again. Use a new key for a genuinely new receipt batch.
+- The operations console collects a quantity for every still-open line (zero skips that SKU), confirms the batch, and requires a stable batch reference so a network retry can reuse the same idempotency key.
