@@ -300,8 +300,29 @@ def test_fbn_grn_reconciliation_requires_exact_quantity_and_all_skus(client):
     assert saved.json()["complete"] is True
     assert saved.json()["totals"] == {"planned": 15, "accepted": 13, "rejected": 1, "unidentified": 1}
     duplicate = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
-                            headers=headers(), json=payload)
-    assert duplicate.status_code == 409
+                            headers=headers(), json={"lines": list(reversed(payload["lines"]))})
+    assert duplicate.status_code == 200
+    assert duplicate.json()["already_recorded"] is True
+    changed_payload = {"lines": [dict(line) for line in payload["lines"]]}
+    changed_payload["lines"][0]["accepted_quantity"] = 8
+    changed_payload["lines"][0]["rejected_quantity"] = 2
+    conflict = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+                           headers=headers(), json=changed_payload)
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "FBN_GRN_SUBMISSION_CONFLICT"
+    resolved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={"resolution_ref": "GRN-RESOLVE-REPLAY-01",
+        "product_id": product_b["id"], "outcome": "identified_accepted", "quantity": 1})
+    assert resolved.status_code == 200
+    replay_after_resolution = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json=payload)
+    assert replay_after_resolution.status_code == 200
+    assert replay_after_resolution.json()["already_recorded"] is True
+    resolved_line = next(line for line in replay_after_resolution.json()["lines"]
+                         if line["product_id"] == product_b["id"])
+    assert resolved_line["accepted_quantity"] == 5
+    assert resolved_line["unidentified_quantity"] == 0
     completed = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
                             headers=headers(), json={"status": "grn_completed"})
     assert completed.status_code == 200
