@@ -35,7 +35,10 @@ async def lifespan(_: FastAPI):
     inspector = inspect(engine)
     columns = {c["name"] for c in inspector.get_columns("tasks")}
     product_columns = {c["name"] for c in inspector.get_columns("products")}
+    purchase_order_line_columns = {c["name"] for c in inspector.get_columns("purchase_order_lines")}
     with engine.begin() as conn:
+        if "landed_costed_quantity" not in purchase_order_line_columns:
+            conn.exec_driver_sql("ALTER TABLE purchase_order_lines ADD COLUMN landed_costed_quantity INTEGER NOT NULL DEFAULT 0")
         if "idempotency_key" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN idempotency_key VARCHAR(128)")
             conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_idempotency_key ON tasks (idempotency_key)")
