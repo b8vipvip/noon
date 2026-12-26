@@ -1810,6 +1810,13 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert row["received_quantity"] == 8
     assert row["landed_costed_quantity"] == 5
     assert row["unlanded_received_quantity"] == 3
+    detail = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}", headers=headers())
+    assert detail.status_code == 200
+    detail_line = detail.json()["lines"][0]
+    assert detail_line["procurement_mapping_status"] == "complete"
+    assert detail_line["procurement_mapped_quantity"] == 6
+    assert detail_line["procurement_unmapped_quantity"] == 0
+    assert detail_line["procurement_sources"][0]["purchase_order_no"] == "FBN-TRACE-PO-001"
     replay = client.post(endpoint, headers=headers(), json=payload)
     assert replay.status_code == 200 and replay.json()["already_recorded"] is True
     listed = client.get(endpoint, headers=headers())
