@@ -199,6 +199,24 @@ class InventoryAdjustment(Base):
     __table_args__ = (CheckConstraint("quantity_delta != 0"),)
 
 
+class FbnGrnUnidentifiedResolution(Base):
+    __tablename__ = "fbn_grn_unidentified_resolutions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    resolution_ref: Mapped[str] = mapped_column(String(96), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(24), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        UniqueConstraint("plan_id", "product_id", "resolution_ref", name="uq_fbn_grn_resolution_ref"),
+        CheckConstraint("outcome IN ('identified_accepted', 'identified_rejected')"),
+        CheckConstraint("quantity > 0"),
+    )
+
+
 class FbnGrnReconciliationLine(Base):
     __tablename__ = "fbn_grn_reconciliation_lines"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
