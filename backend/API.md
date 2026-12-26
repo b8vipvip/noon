@@ -79,7 +79,9 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 ## Operational CSV reports
 - GET /api/v1/reports/products.csv — export local SKU and FBN product metadata.
 - GET /api/v1/reports/purchase-orders.csv — export purchase order lines, supplier, quantities and unit costs.
-- GET /api/v1/reports/fbn-inbound-plans.csv — export internal FBN preparation plan lines and real Seller Lab ASN references.
+- GET /api/v1/reports/fbn-inbound-plans.csv — export internal FBN preparation plan lines and real Seller Lab ASN references.\n
+- `GET /api/v1/reports/fbn-inbound-plans.csv?plan_id={id}&country={sa|ae}` also exports PBarcode, product name, dimensions, weight, current local stock, reservations held by other active plans, available stock, per-SKU sufficiency, and overall plan readiness. Filters are optional and combinable; unknown plan IDs return 404 and invalid/mismatched filters return 422.
+- This enriched CSV is an internal Seller Lab preparation worksheet, not an official Noon ASN template or ASN submission. It does not reserve Noon warehouse capacity or alter stock.
 - GET /api/v1/reports/profit-scenarios.csv — export scenario inputs and calculated contribution results.
 - All exports require admin authentication, are read-only, and return UTF-8 BOM CSV for spreadsheet compatibility. They contain local operations data only; they do not represent a Noon settlement or live orders export.
 
