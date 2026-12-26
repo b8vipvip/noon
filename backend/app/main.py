@@ -510,6 +510,48 @@ def list_inventory_adjustments(limit: int = 100, db: Session = Depends(get_db)):
              "created_at": row.created_at, "approved_at": row.approved_at} for row in rows]
 
 
+@app.get("/api/v1/inventory/movements", dependencies=[Depends(require_admin)])
+def list_inventory_movements(limit: int = 100, product_id: int | None = None,
+                            before_id: int | None = None, db: Session = Depends(get_db)):
+    limit = max(1, min(limit, 500))
+    query = select(InventoryMovement)
+    if product_id is not None:
+        if product_id < 1:
+            raise HTTPException(status_code=422, detail="product_id 必须为正整数")
+        query = query.where(InventoryMovement.product_id == product_id)
+    if before_id is not None:
+        if before_id < 1:
+            raise HTTPException(status_code=422, detail="before_id 必须为正整数")
+        query = query.where(InventoryMovement.id < before_id)
+    rows = db.scalars(query.order_by(InventoryMovement.id.desc()).limit(limit + 1)).all()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    items = [{"id": row.id, "product_id": row.product_id, "quantity_delta": row.quantity_delta,
+              "movement_type": row.movement_type, "reference_type": row.reference_type,
+              "reference_id": row.reference_id, "note": row.note, "created_at": row.created_at}
+             for row in rows]
+    return {"items": items, "next_before_id": rows[-1].id if has_more and rows else None}
+
+
+@app.post("/api/v1/inventory/adjustments/{adjustment_id}/cancel", dependencies=[Depends(require_admin)])
+def cancel_inventory_adjustment(adjustment_id: int, db: Session = Depends(get_db)):
+    item = db.get(InventoryAdjustment, adjustment_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="库存调整单不存在")
+    changed = db.execute(update(InventoryAdjustment).where(
+        InventoryAdjustment.id == adjustment_id, InventoryAdjustment.status == "draft"
+    ).values(status="cancelled"))
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="仅草稿状态的库存调整单可以撤销")
+    audit(db, None, "inventory_adjustment.cancelled", "draft", "cancelled", {
+        "adjustment_id": item.id, "adjustment_no": item.adjustment_no
+    })
+    db.commit()
+    db.refresh(item)
+    return {"id": item.id, "adjustment_no": item.adjustment_no, "status": item.status}
+
+
 @app.post("/api/v1/inventory/adjustments/{adjustment_id}/approve", dependencies=[Depends(require_admin)])
 def approve_inventory_adjustment(adjustment_id: int, db: Session = Depends(get_db)):
     item = db.get(InventoryAdjustment, adjustment_id)

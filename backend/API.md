@@ -100,3 +100,8 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/inventory/adjustments` lists adjustment requests.
 - `POST /api/v1/inventory/adjustments/{id}/approve` performs the explicit approval, rejects negative resulting stock, and writes one immutable inventory movement with a stable per-adjustment idempotency key.
 - Repeated approval is rejected with HTTP 409; the stock ledger is the only source of on-hand quantity.
+
+
+## Inventory ledger history and draft cancellation
+- `GET /api/v1/inventory/movements` returns authenticated newest-first ledger history with optional `product_id`, bounded `limit` and `before_id` cursor pagination.
+- `POST /api/v1/inventory/adjustments/{id}/cancel` cancels a draft adjustment only. Approved or already-cancelled requests return HTTP 409; cancellation never writes an inventory movement.
