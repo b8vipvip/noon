@@ -1456,3 +1456,51 @@ def test_purchase_order_landed_cost_csv_export_and_filters(client):
     assert client.get("/api/v1/reports/purchase-order-landed-costs.csv?purchase_order_id=999999",
         headers=headers()).status_code == 404
     assert client.get("/api/v1/reports/purchase-order-landed-costs.csv").status_code in (401, 403)
+
+
+def test_fbn_warehouse_snapshot_delta_csv_preserves_unmatched_sku_semantics(client):
+    product_a = make_product(client, "FBN-DELTA-CSV-A")
+    product_b = make_product(client, "FBN-DELTA-CSV-B")
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "DELTA-CSV-SA-001", "country": "sa",
+        "as_of": "2026-12-24T10:00:00+03:00", "source_ref": "Seller Lab 001",
+        "lines": [
+            {"product_id": product_a["id"], "on_hand_quantity": 10, "reserved_quantity": 2},
+            {"product_id": product_b["id"], "on_hand_quantity": 7}
+        ]
+    })
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "DELTA-CSV-SA-002", "country": "sa",
+        "as_of": "2026-12-25T10:00:00+03:00", "source_ref": "Seller Lab 002",
+        "lines": [{"product_id": product_a["id"], "on_hand_quantity": 8, "reserved_quantity": 1}]
+    })
+    assert second.status_code == 201, second.text
+
+    exported = client.get("/api/v1/reports/fbn-warehouse-snapshot-delta.csv?country=sa",
+        headers=headers())
+    assert exported.status_code == 200
+    assert "noon-fbn-warehouse-snapshot-delta.csv" in exported.headers["content-disposition"]
+    assert "DELTA-CSV-SA-002" in exported.text and "FBN-DELTA-CSV-A" in exported.text
+    assert "compared" in exported.text and "not_listed_in_current_snapshot" in exported.text
+    rows = list(csv.DictReader(io.StringIO(exported.text.lstrip("\ufeff"))))
+    matched = next(row for row in rows if row["snapshot_ref"] == "DELTA-CSV-SA-002"
+                   and row["sku"] == "FBN-DELTA-CSV-A")
+    missing = next(row for row in rows if row["snapshot_ref"] == "DELTA-CSV-SA-002"
+                   and row["sku"] == "FBN-DELTA-CSV-B")
+    assert matched["on_hand_delta"] == "-2" and matched["reserved_delta"] == "-1"
+    assert missing["comparison_status"] == "not_listed_in_current_snapshot"
+    assert missing["current_on_hand"] == "" and missing["on_hand_delta"] == ""
+
+    filtered = client.get(f"/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id={second.json()['id']}",
+        headers=headers())
+    assert filtered.status_code == 200
+    filtered_rows = list(csv.DictReader(io.StringIO(filtered.text.lstrip("\ufeff"))))
+    assert filtered_rows and {row["snapshot_ref"] for row in filtered_rows} == {"DELTA-CSV-SA-002"}
+    assert all(row["previous_snapshot_ref"] == "DELTA-CSV-SA-001" for row in filtered_rows)
+    mismatch = client.get(f"/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id={second.json()['id']}&country=ae",
+        headers=headers())
+    assert mismatch.status_code == 422
+    assert client.get("/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id=999999",
+        headers=headers()).status_code == 404
+    assert client.get("/api/v1/reports/fbn-warehouse-snapshot-delta.csv").status_code in (401, 403)

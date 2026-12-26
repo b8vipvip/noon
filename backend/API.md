@@ -237,3 +237,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/reports/purchase-order-landed-costs.csv` exports one row per immutable landed-cost allocation SKU line, including PO number, allocation reference, source currency, allocation basis, original purchase unit cost, each shared-cost component and landed unit cost.
 - Optional `purchase_order_id` and `product_id` filters can be combined. Unknown IDs return 404 and non-positive IDs return 422.
 - The report is read-only and does not change purchase orders, inventory or Noon.
+
+
+## FBN warehouse snapshot delta CSV
+- `GET /api/v1/reports/fbn-warehouse-snapshot-delta.csv` exports each selected snapshot against the immediately preceding snapshot for the same market, including current and previous quantities and SKU deltas.
+- Optional `country` and `snapshot_id` filters can be combined. Unknown snapshots return 404; invalid market values, non-positive IDs, or mismatched market filters return 422.
+- Missing SKUs are explicitly marked `not_listed_in_current_snapshot`; their quantities and deltas remain blank and are never interpreted as zero. This is a read-only reconciliation aid, not a live Noon balance.

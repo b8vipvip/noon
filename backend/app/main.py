@@ -2631,6 +2631,79 @@ def export_purchase_order_landed_costs_csv(
     ], rows)
 
 
+@app.get("/api/v1/reports/fbn-warehouse-snapshot-delta.csv", dependencies=[Depends(require_admin)])
+def export_fbn_warehouse_snapshot_delta_csv(
+    country: str | None = None, snapshot_id: int | None = None,
+    db: Session = Depends(get_db)
+):
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if snapshot_id is not None and snapshot_id < 1:
+        raise HTTPException(status_code=422, detail="snapshot_id 必须为正整数")
+    query = select(FbnWarehouseSnapshot)
+    if country is not None:
+        query = query.where(FbnWarehouseSnapshot.country == country)
+    if snapshot_id is not None:
+        snapshot = db.get(FbnWarehouseSnapshot, snapshot_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="FBN 仓库快照不存在")
+        if country is not None and snapshot.country != country:
+            raise HTTPException(status_code=422, detail="snapshot_id 与 country 不匹配")
+        query = query.where(FbnWarehouseSnapshot.id == snapshot_id)
+    snapshots = db.scalars(query.order_by(
+        FbnWarehouseSnapshot.country, FbnWarehouseSnapshot.as_of, FbnWarehouseSnapshot.id
+    )).all()
+    rows = []
+    for snapshot in snapshots:
+        delta = _fbn_snapshot_delta(db, snapshot)
+        delta_by_product = {item["product_id"]: item for item in delta["deltas"]}
+        current_lines = db.scalars(select(FbnWarehouseSnapshotLine).where(
+            FbnWarehouseSnapshotLine.snapshot_id == snapshot.id
+        ).order_by(FbnWarehouseSnapshotLine.product_id)).all()
+        current_by_product = {line.product_id: line for line in current_lines}
+        previous_id = delta["previous_snapshot"]["id"] if delta["previous_snapshot"] else None
+        previous_lines = db.scalars(select(FbnWarehouseSnapshotLine).where(
+            FbnWarehouseSnapshotLine.snapshot_id == previous_id
+        )).all() if previous_id is not None else []
+        previous_by_product = {line.product_id: line for line in previous_lines}
+        product_ids = sorted(set(current_by_product) | set(previous_by_product))
+        for product_id in product_ids:
+            current = current_by_product.get(product_id)
+            previous = previous_by_product.get(product_id)
+            comparison = delta_by_product.get(product_id)
+            product = db.get(Product, product_id)
+            if current is not None and previous is not None:
+                comparison_status = "compared"
+            elif current is not None:
+                comparison_status = "new_in_current_or_no_prior_row"
+            else:
+                comparison_status = "not_listed_in_current_snapshot"
+            rows.append([
+                snapshot.snapshot_ref, snapshot.country, snapshot.as_of, snapshot.source_ref,
+                delta["previous_snapshot"]["snapshot_ref"] if delta["previous_snapshot"] else "",
+                product.sku if product else str(product_id),
+                current.on_hand_quantity if current else "",
+                current.reserved_quantity if current else "",
+                current.damaged_quantity if current else "",
+                current.inbound_quantity if current else "",
+                previous.on_hand_quantity if previous else "",
+                previous.reserved_quantity if previous else "",
+                previous.damaged_quantity if previous else "",
+                previous.inbound_quantity if previous else "",
+                comparison["on_hand_delta"] if comparison else "",
+                comparison["reserved_delta"] if comparison else "",
+                comparison["damaged_delta"] if comparison else "",
+                comparison["inbound_delta"] if comparison else "",
+                comparison_status
+            ])
+    return _csv_download("noon-fbn-warehouse-snapshot-delta.csv", [
+        "snapshot_ref", "country", "as_of", "source_ref", "previous_snapshot_ref", "sku",
+        "current_on_hand", "current_reserved", "current_damaged", "current_inbound",
+        "previous_on_hand", "previous_reserved", "previous_damaged", "previous_inbound",
+        "on_hand_delta", "reserved_delta", "damaged_delta", "inbound_delta", "comparison_status"
+    ], rows)
+
+
 @app.get("/api/v1/reports/fbn-inbound-plans.csv", dependencies=[Depends(require_admin)])
 def export_fbn_inbound_plans_csv(db: Session = Depends(get_db)):
     plans = db.scalars(select(FbnInboundPlan).order_by(FbnInboundPlan.created_at.desc())).all()
