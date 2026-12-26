@@ -92,7 +92,12 @@ def assert_empty_target(target_engine) -> None:
     existing = set(inspector.get_table_names()) | set(inspector.get_view_names())
     get_materialized = getattr(inspector, "get_materialized_view_names", None)
     if callable(get_materialized):
-        existing.update(get_materialized())
+        try:
+            existing.update(get_materialized())
+        except NotImplementedError:
+            # Some SQLAlchemy dialects expose the inspector method but do not
+            # implement materialized views (for example SQLite).
+            pass
     if existing:
         raise RuntimeError(
             "Target database is not empty; refusing to overwrite: "
