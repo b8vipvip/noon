@@ -1412,8 +1412,7 @@ def create_purchase_order_landed_cost_allocation(order_id: int, body: PurchaseOr
     weights = []
     for item in body.lines:
         po_line = po_lines[item.purchase_order_line_id]
-        already_allocated = db.scalar(select(func.coalesce(func.sum(PurchaseOrderLandedCostLine.quantity), 0)).where(
-            PurchaseOrderLandedCostLine.purchase_order_line_id == po_line.id)) or 0
+        already_allocated = po_line.landed_costed_quantity
         remaining_received = po_line.received_quantity - int(already_allocated)
         if item.quantity > remaining_received:
             raise HTTPException(status_code=409, detail={"code": "PO_LANDED_COST_QUANTITY_EXCEEDS_UNALLOCATED_RECEIPT",
@@ -1433,6 +1432,21 @@ def create_purchase_order_landed_cost_allocation(order_id: int, body: PurchaseOr
     allocated = {"shipping": _allocate_cost_cents(body.shipping_cost, weights, skus) if body.shipping_cost > 0 else [0] * len(body.lines),
         "customs": _allocate_cost_cents(body.customs_cost, weights, skus) if body.customs_cost > 0 else [0] * len(body.lines),
         "handling": _allocate_cost_cents(body.handling_cost, weights, skus) if body.handling_cost > 0 else [0] * len(body.lines)}
+    # Reserve received quantities atomically so concurrent allocation references cannot cost the same units twice.
+    for item in body.lines:
+        po_line = po_lines[item.purchase_order_line_id]
+        changed = db.execute(update(PurchaseOrderLine).where(
+            PurchaseOrderLine.id == po_line.id,
+            PurchaseOrderLine.purchase_order_id == order_id,
+            PurchaseOrderLine.landed_costed_quantity + item.quantity <= PurchaseOrderLine.received_quantity
+        ).values(landed_costed_quantity=PurchaseOrderLine.landed_costed_quantity + item.quantity))
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail={
+                "code": "PO_LANDED_COST_QUANTITY_EXCEEDS_UNALLOCATED_RECEIPT",
+                "purchase_order_line_id": po_line.id,
+                "message": "采购收货数量已被其他分摊批次占用，请刷新后重试"
+            })
     allocation = PurchaseOrderLandedCostAllocation(purchase_order_id=order_id, allocation_ref=body.allocation_ref,
         currency=order.currency, allocation_basis=body.allocation_basis, shipping_cost=body.shipping_cost,
         customs_cost=body.customs_cost, handling_cost=body.handling_cost, payload_json=canonical_payload)
