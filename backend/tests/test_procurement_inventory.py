@@ -126,3 +126,40 @@ def test_receipt_requires_idempotency_key(client):
     result = client.post(f"/api/v1/purchase-orders/{order['id']}/receive", headers=auth(),
                          json={"lines": [{"purchase_order_line_id": order["lines"][0]["id"], "quantity": 1}]})
     assert result.status_code == 422
+
+
+
+def test_inventory_adjustment_requires_approval_and_writes_ledger(client):
+    _, product_id = setup_catalog(client)
+    created = client.post("/api/v1/inventory/adjustments", headers=auth(), json={
+        "adjustment_no": "ADJ-OPENING-01", "product_id": product_id,
+        "quantity_delta": 8, "reason": "Opening stock count"
+    })
+    assert created.status_code == 201, created.text
+    adjustment = created.json()
+    assert adjustment["status"] == "draft"
+    assert client.get("/api/v1/inventory", headers=auth()).json()[0]["on_hand"] == 0
+
+    approved = client.post(f"/api/v1/inventory/adjustments/{adjustment['id']}/approve", headers=auth())
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+    assert client.get("/api/v1/inventory", headers=auth()).json()[0]["on_hand"] == 8
+
+    duplicate = client.post(f"/api/v1/inventory/adjustments/{adjustment['id']}/approve", headers=auth())
+    assert duplicate.status_code == 409
+    movements = client.get("/api/v1/inventory", headers=auth()).json()
+    assert movements[0]["on_hand"] == 8
+
+
+def test_inventory_adjustment_cannot_reduce_stock_below_zero(client):
+    _, product_id = setup_catalog(client)
+    created = client.post("/api/v1/inventory/adjustments", headers=auth(), json={
+        "adjustment_no": "ADJ-NEGATIVE-01", "product_id": product_id,
+        "quantity_delta": -1, "reason": "Damaged stock"
+    })
+    assert created.status_code == 201
+    adjustment_id = created.json()["id"]
+    denied = client.post(f"/api/v1/inventory/adjustments/{adjustment_id}/approve", headers=auth())
+    assert denied.status_code == 409
+    assert client.get("/api/v1/inventory/adjustments", headers=auth()).json()[0]["status"] == "draft"
+    assert client.get("/api/v1/inventory", headers=auth()).json()[0]["on_hand"] == 0
