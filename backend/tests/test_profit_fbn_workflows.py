@@ -845,3 +845,91 @@ def test_withdrawn_supplier_quote_cannot_create_purchase_order_draft(client):
     response = client.post(f"/api/v1/supplier-quotes/{quote['id']}/purchase-order-draft",
         headers=headers(), json={"order_no": "QUOTE-PO-WITHDRAWN-DRAFT", "quantity": 1})
     assert response.status_code == 409
+
+
+def test_fbn_unidentified_resolution_updates_grn_totals_without_creating_local_stock(client):
+    product = make_product(client, "FBN-UNIDENTIFIED-RESOLVE")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-UNIDENTIFIED-RESOLVE-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-UNIDENTIFIED-RESOLVE-001",
+        "lines": [{"product_id": product["id"], "quantity": 5}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product["id"], "accepted_quantity": 2,
+            "rejected_quantity": 1, "unidentified_quantity": 2
+        }]})
+    assert grn.status_code == 201
+    accepted = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={"resolution_ref": "RESOLVE-ACCEPT-001",
+            "product_id": product["id"], "outcome": "identified_accepted", "quantity": 1})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["accepted_quantity"] == 3
+    assert accepted.json()["remaining_unidentified"] == 1
+    rejected = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={"resolution_ref": "RESOLVE-REJECT-001",
+            "product_id": product["id"], "outcome": "identified_rejected", "quantity": 1})
+    assert rejected.status_code == 200
+    assert rejected.json()["rejected_quantity"] == 2
+    assert rejected.json()["remaining_unidentified"] == 0
+    current = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers()).json()
+    assert current["totals"] == {"planned": 5, "accepted": 3, "rejected": 2, "unidentified": 0}
+    movements = client.get("/api/v1/inventory/movements", headers=headers(),
+        params={"product_id": product["id"]}).json()
+    assert sum(row["quantity_delta"] for row in movements["items"]) == 0
+
+
+def test_fbn_unidentified_resolution_is_idempotent_and_rejects_over_resolution(client):
+    product = make_product(client, "FBN-UNIDENTIFIED-IDEMPOTENT")
+    _seed_fbn_inventory(client, product["id"], 3, "FBN-UNIDENTIFIED-IDEMPOTENT-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-UNIDENTIFIED-IDEMPOTENT-001",
+        "lines": [{"product_id": product["id"], "quantity": 3}]
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product["id"], "accepted_quantity": 1,
+            "rejected_quantity": 0, "unidentified_quantity": 2
+        }]})
+    payload = {"resolution_ref": "RESOLVE-IDEMPOTENT-001", "product_id": product["id"],
+               "outcome": "identified_accepted", "quantity": 1}
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json=payload)
+    assert first.status_code == 200
+    retry = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json=payload)
+    assert retry.status_code == 200 and retry.json()["already_recorded"] is True
+    conflict = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={**payload, "outcome": "identified_rejected"})
+    assert conflict.status_code == 409
+    excess = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={"resolution_ref": "RESOLVE-EXCESS-001",
+            "product_id": product["id"], "outcome": "identified_rejected", "quantity": 2})
+    assert excess.status_code == 409
+    assert excess.json()["detail"]["code"] == "FBN_GRN_RESOLUTION_EXCEEDS_UNIDENTIFIED"
+
+
+def test_fbn_unidentified_resolution_requires_existing_grn_row_and_valid_plan_state(client):
+    product = make_product(client, "FBN-UNIDENTIFIED-GUARD")
+    _seed_fbn_inventory(client, product["id"], 1, "FBN-UNIDENTIFIED-GUARD-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-UNIDENTIFIED-GUARD-001",
+        "lines": [{"product_id": product["id"], "quantity": 1}]
+    }).json()
+    response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={"resolution_ref": "RESOLVE-NO-GRN",
+            "product_id": product["id"], "outcome": "identified_accepted", "quantity": 1})
+    assert response.status_code == 409
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product["id"], "accepted_quantity": 1,
+            "rejected_quantity": 0, "unidentified_quantity": 0
+        }]})
+    no_unidentified = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={"resolution_ref": "RESOLVE-NONE",
+            "product_id": product["id"], "outcome": "identified_accepted", "quantity": 1})
+    assert no_unidentified.status_code == 409
