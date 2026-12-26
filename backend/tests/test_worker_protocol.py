@@ -218,3 +218,22 @@ def test_task_logs_use_stable_cursor_pagination(client):
     assert len(second["items"]) == 1
     assert second["next_before_id"] is None
     assert first["items"][-1]["id"] > second["items"][0]["id"]
+
+def test_worker_claim_queue_uses_skip_locked_on_postgresql_only():
+    from datetime import datetime, timezone
+    from sqlalchemy.dialects import postgresql, sqlite
+    from app.main import worker_claim_candidates_query
+
+    statement = worker_claim_candidates_query(datetime.now(timezone.utc))
+    postgres_sql = str(statement.compile(dialect=postgresql.dialect())).upper()
+    sqlite_sql = str(statement.compile(dialect=sqlite.dialect())).upper()
+    assert "FOR UPDATE SKIP LOCKED" in postgres_sql
+    assert "FOR UPDATE" not in sqlite_sql
+
+
+def test_task_claim_queue_composite_index_is_declared():
+    from app.models import Task
+
+    indexes = {index.name: tuple(column.name for column in index.columns)
+               for index in Task.__table__.indexes}
+    assert indexes["ix_tasks_status_claimed_at"] == ("status", "claimed_at")

@@ -35,3 +35,9 @@ The worker protocol is deliberately a transport/state protocol only. It does not
 - Worker heartbeat, logs, complete, and fail requests must include both `worker_id` and the returned `claim_token`.
 - The API validates the token in both the ownership check and conditional SQL mutation. A reclaimed task receives a new token, including when the same worker_id reclaims it. Old executions therefore cannot renew the lease, append logs, complete, or fail the new attempt.
 - Existing task rows are upgraded additively with a nullable `claim_token` column. New claims always create a token. Upgrade API and worker runner together; pre-v0.4 worker clients do not satisfy the new request contract.
+
+## PostgreSQL queue concurrency (v0.5)
+- The queue is stored in the relational database; Redis is not required for the current task lifecycle.
+- On PostgreSQL, claim candidate selection uses FOR UPDATE SKIP LOCKED so concurrent workers skip rows already locked by another claimant and can process different tasks in parallel.
+- The (status, claimed_at) index supports approved-task and expired-lease scans. Claim state changes remain conditional SQL updates and every attempt is protected by its own fencing token.
+- SQLite ignores row-lock clauses and remains a single-node transition backend. Deploy PostgreSQL before relying on multi-worker row-level locking. Redis may be reconsidered only for a separately justified broker/cache/event workload.
