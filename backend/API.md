@@ -130,3 +130,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - Plans in `handed_over` or `receiving` are no longer counted as local reservations because their units have been deducted from local stock. This prevents double counting.
 - If stock changed after readiness approval, handover is rejected with `FBN_HANDOVER_STOCK_CHANGED`; the operator must reconcile stock and retry.
 - The movement records transfer out of local stock only. GRN accepted/rejected/unidentified quantities remain a separate reconciliation record and do not automatically alter local inventory again.
+
+
+## FBN GRN reconciliation export
+- `GET /api/v1/reports/fbn-grn-reconciliation.csv` exports one row per planned SKU across inbound plans, including country, internal status, Seller Lab ASN reference, planned quantity and GRN accepted/rejected/unidentified quantities.
+- Rows for plans that have not yet recorded GRN are retained with blank reconciliation fields, making the export useful as an outstanding-receipt checklist.
+- Optional `plan_id` filters to one inbound plan; an unknown plan returns 404. The export is read-only and does not change inventory or GRN records.
