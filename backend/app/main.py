@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -35,7 +35,10 @@ async def lifespan(_: FastAPI):
     inspector = inspect(engine)
     columns = {c["name"] for c in inspector.get_columns("tasks")}
     product_columns = {c["name"] for c in inspector.get_columns("products")}
+    purchase_order_line_columns = {c["name"] for c in inspector.get_columns("purchase_order_lines")}
     with engine.begin() as conn:
+        if "landed_costed_quantity" not in purchase_order_line_columns:
+            conn.exec_driver_sql("ALTER TABLE purchase_order_lines ADD COLUMN landed_costed_quantity INTEGER NOT NULL DEFAULT 0")
         if "idempotency_key" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN idempotency_key VARCHAR(128)")
             conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_idempotency_key ON tasks (idempotency_key)")
@@ -1247,6 +1250,19 @@ def noon_content_product_status(body: NoonContentStatusQuery):
 
 
 # Profitability workbench: estimates are scenario models, not tax filings or Noon fee quotes.
+class PurchaseOrderLandedCostLineInput(BaseModel):
+    purchase_order_line_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=1000000)
+    unit_weight_kg: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=4)
+
+class PurchaseOrderLandedCostCreate(BaseModel):
+    allocation_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    allocation_basis: str = Field(default="value", pattern=r"^(value|quantity|weight)$")
+    shipping_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    customs_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    handling_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    lines: list[PurchaseOrderLandedCostLineInput] = Field(min_length=1, max_length=100)
+
 class LandedCostLineInput(BaseModel):
     sku: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     quantity: int = Field(gt=0, le=1000000)
@@ -1338,6 +1354,145 @@ def allocate_landed_cost(body: LandedCostAllocationInput):
         ]
     }
 
+
+def _purchase_order_landed_cost_dict(db: Session, allocation: PurchaseOrderLandedCostAllocation) -> dict[str, Any]:
+    rows = db.scalars(select(PurchaseOrderLandedCostLine).where(PurchaseOrderLandedCostLine.allocation_id == allocation.id).order_by(PurchaseOrderLandedCostLine.purchase_order_line_id)).all()
+    lines = []
+    for row in rows:
+        product = db.get(Product, row.product_id)
+        lines.append({"purchase_order_line_id": row.purchase_order_line_id, "product_id": row.product_id,
+            "sku": product.sku if product else None, "quantity": row.quantity,
+            "purchase_unit_cost": str(row.purchase_unit_cost),
+            "allocated_shipping": _money(row.allocated_shipping),
+            "allocated_customs": _money(row.allocated_customs),
+            "allocated_handling": _money(row.allocated_handling),
+            "landed_total": _money(row.landed_total), "landed_unit_cost": str(row.landed_unit_cost)})
+    return {"id": allocation.id, "purchase_order_id": allocation.purchase_order_id,
+        "allocation_ref": allocation.allocation_ref, "currency": allocation.currency,
+        "allocation_basis": allocation.allocation_basis,
+        "shipping_cost": _money(allocation.shipping_cost), "customs_cost": _money(allocation.customs_cost),
+        "handling_cost": _money(allocation.handling_cost),
+        "shared_cost": _money(allocation.shipping_cost + allocation.customs_cost + allocation.handling_cost),
+        "created_at": allocation.created_at, "lines": lines}
+
+
+@app.post("/api/v1/purchase-orders/{order_id}/landed-cost-allocations", status_code=201, dependencies=[Depends(require_admin)])
+def create_purchase_order_landed_cost_allocation(order_id: int, body: PurchaseOrderLandedCostCreate,
+                                                 response: Response, db: Session = Depends(get_db)):
+    order = db.get(PurchaseOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="采购单不存在")
+    canonical_payload = json.dumps({"allocation_basis": body.allocation_basis,
+        "shipping_cost": str(body.shipping_cost), "customs_cost": str(body.customs_cost),
+        "handling_cost": str(body.handling_cost), "lines": sorted([{
+            "purchase_order_line_id": line.purchase_order_line_id, "quantity": line.quantity,
+            "unit_weight_kg": str(line.unit_weight_kg) if line.unit_weight_kg is not None else None
+        } for line in body.lines], key=lambda item: item["purchase_order_line_id"])},
+        sort_keys=True, separators=(",", ":"))
+    existing = db.scalar(select(PurchaseOrderLandedCostAllocation).where(
+        PurchaseOrderLandedCostAllocation.purchase_order_id == order_id,
+        PurchaseOrderLandedCostAllocation.allocation_ref == body.allocation_ref))
+    if existing is not None:
+        if existing.payload_json != canonical_payload:
+            raise HTTPException(status_code=409, detail={"code": "PO_LANDED_COST_ALLOCATION_CONFLICT",
+                "message": "分摊编号已用于不同费用或收货明细；原始分摊不可覆盖"})
+        response.status_code = 200
+        result = _purchase_order_landed_cost_dict(db, existing)
+        result["already_recorded"] = True
+        return result
+    if order.status not in ("partially_received", "received"):
+        raise HTTPException(status_code=409, detail="采购单必须存在已收货数量后才能分摊到岸费用")
+    submitted_ids = [line.purchase_order_line_id for line in body.lines]
+    if len(set(submitted_ids)) != len(submitted_ids):
+        raise HTTPException(status_code=422, detail="同一费用分摊中采购明细不允许重复")
+    po_lines = {line.id: line for line in db.scalars(select(PurchaseOrderLine).where(
+        PurchaseOrderLine.purchase_order_id == order_id).order_by(PurchaseOrderLine.id)).all()}
+    if any(line_id not in po_lines for line_id in submitted_ids):
+        raise HTTPException(status_code=422, detail="费用分摊明细必须属于当前采购单")
+    weights = []
+    for item in body.lines:
+        po_line = po_lines[item.purchase_order_line_id]
+        already_allocated = po_line.landed_costed_quantity
+        remaining_received = po_line.received_quantity - int(already_allocated)
+        if item.quantity > remaining_received:
+            raise HTTPException(status_code=409, detail={"code": "PO_LANDED_COST_QUANTITY_EXCEEDS_UNALLOCATED_RECEIPT",
+                "purchase_order_line_id": po_line.id, "received_quantity": po_line.received_quantity,
+                "already_costed_quantity": int(already_allocated), "requested_quantity": item.quantity})
+        if body.allocation_basis == "weight":
+            if item.unit_weight_kg is None:
+                raise HTTPException(status_code=422, detail="按重量分摊时每个采购明细都必须提供 unit_weight_kg")
+            weights.append(item.unit_weight_kg * item.quantity)
+        elif body.allocation_basis == "quantity":
+            weights.append(Decimal(item.quantity))
+        else:
+            weights.append(po_line.unit_cost * item.quantity)
+    if sum(weights, Decimal("0")) <= 0:
+        raise HTTPException(status_code=422, detail="所选分摊依据的合计必须大于零")
+    skus = [db.get(Product, po_lines[item.purchase_order_line_id].product_id).sku for item in body.lines]
+    allocated = {"shipping": _allocate_cost_cents(body.shipping_cost, weights, skus) if body.shipping_cost > 0 else [0] * len(body.lines),
+        "customs": _allocate_cost_cents(body.customs_cost, weights, skus) if body.customs_cost > 0 else [0] * len(body.lines),
+        "handling": _allocate_cost_cents(body.handling_cost, weights, skus) if body.handling_cost > 0 else [0] * len(body.lines)}
+    # Reserve received quantities atomically so concurrent allocation references cannot cost the same units twice.
+    for item in body.lines:
+        po_line = po_lines[item.purchase_order_line_id]
+        changed = db.execute(update(PurchaseOrderLine).where(
+            PurchaseOrderLine.id == po_line.id,
+            PurchaseOrderLine.purchase_order_id == order_id,
+            PurchaseOrderLine.landed_costed_quantity + item.quantity <= PurchaseOrderLine.received_quantity
+        ).values(landed_costed_quantity=PurchaseOrderLine.landed_costed_quantity + item.quantity))
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail={
+                "code": "PO_LANDED_COST_QUANTITY_EXCEEDS_UNALLOCATED_RECEIPT",
+                "purchase_order_line_id": po_line.id,
+                "message": "采购收货数量已被其他分摊批次占用，请刷新后重试"
+            })
+    allocation = PurchaseOrderLandedCostAllocation(purchase_order_id=order_id, allocation_ref=body.allocation_ref,
+        currency=order.currency, allocation_basis=body.allocation_basis, shipping_cost=body.shipping_cost,
+        customs_cost=body.customs_cost, handling_cost=body.handling_cost, payload_json=canonical_payload)
+    db.add(allocation)
+    db.flush()
+    for index, item in enumerate(body.lines):
+        po_line = po_lines[item.purchase_order_line_id]
+        shipping, customs, handling = (allocated[name][index] for name in ("shipping", "customs", "handling"))
+        shared = Decimal(shipping + customs + handling) / 100
+        landed_total = po_line.unit_cost * item.quantity + shared
+        db.add(PurchaseOrderLandedCostLine(allocation_id=allocation.id, purchase_order_line_id=po_line.id,
+            product_id=po_line.product_id, quantity=item.quantity, purchase_unit_cost=po_line.unit_cost,
+            allocated_shipping=Decimal(shipping) / 100, allocated_customs=Decimal(customs) / 100,
+            allocated_handling=Decimal(handling) / 100, landed_total=landed_total,
+            landed_unit_cost=(landed_total / item.quantity).quantize(Decimal("0.0001"))))
+    audit(db, None, "purchase_order.landed_cost_allocated", order.status, order.status, {
+        "purchase_order_id": order_id, "order_no": order.order_no, "allocation_ref": body.allocation_ref,
+        "currency": order.currency, "line_count": len(body.lines),
+        "shared_cost": _money(body.shipping_cost + body.customs_cost + body.handling_cost)})
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = db.scalar(select(PurchaseOrderLandedCostAllocation).where(
+            PurchaseOrderLandedCostAllocation.purchase_order_id == order_id,
+            PurchaseOrderLandedCostAllocation.allocation_ref == body.allocation_ref))
+        if winner is not None and winner.payload_json == canonical_payload:
+            response.status_code = 200
+            result = _purchase_order_landed_cost_dict(db, winner)
+            result["already_recorded"] = True
+            return result
+        raise HTTPException(status_code=409, detail={"code": "PO_LANDED_COST_ALLOCATION_CONFLICT",
+            "message": "费用分摊与已有记录冲突；未重复入账"})
+    result = _purchase_order_landed_cost_dict(db, allocation)
+    result["already_recorded"] = False
+    return result
+
+
+@app.get("/api/v1/purchase-orders/{order_id}/landed-cost-allocations", dependencies=[Depends(require_admin)])
+def list_purchase_order_landed_cost_allocations(order_id: int, db: Session = Depends(get_db)):
+    if db.get(PurchaseOrder, order_id) is None:
+        raise HTTPException(status_code=404, detail="采购单不存在")
+    rows = db.scalars(select(PurchaseOrderLandedCostAllocation).where(
+        PurchaseOrderLandedCostAllocation.purchase_order_id == order_id).order_by(
+        PurchaseOrderLandedCostAllocation.created_at.desc(), PurchaseOrderLandedCostAllocation.id.desc())).all()
+    return [_purchase_order_landed_cost_dict(db, row) for row in rows]
 
 class ProfitScenarioInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)

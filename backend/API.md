@@ -225,3 +225,10 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/fbn/inbound-plans/{plan_id}/rejected-returns` lists immutable rejected-return batches for one inbound plan, including the original return reference, market, timestamp, complete SKU set, quantities and total units.
 - `GET /api/v1/reports/fbn-rejected-returns.csv` exports one row per batch/SKU line. Optional `country=sa|ae` and `plan_id` filters can be combined.
 - The audit reads the immutable batch submission payload, not a reconstructed aggregate of inventory movements, so a retry cannot hide the original batch boundaries.
+
+## Purchase-order landed-cost allocations
+- `POST /api/v1/purchase-orders/{order_id}/landed-cost-allocations` persists an immutable allocation batch against quantities already received on an approved purchase order. Currency is inherited from the purchase order; shipping, customs and handling costs are allocated in that currency.
+- Allocation basis can be purchase value, quantity or weight. Weight basis requires a positive `unit_weight_kg` for every submitted purchase-order line. Largest-remainder cent rounding preserves each component total exactly.
+- Each batch uses `(purchase_order_id, allocation_ref)` as its idempotency identity. Exact payload replay returns HTTP 200; changed fees, quantities or basis return HTTP 409.
+- A received purchase-order line can only be costed up to its received quantity across all batches. `landed_costed_quantity` is reserved with a conditional database update in the same transaction as the allocation header and line records; additive startup migration adds the field to existing SQLite databases.
+- `GET /api/v1/purchase-orders/{order_id}/landed-cost-allocations` lists immutable allocation batches and per-SKU landed unit costs. This is a cost ledger only; it does not change inventory or write to Noon.
