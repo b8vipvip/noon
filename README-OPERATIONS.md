@@ -129,3 +129,10 @@ Noon Reports API integration:
 
 
 Live FBN order export acceptance: the connected Noon account accepted a one-day `noon_noonoms_ordersexport` request and returned `COMPLETE` plus a download URL. The export job is recorded locally; the report contents were not downloaded to avoid handling buyer personal data. Important: category `params.fields` is a schema; CreateExport `params` must contain the field values directly (flat object), not nested under `fields`.
+
+
+## PostgreSQL 迁移安全门（2026-12-26）
+- SQLite -> PostgreSQL 迁移工具先生成带微秒唯一文件名的在线备份，并执行 SQLite `PRAGMA quick_check`；备份失败或完整性检查失败时中止，不继续读取/迁移。
+- 目标库预检同时检查表、普通视图和支持的物化视图；目标非空即拒绝执行，不覆盖未知数据。
+- 目标端建表、批量复制、主键序列校准及逐表行数/SHA-256 校验在同一个事务内完成。任何写入或校验失败都会回滚目标端 DDL 与数据，保留可重试的空目标。
+- `--dry-run` 只生成备份和源端逐表行数/校验和报告，不写目标库。生产切换仍需单独执行维护窗口、双人核验、应用 DATABASE_URL 切换和回滚演练；代码合并不等于生产迁移已执行。
