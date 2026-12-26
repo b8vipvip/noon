@@ -1824,6 +1824,33 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert trace["unmapped_fbn_planned_quantity"] == "0"
     assert trace["purchase_order_received_not_landed_costed"] == "3"
     assert trace["landed_cost_allocation_refs"] == "FBN-TRACE-LANDED-001"
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{"product_id": product["id"],
+            "accepted_quantity": 4, "rejected_quantity": 1, "unidentified_quantity": 1}]})
+    assert grn.status_code == 201
+    resolution = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={"product_id": product["id"],
+            "resolution_ref": "FBN-TRACE-GRN-RES-01",
+            "outcome": "identified_accepted", "quantity": 1})
+    assert resolution.status_code == 200
+    returned = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={"return_ref": "FBN-TRACE-GRN-RETURN-01",
+            "lines": [{"product_id": product["id"], "quantity": 1}]})
+    assert returned.status_code == 200
+    closed_trace = client.get(
+        f"/api/v1/reports/fbn-procurement-traceability.csv?plan_id={plan['id']}",
+        headers=headers())
+    closed_row = next(csv.DictReader(io.StringIO(closed_trace.content.decode("utf-8-sig"))))
+    assert closed_row["grn_accepted_quantity"] == "5"
+    assert closed_row["grn_rejected_quantity"] == "1"
+    assert closed_row["grn_unidentified_quantity"] == "0"
+    assert closed_row["grn_identified_accepted_quantity"] == "1"
+    assert closed_row["grn_resolution_refs"] == "FBN-TRACE-GRN-RES-01"
+    assert closed_row["grn_rejected_returned_quantity"] == "1"
+    assert closed_row["grn_rejected_quantity_not_yet_returned"] == "0"
+    assert closed_row["grn_rejected_return_refs"] == "FBN-TRACE-GRN-RETURN-01"
     assert client.get("/api/v1/fbn/inbound-plans/999999/procurement-sources",
         headers=headers()).status_code == 404
     assert client.get("/api/v1/reports/fbn-procurement-traceability.csv?purchase_order_id=999999",
