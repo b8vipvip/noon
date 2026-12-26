@@ -93,7 +93,7 @@ def test_target_preflight_rejects_tables_and_views(tmp_path):
 
 
 def test_copy_and_checksum_verification_failure_rolls_back_schema_and_rows(tmp_path):
-    from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, inspect
+    from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, event, inspect
     from scripts.migrate_sqlite_to_postgres import copy_and_verify
 
     metadata = MetaData()
@@ -101,6 +101,10 @@ def test_copy_and_checksum_verification_failure_rolls_back_schema_and_rows(tmp_p
         Column("id", Integer, primary_key=True),
         Column("value", String, nullable=False))
     target = create_engine(f"sqlite:///{tmp_path / 'rollback-target.sqlite3'}")
+    # Python's sqlite3 legacy transaction mode does not begin on DDL by
+    # default. Explicit BEGIN makes SQLite model PostgreSQL's transactional
+    # DDL behavior for this rollback regression.
+    event.listen(target, "begin", lambda connection: connection.exec_driver_sql("BEGIN"))
     expected_rows = [{"id": 1, "value": "original"}]
     report = {"tables": {"records": {
         "source_rows": 1, "source_sha256": checksum_rows(expected_rows)
