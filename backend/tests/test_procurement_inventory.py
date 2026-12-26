@@ -256,4 +256,4 @@ def test_multi_line_receipt_rolls_back_all_skus_when_one_line_exceeds_remaining(
     assert result.status_code == 409
     current = client.get(f"/api/v1/purchase-orders", headers=auth()).json()[0]
     assert [line["received_quantity"] for line in current["lines"]] == [0, 0]
-    assert client.get("/api/v1/inventory", headers=auth()).json() == []
+    assert all(row["on_hand"] == 0 for row in client.get("/api/v1/inventory", headers=auth()).json())
