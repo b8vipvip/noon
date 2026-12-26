@@ -1393,7 +1393,7 @@ class FbnGrnReconciliationCreate(BaseModel):
 
 
 class FbnGrnUnidentifiedResolutionInput(BaseModel):
-    resolution_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    resolution_ref: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]+$")
     product_id: int = Field(gt=0)
     outcome: str = Field(pattern=r"^(identified_accepted|identified_rejected)$")
     quantity: int = Field(gt=0, le=100000)
