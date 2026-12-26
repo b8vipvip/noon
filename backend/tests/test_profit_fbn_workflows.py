@@ -1615,7 +1615,7 @@ def test_fbn_inbound_plan_csv_exports_seller_lab_prep_and_live_local_readiness(c
     )
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
-    assert response.content.startswith(b"\\xef\\xbb\\xbf")
+    assert response.content.startswith(b"\xef\xbb\xbf")
     rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
     assert len(rows) == 1
     row = rows[0]
