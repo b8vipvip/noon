@@ -116,3 +116,100 @@ def test_copy_and_checksum_verification_failure_rolls_back_schema_and_rows(tmp_p
         assert inspect(target).get_table_names() == []
     finally:
         target.dispose()
+
+@pytest.fixture
+def postgres_target_url():
+    import os
+    import uuid
+    from sqlalchemy import create_engine
+    from sqlalchemy.engine import make_url
+
+    base_url = os.getenv("TEST_POSTGRES_URL")
+    if not base_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured")
+    schema = "migration_ci_" + uuid.uuid4().hex[:16]
+    admin = create_engine(base_url, pool_pre_ping=True)
+    with admin.begin() as connection:
+        connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    scoped_url = make_url(base_url).update_query_dict({"options": f"-csearch_path={schema}"})
+    try:
+        yield scoped_url.render_as_string(hide_password=False)
+    finally:
+        with admin.begin() as connection:
+            connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        admin.dispose()
+
+
+def test_full_sqlite_to_postgres_migration_preserves_rows_and_advances_sequence(
+    tmp_path, monkeypatch, capsys, postgres_target_url
+):
+    import json
+    import sys
+
+    source = tmp_path / "source.sqlite3"
+    connection = sqlite3.connect(source)
+    connection.execute(
+        "CREATE TABLE sample (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT NOT NULL, payload BLOB)"
+    )
+    connection.executemany(
+        "INSERT INTO sample(value, payload) VALUES (?, ?)",
+        [("one", b"first"), ("two", b"second")],
+    )
+    connection.commit()
+    connection.close()
+
+    monkeypatch.setattr(sys, "argv", [
+        "migrate_sqlite_to_postgres", "--source", f"sqlite:///{source}",
+        "--target", postgres_target_url, "--backup-dir", str(tmp_path / "backups"),
+    ])
+    from scripts.migrate_sqlite_to_postgres import main
+    assert main() == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["result"] == "copied_and_verified_source_preserved"
+    assert report["tables"]["sample"]["verified"] is True
+    assert report["tables"]["sample"]["source_rows"] == 2
+
+    from sqlalchemy import create_engine, text
+    target = create_engine(postgres_target_url, pool_pre_ping=True)
+    try:
+        with target.begin() as connection:
+            rows = connection.execute(text("SELECT id, value, payload FROM sample ORDER BY id")).all()
+            assert [(row.id, row.value, bytes(row.payload)) for row in rows] == [
+                (1, "one", b"first"), (2, "two", b"second")
+            ]
+            next_id = connection.execute(
+                text("INSERT INTO sample(value, payload) VALUES ('three', :payload) RETURNING id"),
+                {"payload": b"third"},
+            ).scalar_one()
+            assert next_id == 3
+    finally:
+        target.dispose()
+
+    source_connection = sqlite3.connect(source)
+    try:
+        assert source_connection.execute("SELECT COUNT(*) FROM sample").fetchone()[0] == 2
+    finally:
+        source_connection.close()
+
+
+def test_postgres_transaction_rolls_back_schema_and_rows_on_checksum_mismatch(
+    tmp_path, postgres_target_url
+):
+    from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, inspect
+    from scripts.migrate_sqlite_to_postgres import checksum_rows, copy_and_verify
+
+    metadata = MetaData()
+    table = Table("rollback_records", metadata,
+        Column("id", Integer, primary_key=True),
+        Column("value", String, nullable=False))
+    target = create_engine(postgres_target_url, pool_pre_ping=True)
+    report = {"tables": {"rollback_records": {
+        "source_rows": 1, "source_sha256": checksum_rows([{"id": 1, "value": "expected"}])
+    }}}
+    try:
+        with pytest.raises(RuntimeError, match="Verification failed"):
+            copy_and_verify([table], {"rollback_records": [{"id": 1, "value": "different"}]},
+                            target, 100, report)
+        assert "rollback_records" not in inspect(target).get_table_names()
+    finally:
+        target.dispose()
