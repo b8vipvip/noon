@@ -210,7 +210,7 @@ def worker_claim_candidates_query(stale_before: datetime):
     return select(Task).where(
         (Task.status == "approved") |
         ((Task.status == "running") & (Task.claimed_at < stale_before))
-    ).order_by(Task.id.asc()).limit(20).with_for_update(skip_locked=True)
+    ).order_by(Task.id.asc()).limit(1).with_for_update(skip_locked=True)
 
 
 @app.post("/api/v1/worker/claim", dependencies=[Depends(require_worker)])
