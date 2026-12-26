@@ -399,6 +399,20 @@ class SupplierQuoteProfitPreviewInput(BaseModel):
     vat_rate: Decimal | None = Field(default=None, ge=0, le=1, max_digits=8, decimal_places=6)
 
 
+class PurchaseOrderLandedProfitPreviewInput(BaseModel):
+    country: str = Field(default="sa", pattern=r"^(sa|ae)$")
+    selling_price: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
+    exchange_rate_to_market: Decimal = Field(gt=0, max_digits=14, decimal_places=8)
+    fx_note: str = Field(min_length=3, max_length=200)
+    referral_fee_rate: Decimal = Field(default=Decimal("0.15"), ge=0, le=1, max_digits=8, decimal_places=6)
+    fulfilment_fee: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    storage_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    advertising_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    return_reserve: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    other_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    vat_rate: Decimal | None = Field(default=None, ge=0, le=1, max_digits=8, decimal_places=6)
+
+
 class ProductCreate(BaseModel):
     sku: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     name: str = Field(min_length=2, max_length=180)
@@ -638,6 +652,68 @@ def preview_supplier_quote_profit(quote_id: int, body: SupplierQuoteProfitPrevie
         "supplier_id": quote.supplier_id, "product_id": product.id, "sku": product.sku,
         "profit_preview": result,
         "workflow_boundary": "CALCULATION_ONLY; does not approve quote, create purchase order or place order"
+    }
+
+
+
+
+@app.post("/api/v1/purchase-order-lines/{line_id}/landed-profit-preview", dependencies=[Depends(require_admin)])
+def preview_purchase_order_landed_profit(line_id: int, body: PurchaseOrderLandedProfitPreviewInput,
+                                          db: Session = Depends(get_db)):
+    line = db.get(PurchaseOrderLine, line_id)
+    if line is None:
+        raise HTTPException(status_code=404, detail="采购单明细不存在")
+    order = db.get(PurchaseOrder, line.purchase_order_id)
+    product = db.get(Product, line.product_id)
+    if order is None or product is None:
+        raise HTTPException(status_code=404, detail="采购单或关联商品不存在")
+    if line.landed_costed_quantity <= 0:
+        raise HTTPException(status_code=409, detail="该采购明细尚无已确认的到岸成本分摊，不能进行到岸利润测算")
+    allocations = db.scalars(
+        select(PurchaseOrderLandedCostLine).where(
+            PurchaseOrderLandedCostLine.purchase_order_line_id == line_id
+        ).order_by(PurchaseOrderLandedCostLine.id)
+    ).all()
+    allocated_quantity = sum(item.quantity for item in allocations)
+    if allocated_quantity != line.landed_costed_quantity:
+        raise HTTPException(status_code=409, detail={
+            "code": "LANDED_COST_LEDGER_QUANTITY_MISMATCH",
+            "message": "到岸成本分摊明细与采购单已计价数量不一致，需先完成对账"
+        })
+    landed_total = sum((item.landed_total for item in allocations), Decimal("0"))
+    landed_unit_cost = (landed_total / Decimal(allocated_quantity)).quantize(Decimal("0.0001"))
+    market_currency = "SAR" if body.country == "sa" else "AED"
+    converted_cost = (landed_unit_cost * body.exchange_rate_to_market).quantize(Decimal("0.0001"))
+    scenario = ProfitScenarioInput(
+        name=f"PO {order.order_no} landed-cost preview", sku=product.sku,
+        country=body.country, selling_price=body.selling_price,
+        purchase_cost=converted_cost, inbound_shipping_cost=Decimal("0"),
+        customs_cost=Decimal("0"), referral_fee_rate=body.referral_fee_rate,
+        fulfilment_fee=body.fulfilment_fee, storage_cost=body.storage_cost,
+        advertising_cost=body.advertising_cost, return_reserve=body.return_reserve,
+        other_cost=body.other_cost, vat_rate=body.vat_rate
+    )
+    result = _profit_result(scenario)
+    result["purchase_cost_from_landed_cost"] = {
+        "purchase_order_id": order.id, "order_no": order.order_no,
+        "purchase_order_line_id": line.id, "costed_quantity": allocated_quantity,
+        "order_currency": order.currency, "landed_total": _money(landed_total),
+        "landed_unit_cost": str(landed_unit_cost),
+        "exchange_rate_to_market": str(body.exchange_rate_to_market),
+        "market_currency": market_currency, "converted_unit_cost": str(converted_cost),
+        "fx_note": body.fx_note,
+        "allocation_ids": sorted({item.allocation_id for item in allocations})
+    }
+    result["assumptions"].append(
+        "Landed unit cost comes from recorded immutable purchase-order allocations; uncosted received units are excluded."
+    )
+    result["assumptions"].append(
+        "The supplied exchange rate and note are user-entered assumptions, not a live FX quote; refresh them before a purchase decision."
+    )
+    return {
+        "purchase_order_id": order.id, "purchase_order_line_id": line.id,
+        "sku": product.sku, "profit_preview": result,
+        "workflow_boundary": "CALCULATION_ONLY; does not save a profit scenario, approve procurement, or place an order"
     }
 
 
