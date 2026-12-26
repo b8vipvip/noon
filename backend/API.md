@@ -189,3 +189,10 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - Each successful `POST /api/v1/worker/claim` response includes a fresh 32-character lowercase hexadecimal `claim_token`.
 - Heartbeat, log, complete, and fail request bodies must include `worker_id` and the exact claim token returned for that execution attempt. A stale token returns HTTP 409 even when the same worker_id has reclaimed the task.
 - The token rotates on every successful claim/reclaim. The existing tasks table receives an additive nullable column; historical rows are unchanged. Deploy the API and matching worker runner together.
+
+
+## SQLite -> PostgreSQL migration safety
+- The migration helper creates a collision-safe online SQLite backup and runs `PRAGMA quick_check` before reading it.
+- Preflight rejects a target containing tables or views (and materialized views where the dialect exposes them).
+- Target schema creation, batched inserts, PostgreSQL sequence alignment, and row-count/SHA-256 verification run in one transaction. A verification mismatch rolls back target DDL and rows, leaving the target safe to retry.
+- `--dry-run` writes no target data. Production cutover, application URL change, maintenance window, and rollback remain separate operator-approved steps.

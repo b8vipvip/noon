@@ -59,17 +59,90 @@ def sqlite_file_path(url: str) -> Path:
 
 
 def make_backup(source: Path, backup_dir: Path) -> Path:
+    """Create a collision-safe online backup and verify SQLite integrity."""
     backup_dir.mkdir(parents=True, exist_ok=True)
-    backup = backup_dir / f"{source.stem}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.sqlite3"
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup = backup_dir / f"{source.stem}-{stamp}.sqlite3"
+    # Exclusive creation prevents same-second/concurrent runs from silently
+    # replacing a previous recovery point.
+    with backup.open("xb"):
+        pass
     src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
     dst = sqlite3.connect(str(backup))
     try:
         src.backup(dst)
-    finally:
+        integrity = dst.execute("PRAGMA quick_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise RuntimeError(f"SQLite backup integrity check failed: {integrity!r}")
+    except Exception:
+        dst.close()
+        src.close()
+        backup.unlink(missing_ok=True)
+        raise
+    else:
         dst.close()
         src.close()
     shutil.copystat(source, backup)
     return backup
+
+
+def assert_empty_target(target_engine) -> None:
+    """Refuse targets containing tables or views; never merge into unknown state."""
+    inspector = inspect(target_engine)
+    existing = set(inspector.get_table_names()) | set(inspector.get_view_names())
+    get_materialized = getattr(inspector, "get_materialized_view_names", None)
+    if callable(get_materialized):
+        try:
+            existing.update(get_materialized())
+        except NotImplementedError:
+            # Some SQLAlchemy dialects expose the inspector method but do not
+            # implement materialized views (for example SQLite).
+            pass
+    if existing:
+        raise RuntimeError(
+            "Target database is not empty; refusing to overwrite: "
+            + ", ".join(sorted(existing))
+        )
+
+
+def copy_and_verify(tables, source_data, target_engine, batch_size, report) -> None:
+    """Create schema, copy rows and verify checksums in one target transaction."""
+    with target_engine.begin() as dst:
+        metadata = tables[0].metadata if tables else MetaData()
+        metadata.create_all(bind=dst)
+        for table in tables:
+            rows = source_data[table.name]
+            for offset in range(0, len(rows), batch_size):
+                dst.execute(table.insert(), rows[offset:offset + batch_size])
+
+        # Preserve integer primary-key counters after explicit ID inserts.
+        if target_engine.dialect.name == "postgresql":
+            preparer = target_engine.dialect.identifier_preparer
+            for table in tables:
+                pk = list(table.primary_key.columns)
+                if len(pk) == 1 and str(pk[0].type).upper().startswith("INTEGER"):
+                    table_name = preparer.quote(table.name)
+                    column_name = preparer.quote(pk[0].name)
+                    dst.execute(text(
+                        "SELECT setval(pg_get_serial_sequence(:table_name, :column_name), "
+                        "COALESCE((SELECT MAX(" + column_name + ") FROM " + table_name +
+                        "), 1), EXISTS(SELECT 1 FROM " + table_name + "))"
+                    ), {"table_name": table.name, "column_name": pk[0].name})
+
+        # Verification occurs before COMMIT. Any mismatch raises and rolls back
+        # both PostgreSQL DDL and inserted rows, leaving the target retryable.
+        for table in tables:
+            rows = [dict(row) for row in dst.execute(select(table)).mappings().all()]
+            expected = report["tables"][table.name]
+            actual_hash = checksum_rows(rows)
+            expected["target_rows"] = len(rows)
+            expected["target_sha256"] = actual_hash
+            expected["verified"] = (
+                len(rows) == expected["source_rows"]
+                and actual_hash == expected["source_sha256"]
+            )
+            if not expected["verified"]:
+                raise RuntimeError(f"Verification failed for table {table.name}")
 
 
 def main() -> int:
@@ -118,55 +191,17 @@ def main() -> int:
                     "source_sha256": checksum_rows(rows),
                 }
 
-        target_inspector = inspect(target_engine)
-        existing = set(target_inspector.get_table_names())
-        if existing:
-            raise SystemExit(
-                "Target database is not empty; refusing to overwrite: "
-                + ", ".join(sorted(existing))
-            )
+        try:
+            assert_empty_target(target_engine)
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
 
         if args.dry_run:
             report["result"] = "preflight_ok_no_target_writes"
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
 
-        with target_engine.begin() as dst:
-            # PostgreSQL DDL is transactional: schema creation and data copy
-            # roll back together if any insert fails.
-            metadata.create_all(bind=dst)
-            for table in tables:
-                rows = source_data[table.name]
-                for offset in range(0, len(rows), args.batch_size):
-                    dst.execute(table.insert(), rows[offset:offset + args.batch_size])
-
-            # Preserve integer primary-key counters after explicit ID inserts.
-            if target_engine.dialect.name == "postgresql":
-                for table in tables:
-                    pk = list(table.primary_key.columns)
-                    if len(pk) == 1 and str(pk[0].type).upper().startswith("INTEGER"):
-                        dst.execute(text(
-                            "SELECT setval(pg_get_serial_sequence(:table_name, :column_name), "
-                            "COALESCE((SELECT MAX(" + pk[0].name + ") FROM " +
-                            target_engine.dialect.identifier_preparer.quote(table.name) +
-                            "), 1), EXISTS(SELECT 1 FROM " +
-                            target_engine.dialect.identifier_preparer.quote(table.name) + "))"
-                        ), {"table_name": table.name, "column_name": pk[0].name})
-
-        with target_engine.connect() as dst:
-            for table in tables:
-                rows = [dict(row) for row in dst.execute(select(table)).mappings().all()]
-                expected = report["tables"][table.name]
-                actual_hash = checksum_rows(rows)
-                expected["target_rows"] = len(rows)
-                expected["target_sha256"] = actual_hash
-                expected["verified"] = (
-                    len(rows) == expected["source_rows"]
-                    and actual_hash == expected["source_sha256"]
-                )
-                if not expected["verified"]:
-                    raise RuntimeError(f"Verification failed for table {table.name}")
-
+        copy_and_verify(tables, source_data, target_engine, args.batch_size, report)
         report["result"] = "copied_and_verified_source_preserved"
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
