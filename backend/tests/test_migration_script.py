@@ -213,3 +213,28 @@ def test_postgres_transaction_rolls_back_schema_and_rows_on_checksum_mismatch(
         assert "rollback_records" not in inspect(target).get_table_names()
     finally:
         target.dispose()
+
+def test_sqlite_reflected_blob_and_datetime_types_are_portable_to_postgres(tmp_path):
+    from sqlalchemy import DateTime, LargeBinary, MetaData, create_engine
+    from sqlalchemy.schema import CreateTable
+    from scripts.migrate_sqlite_to_postgres import normalize_reflected_types
+
+    source = tmp_path / "types.sqlite3"
+    connection = sqlite3.connect(source)
+    connection.execute("CREATE TABLE typed_values (id INTEGER PRIMARY KEY, payload BLOB, created_at DATETIME)")
+    connection.close()
+    engine = create_engine(f"sqlite:///{source}")
+    metadata = MetaData()
+    try:
+        metadata.reflect(bind=engine)
+        normalize_reflected_types(metadata)
+        columns = metadata.tables["typed_values"].c
+        assert isinstance(columns.payload.type, LargeBinary)
+        assert isinstance(columns.created_at.type, DateTime)
+        from sqlalchemy.dialects import postgresql
+        ddl = str(CreateTable(metadata.tables["typed_values"]).compile(dialect=postgresql.dialect())).upper()
+        assert "BYTEA" in ddl
+        assert " BLOB" not in ddl
+        assert "TIMESTAMP" in ddl
+    finally:
+        engine.dispose()
