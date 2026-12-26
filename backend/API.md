@@ -130,3 +130,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - Plans in `handed_over` or `receiving` are no longer counted as local reservations because their units have been deducted from local stock. This prevents double counting.
 - If stock changed after readiness approval, handover is rejected with `FBN_HANDOVER_STOCK_CHANGED`; the operator must reconcile stock and retry.
 - The movement records transfer out of local stock only. GRN accepted/rejected/unidentified quantities remain a separate reconciliation record and do not automatically alter local inventory again.
+
+
+## SKU-level stock concurrency
+- FBN handover locks all affected product rows in ascending product ID order before reading stock and posting outbound movements. Manual inventory-adjustment approval acquires the same product-row lock before validating the resulting stock.
+- On PostgreSQL, these `SELECT ... FOR UPDATE` locks serialize competing local stock mutations for the same SKU and reduce cross-plan over-allocation/deadlock risk. All stock-changing workflows must follow this lock order to preserve the guarantee.
+- SQLite does not implement row-level `FOR UPDATE`; SQLite tests cover sequential business invariants only. Production concurrency guarantees require PostgreSQL and the shared lock discipline.

@@ -483,3 +483,53 @@ def test_fbn_handover_rechecks_stock_before_committing_ledger_movement(client):
     assert denied.json()["detail"]["code"] == "FBN_HANDOVER_STOCK_CHANGED"
     after = client.get("/api/v1/inventory/movements", headers=headers(), params={"product_id": product["id"]}).json()
     assert not any(row["movement_type"] == "fbn_handover" for row in after["items"])
+
+
+
+def test_fbn_handover_and_manual_adjustment_share_stock_guard(client):
+    product = make_product(client, "FBN-LOCK-SKU")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-LOCK-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-LOCK-001", "lines": [{"product_id": product["id"], "quantity": 4}]
+    }).json()
+    for status, extra in [("ready_for_seller_lab", {}),
+                          ("seller_lab_created", {"seller_lab_asn_ref": "ASN-LOCK-001"})]:
+        response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert response.status_code == 200, response.text
+    adjustment = client.post("/api/v1/inventory/adjustments", headers=headers(), json={
+        "adjustment_no": "FBN-LOCK-LOSS", "product_id": product["id"],
+        "quantity_delta": -2, "reason": "Counted shortage"
+    }).json()
+    handed_over = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert handed_over.status_code == 200, handed_over.text
+    approval = client.post(f"/api/v1/inventory/adjustments/{adjustment['id']}/approve", headers=headers())
+    assert approval.status_code == 409
+    inventory = client.get("/api/v1/inventory/movements", headers=headers(), params={"product_id": product["id"]}).json()
+    assert sum(row["quantity_delta"] for row in inventory["items"]) == 1
+
+
+def test_manual_adjustment_before_handover_blocks_insufficient_fbn_transfer(client):
+    product = make_product(client, "FBN-LOCK-REVERSE")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-LOCK-REVERSE-SEED")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-LOCK-REVERSE-001", "lines": [{"product_id": product["id"], "quantity": 4}]
+    }).json()
+    for status, extra in [("ready_for_seller_lab", {}),
+                          ("seller_lab_created", {"seller_lab_asn_ref": "ASN-LOCK-REVERSE"})]:
+        response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert response.status_code == 200, response.text
+    adjustment = client.post("/api/v1/inventory/adjustments", headers=headers(), json={
+        "adjustment_no": "FBN-LOCK-REVERSE-LOSS", "product_id": product["id"],
+        "quantity_delta": -2, "reason": "Counted shortage before handover"
+    }).json()
+    approved = client.post(f"/api/v1/inventory/adjustments/{adjustment['id']}/approve", headers=headers())
+    assert approved.status_code == 200
+    handed_over = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert handed_over.status_code == 409
+    assert handed_over.json()["detail"]["code"] == "FBN_HANDOVER_STOCK_CHANGED"
+    inventory = client.get("/api/v1/inventory/movements", headers=headers(), params={"product_id": product["id"]}).json()
+    assert sum(row["quantity_delta"] for row in inventory["items"]) == 3
