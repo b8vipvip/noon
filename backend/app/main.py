@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnGrnUnidentifiedResolution, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1392,6 +1392,14 @@ class FbnGrnReconciliationCreate(BaseModel):
     lines: list[FbnGrnLineInput] = Field(min_length=1, max_length=100)
 
 
+class FbnGrnUnidentifiedResolutionInput(BaseModel):
+    resolution_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    product_id: int = Field(gt=0)
+    outcome: str = Field(pattern=r"^(identified_accepted|identified_rejected)$")
+    quantity: int = Field(gt=0, le=100000)
+    notes: str | None = Field(default=None, max_length=500)
+
+
 class FbnRejectedReturnLineInput(BaseModel):
     product_id: int = Field(gt=0)
     quantity: int = Field(gt=0, le=100000)
@@ -1668,6 +1676,69 @@ def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
             "accepted_quantity": row.accepted_quantity, "rejected_quantity": row.rejected_quantity,
             "unidentified_quantity": row.unidentified_quantity, "notes": row.notes
         } for row in rows]
+    }
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/grn-unidentified-resolutions",
+            dependencies=[Depends(require_admin)])
+def resolve_fbn_grn_unidentified(plan_id: int, body: FbnGrnUnidentifiedResolutionInput,
+                                 db: Session = Depends(get_db)):
+    plan = db.scalar(select(FbnInboundPlan).where(
+        FbnInboundPlan.id == plan_id).with_for_update())
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    if plan.status not in ("receiving", "grn_completed"):
+        raise HTTPException(status_code=409, detail="只有 receiving/grn_completed 状态可以处理未识别数量")
+    row = db.scalar(select(FbnGrnReconciliationLine).where(
+        FbnGrnReconciliationLine.plan_id == plan_id,
+        FbnGrnReconciliationLine.product_id == body.product_id
+    ).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail="该商品没有对应的 GRN 对账行")
+    key = f"fbn-grn-resolution:{plan_id}:{body.product_id}:{body.resolution_ref}"
+    existing = db.scalar(select(FbnGrnUnidentifiedResolution).where(
+        FbnGrnUnidentifiedResolution.idempotency_key == key))
+    if existing is not None:
+        if existing.outcome == body.outcome and existing.quantity == body.quantity:
+            return {
+                "plan_id": plan_id, "product_id": body.product_id,
+                "resolution_ref": body.resolution_ref, "outcome": existing.outcome,
+                "quantity": existing.quantity, "already_recorded": True,
+                "remaining_unidentified": row.unidentified_quantity
+            }
+        raise HTTPException(status_code=409, detail="处理编号已用于不同结果或数量")
+    if body.quantity > row.unidentified_quantity:
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_GRN_RESOLUTION_EXCEEDS_UNIDENTIFIED",
+            "message": "处理数量不能超过该 SKU 当前未识别数量",
+            "product_id": body.product_id,
+            "unidentified_quantity": row.unidentified_quantity,
+            "requested": body.quantity
+        })
+    row.unidentified_quantity -= body.quantity
+    if body.outcome == "identified_accepted":
+        row.accepted_quantity += body.quantity
+    else:
+        row.rejected_quantity += body.quantity
+    resolution = FbnGrnUnidentifiedResolution(
+        plan_id=plan_id, product_id=body.product_id,
+        resolution_ref=body.resolution_ref, outcome=body.outcome,
+        quantity=body.quantity, idempotency_key=key, notes=body.notes
+    )
+    db.add(resolution)
+    audit(db, None, "fbn.grn_unidentified.resolved", plan.status, plan.status, {
+        "plan_id": plan_id, "plan_no": plan.plan_no, "product_id": body.product_id,
+        "resolution_ref": body.resolution_ref, "outcome": body.outcome,
+        "quantity": body.quantity, "remaining_unidentified": row.unidentified_quantity
+    })
+    db.commit()
+    return {
+        "plan_id": plan_id, "product_id": body.product_id,
+        "resolution_ref": body.resolution_ref, "outcome": body.outcome,
+        "quantity": body.quantity, "already_recorded": False,
+        "accepted_quantity": row.accepted_quantity,
+        "rejected_quantity": row.rejected_quantity,
+        "remaining_unidentified": row.unidentified_quantity
     }
 
 
