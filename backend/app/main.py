@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1081,6 +1081,18 @@ class FbnInboundPlanTransition(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class FbnGrnLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    accepted_quantity: int = Field(ge=0, le=100000)
+    rejected_quantity: int = Field(ge=0, le=100000)
+    unidentified_quantity: int = Field(ge=0, le=100000)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class FbnGrnReconciliationCreate(BaseModel):
+    lines: list[FbnGrnLineInput] = Field(min_length=1, max_length=100)
+
+
 def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
     lines = db.scalars(select(FbnInboundPlanLine).where(
         FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
@@ -1142,6 +1154,68 @@ def get_fbn_inbound_plan(plan_id: int, db: Session = Depends(get_db)):
     return _fbn_plan_dict(db, plan)
 
 
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/grn-reconciliation", status_code=201, dependencies=[Depends(require_admin)])
+def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    if plan.status != "receiving":
+        raise HTTPException(status_code=409, detail="只有 receiving 状态的入仓计划可以登记 GRN 对账")
+    if db.scalar(select(FbnGrnReconciliationLine.id).where(FbnGrnReconciliationLine.plan_id == plan_id)):
+        raise HTTPException(status_code=409, detail="该入仓计划已登记 GRN 对账，不允许重复提交")
+    plan_lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id)).all()
+    expected = {line.product_id: line.quantity for line in plan_lines}
+    submitted = [line.product_id for line in body.lines]
+    if len(set(submitted)) != len(submitted) or set(submitted) != set(expected):
+        raise HTTPException(status_code=422, detail="GRN 对账必须且只能包含入仓计划中的每个 SKU 一次")
+    records = []
+    for line in body.lines:
+        planned = expected[line.product_id]
+        accounted = line.accepted_quantity + line.rejected_quantity + line.unidentified_quantity
+        if accounted != planned:
+            raise HTTPException(status_code=422, detail=f"商品 {line.product_id} 的接收、拒收及未识别数量之和必须等于计划数量 {planned}")
+        records.append(FbnGrnReconciliationLine(
+            plan_id=plan_id, product_id=line.product_id, planned_quantity=planned,
+            accepted_quantity=line.accepted_quantity, rejected_quantity=line.rejected_quantity,
+            unidentified_quantity=line.unidentified_quantity, notes=line.notes
+        ))
+    db.add_all(records)
+    audit(db, None, "fbn.grn_reconciliation.created", "receiving", "receiving", {
+        "plan_id": plan_id, "plan_no": plan.plan_no, "line_count": len(records),
+        "accepted_units": sum(row.accepted_quantity for row in records),
+        "rejected_units": sum(row.rejected_quantity for row in records),
+        "unidentified_units": sum(row.unidentified_quantity for row in records)
+    })
+    db.commit()
+    return get_fbn_grn_reconciliation(plan_id, db)
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/grn-reconciliation", dependencies=[Depends(require_admin)])
+def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    rows = db.scalars(select(FbnGrnReconciliationLine).where(
+        FbnGrnReconciliationLine.plan_id == plan_id).order_by(FbnGrnReconciliationLine.id)).all()
+    return {
+        "plan_id": plan_id, "plan_no": plan.plan_no, "status": plan.status,
+        "complete": bool(rows) and len(rows) == len(db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan_id)).all()),
+        "totals": {
+            "planned": sum(row.planned_quantity for row in rows),
+            "accepted": sum(row.accepted_quantity for row in rows),
+            "rejected": sum(row.rejected_quantity for row in rows),
+            "unidentified": sum(row.unidentified_quantity for row in rows),
+        },
+        "lines": [{
+            "product_id": row.product_id, "planned_quantity": row.planned_quantity,
+            "accepted_quantity": row.accepted_quantity, "rejected_quantity": row.rejected_quantity,
+            "unidentified_quantity": row.unidentified_quantity, "notes": row.notes
+        } for row in rows]
+    }
+
+
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/transition", dependencies=[Depends(require_admin)])
 def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db: Session = Depends(get_db)):
     plan = db.get(FbnInboundPlan, plan_id)
@@ -1180,6 +1254,16 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
             })
     if body.status == "seller_lab_created" and not (body.seller_lab_asn_ref or "").strip():
         raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
+    if body.status == "grn_completed":
+        expected_count = db.scalar(select(func.count(FbnInboundPlanLine.id)).where(
+            FbnInboundPlanLine.plan_id == plan_id)) or 0
+        actual_count = db.scalar(select(func.count(FbnGrnReconciliationLine.id)).where(
+            FbnGrnReconciliationLine.plan_id == plan_id)) or 0
+        if expected_count == 0 or actual_count != expected_count:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_GRN_RECONCILIATION_REQUIRED",
+                "message": "GRN 完成前必须登记所有 SKU 的接收、拒收和未识别数量"
+            })
     before = plan.status
     plan.status = body.status
     if body.seller_lab_asn_ref:
