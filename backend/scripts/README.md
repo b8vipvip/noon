@@ -7,7 +7,7 @@ This tool is deliberately non-destructive. It never deletes or edits the SQLite 
 - Creates a SQLite online backup before reading source data.
 - Refuses any target that already contains tables.
 - Supports bounded batches (1–5000 rows).
-- Verifies every copied table using row counts and deterministic SHA-256 checksums.
+- Reads from the completed SQLite online backup as a stable snapshot, not from the live database after backup creation.\n- Verifies every copied table using row counts and order-independent deterministic SHA-256 checksums.
 - Preserves integer primary-key sequence counters.
 - Does not switch the live API or stop services.
 - If verification fails, keep the API on SQLite and investigate; the source and backup remain available.

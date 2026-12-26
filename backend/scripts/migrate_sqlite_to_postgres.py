@@ -38,10 +38,14 @@ def normalize(value: Any) -> Any:
 
 
 def checksum_rows(rows: list[dict[str, Any]]) -> str:
+    """Hash canonical row values independent of database return order."""
+    encoded_rows = [
+        json.dumps(normalize(row), ensure_ascii=False, sort_keys=True,
+                   separators=(",", ":")).encode("utf-8")
+        for row in rows
+    ]
     digest = hashlib.sha256()
-    for row in rows:
-        encoded = json.dumps(normalize(row), ensure_ascii=False, sort_keys=True,
-                             separators=(",", ":")).encode("utf-8")
+    for encoded in sorted(encoded_rows):
         digest.update(len(encoded).to_bytes(8, "big"))
         digest.update(encoded)
     return digest.hexdigest()
@@ -87,7 +91,10 @@ def main() -> int:
         raise SystemExit(f"SQLite source file not found: {source_path}")
 
     backup = make_backup(source_path, Path(args.backup_dir))
-    source_engine = create_engine(args.source, pool_pre_ping=True)
+    # Read from the completed online backup, not the live SQLite file. This
+    # makes every table part of one stable snapshot even if the application
+    # resumes writes after the backup has finished.
+    source_engine = create_engine(f"sqlite:///{backup}", pool_pre_ping=True)
     target_engine = create_engine(args.target, pool_pre_ping=True)
     metadata = MetaData()
     try:
@@ -124,8 +131,10 @@ def main() -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
 
-        metadata.create_all(target_engine)
         with target_engine.begin() as dst:
+            # PostgreSQL DDL is transactional: schema creation and data copy
+            # roll back together if any insert fails.
+            metadata.create_all(bind=dst)
             for table in tables:
                 rows = source_data[table.name]
                 for offset in range(0, len(rows), args.batch_size):
