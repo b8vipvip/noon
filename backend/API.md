@@ -149,3 +149,10 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - Inputs include currency (SAR/AED/CNY), SKU quantities, purchase unit cost and shared shipping/customs/handling costs. Shared costs may be allocated by purchase value, quantity or total SKU weight.
 - Every shared-cost component is allocated in cents using the largest-remainder method, so per-SKU allocations exactly reconcile to the submitted total even when fractional shares occur. Weight allocation requires a positive unit weight for every SKU; value allocation requires a positive aggregate purchase value.
 - The result includes per-SKU allocated components, landed total and landed unit cost. VAT recoverability, insurance and tax/accounting treatment remain explicit assumptions and are not inferred.
+
+
+## FBN rejected-goods physical return
+- `POST /api/v1/fbn/inbound-plans/{plan_id}/rejected-returns` records rejected units only after a GRN reconciliation exists and the goods have physically returned to the seller.
+- Each request has a unique `return_ref` and one or more unique plan SKUs. Returned quantities across all references cannot exceed the SKU's GRN rejected quantity.
+- The endpoint locks product rows in ascending ID order, writes positive inventory movements with deterministic idempotency keys and audits the receipt. Replaying the same return reference and exact SKU quantities returns `already_recorded=true` without double-crediting stock; reusing a reference with different content returns 409.
+- Merely recording GRN rejection does not increase local inventory. This endpoint is the explicit physical-return confirmation boundary.
