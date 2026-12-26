@@ -1632,7 +1632,7 @@ def test_fbn_grn_reconciliation_csv_closes_resolution_and_rejected_return_loop(c
         headers=headers()
     )
     assert response.status_code == 200
-    assert response.content.startswith(b"\\xef\\xbb\\xbf")
+    assert response.content.startswith(b"\xef\xbb\xbf")
     row = next(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
     assert row["accepted_quantity"] == "3"
     assert row["rejected_quantity"] == "1"
