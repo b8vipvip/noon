@@ -243,3 +243,8 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/reports/fbn-warehouse-snapshot-delta.csv` exports each selected snapshot against the immediately preceding snapshot for the same market, including current and previous quantities and SKU deltas.
 - Optional `country` and `snapshot_id` filters can be combined. Unknown snapshots return 404; invalid market values, non-positive IDs, or mismatched market filters return 422.
 - Missing SKUs are explicitly marked `not_listed_in_current_snapshot`; their quantities and deltas remain blank and are never interpreted as zero. This is a read-only reconciliation aid, not a live Noon balance.
+
+## Purchase-order landed-cost readiness
+- `GET /api/v1/purchase-orders/{order_id}/landed-cost-readiness` reconciles ordered, received, and landed-costed quantities for each purchase-order line.
+- Reports unreceived and received-but-uncosted units separately, lists immutable allocation references, weighted landed unit cost, and overall landed-cost coverage.
+- The endpoint is read-only; it does not create or modify allocations, receipts, inventory, or profit scenarios. Unknown purchase orders return 404.
