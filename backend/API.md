@@ -117,3 +117,9 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `POST /api/v1/purchase-orders/{id}/cancel` cancels draft purchase orders only. Approved, partially received, received or already-cancelled orders return HTTP 409. Cancellation is audited and never writes inventory movements.
 - Purchase order creation rejects duplicate product lines; combine quantities for the same SKU into one line.
 - `GET /api/v1/reports/purchase-orders.csv` now includes remaining quantity, received value and remaining value per SKU line. Values use the purchase order currency and do not convert FX.
+
+
+## FBN local readiness preflight
+- `GET /api/v1/fbn/inbound-plans/{id}/readiness` returns a read-only per-SKU readiness report including dimensions/PBarcode, on-hand quantity, quantities committed by other active local FBN plans and available quantity for this plan.
+- Transitioning a plan to `ready_for_seller_lab` uses the same calculation and rejects plans whose available local stock is insufficient. Active local plans in `ready_for_seller_lab`, `seller_lab_created`, `handed_over` or `receiving` states are counted as commitments.
+- This is a local planning guard, not a reservation in Noon Seller Lab and not a guarantee of physical warehouse stock. Concurrent plan approvals still require transactional serialization before production use.
