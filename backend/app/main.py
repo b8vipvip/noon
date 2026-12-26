@@ -1728,6 +1728,9 @@ def _fbn_snapshot_delta(db: Session, snapshot: FbnWarehouseSnapshot) -> dict[str
 @app.post("/api/v1/fbn/warehouse-snapshots", status_code=201, dependencies=[Depends(require_admin)])
 def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, db: Session = Depends(get_db)):
     snapshot_ref = body.snapshot_ref.strip()
+    source_ref = body.source_ref.strip()
+    if not snapshot_ref or not source_ref:
+        raise HTTPException(status_code=422, detail="快照编号和来源引用不能为空")
     if db.scalar(select(FbnWarehouseSnapshot.id).where(
         FbnWarehouseSnapshot.snapshot_ref == snapshot_ref
     )):
@@ -1754,11 +1757,11 @@ def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, db: Session 
                 "code": "FBN_SNAPSHOT_MUST_BE_NEWER",
                 "message": "新快照时间必须晚于该市场最近一次快照；历史补录请先走专门的校正流程",
                 "latest_snapshot_ref": latest.snapshot_ref,
-                "latest_as_of": latest.as_of
+                "latest_as_of": latest.as_of.isoformat() if latest.as_of else None
             })
     snapshot = FbnWarehouseSnapshot(
         snapshot_ref=snapshot_ref, country=body.country, as_of=as_of,
-        source_ref=body.source_ref.strip(), notes=body.notes
+        source_ref=source_ref, notes=body.notes
     )
     db.add(snapshot)
     db.flush()
