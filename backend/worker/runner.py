@@ -51,11 +51,16 @@ def main():
                 STOP.wait(poll_seconds)
                 continue
             task_id = int(task["id"])
+            claim_token = str(task.get("claim_token") or "")
+            if len(claim_token) != 32:
+                log.error("claim response missing fencing token task_id=%s", task_id)
+                STOP.wait(poll_seconds)
+                continue
             task_type = str(task["task_type"])
             payload = task.get("payload") or {}
             try:
                 client.post(f"/api/v1/worker/tasks/{task_id}/logs",
-                            json={"worker_id": worker_id, "event_code": "TASK_STARTED",
+                            json={"worker_id": worker_id, "claim_token": claim_token, "event_code": "TASK_STARTED",
                                   "message": "Worker 已领取并开始处理任务"})
             except httpx.HTTPError:
                 log.warning("could not append start log task_id=%s", task_id)
@@ -65,7 +70,7 @@ def main():
                 interval = max(20, min(lease_seconds // 3, 120))
                 while not heartbeat_stop.wait(interval) and not STOP.is_set():
                     try:
-                        r = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat", json={"worker_id": worker_id})
+                        r = client.post(f"/api/v1/worker/tasks/{task_id}/heartbeat", json={"worker_id": worker_id, "claim_token": claim_token})
                         if r.status_code != 200:
                             log.error("lease lost task_id=%s status=%s", task_id, r.status_code)
                             return
@@ -78,14 +83,14 @@ def main():
                 result = execute_task(task_type, payload)
                 try:
                     client.post(f"/api/v1/worker/tasks/{task_id}/logs",
-                                json={"worker_id": worker_id, "event_code": "TASK_HANDLER_COMPLETED",
+                                json={"worker_id": worker_id, "claim_token": claim_token, "event_code": "TASK_HANDLER_COMPLETED",
                                       "message": "本地任务处理器执行完成，等待状态回执"})
                 except httpx.HTTPError:
                     log.warning("could not append completion log task_id=%s", task_id)
                 heartbeat_stop.set()
                 thread.join(timeout=2)
                 r = client.post(f"/api/v1/worker/tasks/{task_id}/complete",
-                                json={"worker_id": worker_id, "result": result})
+                                json={"worker_id": worker_id, "claim_token": claim_token, "result": result})
                 r.raise_for_status()
                 log.info("task completed id=%s type=%s", task_id, task_type)
             except Exception as exc:
@@ -94,14 +99,14 @@ def main():
                 code = str(exc) if isinstance(exc, ValueError) else "HANDLER_ERROR"
                 try:
                     client.post(f"/api/v1/worker/tasks/{task_id}/logs",
-                                json={"worker_id": worker_id, "event_code": "TASK_HANDLER_FAILED",
+                                json={"worker_id": worker_id, "claim_token": claim_token, "event_code": "TASK_HANDLER_FAILED",
                                       "message": "任务处理器失败，错误码：" + code[:64]})
                 except httpx.HTTPError:
                     log.warning("could not append failure log task_id=%s", task_id)
                 message = "任务参数或处理器执行失败" if code != "UNSUPPORTED_TASK_TYPE" else "任务类型不在允许列表中"
                 try:
                     r = client.post(f"/api/v1/worker/tasks/{task_id}/fail",
-                                    json={"worker_id": worker_id, "error_code": code[:64], "message": message})
+                                    json={"worker_id": worker_id, "claim_token": claim_token, "error_code": code[:64], "message": message})
                     r.raise_for_status()
                 except httpx.HTTPError:
                     log.exception("could not report task failure id=%s", task_id)
