@@ -208,6 +208,22 @@ class FbnInboundPlanLine(Base):
     __table_args__ = (CheckConstraint("quantity > 0"),)
 
 
+class FbnInboundPlanProcurementSource(Base):
+    __tablename__ = "fbn_inbound_plan_procurement_sources"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, index=True)
+    plan_line_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plan_lines.id"), nullable=False, index=True)
+    purchase_order_id: Mapped[int] = mapped_column(Integer, ForeignKey("purchase_orders.id"), nullable=False, index=True)
+    purchase_order_line_id: Mapped[int] = mapped_column(Integer, ForeignKey("purchase_order_lines.id"), nullable=False, index=True)
+    source_ref: Mapped[str] = mapped_column(String(96), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        UniqueConstraint("plan_id", "source_ref", "purchase_order_line_id", name="uq_fbn_procurement_source_ref_line"),
+        CheckConstraint("quantity > 0"),
+    )
+
+
 class NoonExportJob(Base):
     __tablename__ = "noon_export_jobs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)

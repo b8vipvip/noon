@@ -1768,3 +1768,106 @@ def test_fbn_warehouse_snapshot_delta_csv_classifies_stock_risks_without_zero_fi
     assert first_row["risk_flags"] == ""
 
 
+
+
+
+def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_units(client):
+    product = make_product(client, "FBN-PROCUREMENT-TRACE-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "FBN trace supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "FBN-TRACE-PO-001", "supplier_id": supplier["id"], "currency": "CNY",
+        "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "12.00"}]
+    }).json()
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
+        headers=headers()).status_code == 200
+    po_line_id = order["lines"][0]["id"]
+    received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "FBN-TRACE-RECEIPT-001"},
+        json={"lines": [{"purchase_order_line_id": po_line_id, "quantity": 8}]})
+    assert received.status_code == 200
+    landed = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={"allocation_ref": "FBN-TRACE-LANDED-001",
+            "shipping_cost": "16.00", "customs_cost": "4.00", "handling_cost": "0.00",
+            "lines": [{"purchase_order_line_id": po_line_id, "quantity": 5}]})
+    assert landed.status_code == 201
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-TRACE-PLAN-001", "country": "sa",
+        "lines": [{"product_id": product["id"], "quantity": 6}]
+    }).json()
+    plan_line_id = plan["lines"][0]["id"]
+    endpoint = f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-sources"
+    payload = {"source_ref": "FBN-TRACE-SOURCE-001", "lines": [{
+        "inbound_plan_line_id": plan_line_id, "purchase_order_line_id": po_line_id, "quantity": 6
+    }]}
+    linked = client.post(endpoint, headers=headers(), json=payload)
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["already_recorded"] is False
+    row = linked.json()["lines"][0]
+    assert row["purchase_order_no"] == "FBN-TRACE-PO-001"
+    assert row["supplier_name"] == "FBN trace supplier"
+    assert row["received_quantity"] == 8
+    assert row["landed_costed_quantity"] == 5
+    assert row["unlanded_received_quantity"] == 3
+    replay = client.post(endpoint, headers=headers(), json=payload)
+    assert replay.status_code == 200 and replay.json()["already_recorded"] is True
+    listed = client.get(endpoint, headers=headers())
+    assert listed.status_code == 200 and len(listed.json()["lines"]) == 1
+    exported = client.get(
+        f"/api/v1/reports/fbn-procurement-traceability.csv?plan_id={plan['id']}&country=sa",
+        headers=headers())
+    assert exported.status_code == 200
+    trace = next(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    assert trace["purchase_order_no"] == "FBN-TRACE-PO-001"
+    assert trace["mapped_source_quantity"] == "6"
+    assert trace["unmapped_fbn_planned_quantity"] == "0"
+    assert trace["purchase_order_received_not_landed_costed"] == "3"
+    assert trace["landed_cost_allocation_refs"] == "FBN-TRACE-LANDED-001"
+    assert client.get("/api/v1/fbn/inbound-plans/999999/procurement-sources",
+        headers=headers()).status_code == 404
+    assert client.get("/api/v1/reports/fbn-procurement-traceability.csv?purchase_order_id=999999",
+        headers=headers()).status_code == 404
+
+
+def test_fbn_procurement_source_mapping_rejects_sku_and_quantity_mismatches(client):
+    product = make_product(client, "FBN-PROCUREMENT-VALIDATION-A")
+    other = make_product(client, "FBN-PROCUREMENT-VALIDATION-B")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "FBN validation supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "FBN-TRACE-PO-VALIDATION", "supplier_id": supplier["id"],
+        "lines": [{"product_id": product["id"], "quantity": 5, "unit_cost": "5.00"}]
+    }).json()
+    client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers())
+    po_line_id = order["lines"][0]["id"]
+    client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "FBN-TRACE-VALIDATION-RECEIPT"},
+        json={"lines": [{"purchase_order_line_id": po_line_id, "quantity": 3}]})
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-TRACE-VALIDATION-PLAN",
+        "lines": [{"product_id": product["id"], "quantity": 4},
+                  {"product_id": other["id"], "quantity": 1}]
+    }).json()
+    plan_line_id = plan["lines"][0]["id"]
+    other_plan_line_id = plan["lines"][1]["id"]
+    endpoint = f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-sources"
+    mismatch = client.post(endpoint, headers=headers(), json={"source_ref": "TRACE-MISMATCH",
+        "lines": [{"inbound_plan_line_id": other_plan_line_id, "purchase_order_line_id": order["lines"][0]["id"], "quantity": 1}]})
+    assert mismatch.status_code == 422
+    too_many = client.post(endpoint, headers=headers(), json={"source_ref": "TRACE-TOO-MANY",
+        "lines": [{"inbound_plan_line_id": plan_line_id, "purchase_order_line_id": po_line_id, "quantity": 4}]})
+    assert too_many.status_code == 409
+    valid = client.post(endpoint, headers=headers(), json={"source_ref": "TRACE-VALID",
+        "lines": [{"inbound_plan_line_id": plan_line_id, "purchase_order_line_id": po_line_id, "quantity": 3}]})
+    assert valid.status_code == 200
+    over_plan = client.post(endpoint, headers=headers(), json={"source_ref": "TRACE-OVER-PLAN",
+        "lines": [{"inbound_plan_line_id": plan_line_id, "purchase_order_line_id": po_line_id, "quantity": 2}]})
+    assert over_plan.status_code == 409
+    assert over_plan.json()["detail"]["code"] == "FBN_PROCUREMENT_SOURCE_EXCEEDS_PLAN_QUANTITY"
+    replay_conflict = client.post(endpoint, headers=headers(), json={"source_ref": "TRACE-VALID",
+        "lines": [{"inbound_plan_line_id": plan_line_id, "purchase_order_line_id": po_line_id, "quantity": 2}]})
+    assert replay_conflict.status_code == 409
+
+
