@@ -93,3 +93,10 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 
 
 Noon Reports parameter shape: the category response's `params.fields` object is a field schema. The `CreateExport` request's `params` value itself must be a flat object keyed by those field names, e.g. `{"from_date":"2026-12-23","to_date":"2026-12-23"}`; do not wrap request values in another `fields` object. A live one-day FBN order export completed successfully with this flat shape.
+
+
+## Inventory adjustment approval
+- `POST /api/v1/inventory/adjustments` creates an auditable draft adjustment; it does not change stock.
+- `GET /api/v1/inventory/adjustments` lists adjustment requests.
+- `POST /api/v1/inventory/adjustments/{id}/approve` performs the explicit approval, rejects negative resulting stock, and writes one immutable inventory movement with a stable per-adjustment idempotency key.
+- Repeated approval is rejected with HTTP 409; the stock ledger is the only source of on-hand quantity.
