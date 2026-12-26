@@ -1264,3 +1264,105 @@ def test_fbn_rejected_return_batch_reference_is_scoped_to_plan(client):
         headers=headers(), json=payload)
     assert scoped.status_code == 200, scoped.text
     assert scoped.json()["already_recorded"] is False
+
+
+def test_purchase_order_landed_cost_allocates_only_received_units_and_replays_immutably(client):
+    product_a = make_product(client, "PO-LANDED-COST-A")
+    product_b = make_product(client, "PO-LANDED-COST-B")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO landed cost supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-LANDED-COST-001", "supplier_id": supplier["id"], "currency": "CNY",
+        "lines": [
+            {"product_id": product_a["id"], "quantity": 4, "unit_cost": "10.00"},
+            {"product_id": product_b["id"], "quantity": 2, "unit_cost": "20.00"}
+        ]
+    }).json()
+    approved = client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers())
+    assert approved.status_code == 200
+    received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "PO-LANDED-COST-RECEIPT-001"},
+        json={"lines": [
+            {"purchase_order_line_id": order["lines"][0]["id"], "quantity": 2},
+            {"purchase_order_line_id": order["lines"][1]["id"], "quantity": 1}
+        ]})
+    assert received.status_code == 200, received.text
+    payload = {"allocation_ref": "FREIGHT-ALLOC-001", "allocation_basis": "value",
+        "shipping_cost": "10.00", "customs_cost": "3.01", "handling_cost": "1.01",
+        "lines": [
+            {"purchase_order_line_id": order["lines"][0]["id"], "quantity": 2},
+            {"purchase_order_line_id": order["lines"][1]["id"], "quantity": 1}
+        ]}
+    allocated = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json=payload)
+    assert allocated.status_code == 201, allocated.text
+    data = allocated.json()
+    assert data["currency"] == "CNY"
+    assert data["already_recorded"] is False
+    assert sum(Decimal(line["allocated_shipping"]) for line in data["lines"]) == Decimal("10.00")
+    assert sum(Decimal(line["allocated_customs"]) for line in data["lines"]) == Decimal("3.01")
+    assert sum(Decimal(line["allocated_handling"]) for line in data["lines"]) == Decimal("1.01")
+    assert all(Decimal(line["landed_unit_cost"]) > Decimal(line["purchase_unit_cost"]) for line in data["lines"])
+    replay = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={**payload, "lines": list(reversed(payload["lines"]))})
+    assert replay.status_code == 200
+    assert replay.json()["already_recorded"] is True
+    changed = {**payload, "shipping_cost": "11.00"}
+    conflict = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json=changed)
+    assert conflict.status_code == 409
+    listed = client.get(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations", headers=headers())
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+
+
+def test_purchase_order_landed_cost_cannot_allocate_unreceived_or_previously_costed_units(client):
+    product = make_product(client, "PO-LANDED-COST-LIMIT")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO landed cost limit supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-LANDED-COST-LIMIT-001", "supplier_id": supplier["id"],
+        "lines": [{"product_id": product["id"], "quantity": 5, "unit_cost": "8.50"}]
+    }).json()
+    line_id = order["lines"][0]["id"]
+    payload = {"allocation_ref": "COST-BEFORE-RECEIPT", "shipping_cost": "1.00",
+        "lines": [{"purchase_order_line_id": line_id, "quantity": 1}]}
+    before_receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json=payload)
+    assert before_receipt.status_code == 409
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers()).status_code == 200
+    receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "PO-LANDED-COST-LIMIT-RECEIPT"},
+        json={"lines": [{"purchase_order_line_id": line_id, "quantity": 2}]})
+    assert receipt.status_code == 200
+    first = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={"allocation_ref": "COST-LIMIT-001", "shipping_cost": "1.00",
+            "lines": [{"purchase_order_line_id": line_id, "quantity": 2}]})
+    assert first.status_code == 201, first.text
+    excess = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={"allocation_ref": "COST-LIMIT-002", "shipping_cost": "1.00",
+            "lines": [{"purchase_order_line_id": line_id, "quantity": 1}]})
+    assert excess.status_code == 409
+    assert excess.json()["detail"]["code"] == "PO_LANDED_COST_QUANTITY_EXCEEDS_UNALLOCATED_RECEIPT"
+
+
+def test_purchase_order_landed_cost_weight_basis_and_admin_auth(client):
+    product = make_product(client, "PO-LANDED-COST-WEIGHT")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO landed cost weight supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "PO-LANDED-COST-WEIGHT-001", "supplier_id": supplier["id"],
+        "lines": [{"product_id": product["id"], "quantity": 2, "unit_cost": "5.00"}]
+    }).json()
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers()).status_code == 200
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "PO-LANDED-COST-WEIGHT-RECEIPT"},
+        json={"lines": [{"purchase_order_line_id": order['lines'][0]['id'], "quantity": 1}]}).status_code == 200
+    missing_weight = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={"allocation_ref": "COST-WEIGHT-MISSING", "allocation_basis": "weight",
+            "shipping_cost": "2.00", "lines": [{"purchase_order_line_id": order['lines'][0]['id'], "quantity": 1}]})
+    assert missing_weight.status_code == 422
+    assert client.get(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations").status_code in (401, 403)
