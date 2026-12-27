@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import MetaData, create_engine, event, select
 
 from scripts.migrate_sqlite_to_postgres import (
-    assert_empty_target, checksum_rows, copy_and_verify, make_backup, normalize,
+    assert_empty_target, assert_supported_source_objects, checksum_rows, copy_and_verify, make_backup, normalize,
     normalize_reflected_types, sqlite_file_path,
 )
 
@@ -112,3 +112,24 @@ def test_empty_target_guard_rejects_existing_views_and_tables():
         assert_empty_target(target_engine)
 
     target_engine.dispose()
+
+
+
+def test_source_guard_rejects_views_and_triggers_that_would_not_be_migrated(tmp_path):
+    source = tmp_path / "source-with-unsupported-objects.sqlite3"
+    connection = sqlite3.connect(source)
+    connection.execute("CREATE TABLE sample (id INTEGER PRIMARY KEY, value TEXT)")
+    connection.execute("CREATE VIEW sample_view AS SELECT id, value FROM sample")
+    connection.execute(
+        "CREATE TRIGGER sample_trigger AFTER INSERT ON sample "
+        "BEGIN UPDATE sample SET value = NEW.value WHERE id = NEW.id; END"
+    )
+    connection.commit()
+    connection.close()
+
+    source_engine = create_engine(f"sqlite:///{source}")
+    with pytest.raises(RuntimeError, match="views/triggers not migrated") as error:
+        assert_supported_source_objects(source_engine)
+    assert "view:sample_view" in str(error.value)
+    assert "trigger:sample_trigger" in str(error.value)
+    source_engine.dispose()

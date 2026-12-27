@@ -86,6 +86,21 @@ def make_backup(source: Path, backup_dir: Path) -> Path:
     return backup
 
 
+def assert_supported_source_objects(source_engine) -> None:
+    """Fail closed when SQLite objects outside reflected tables would be omitted."""
+    with source_engine.connect() as connection:
+        unsupported = connection.execute(text(
+            "SELECT type, name FROM sqlite_master "
+            "WHERE type IN ('view', 'trigger') AND name NOT LIKE 'sqlite_%' "
+            "ORDER BY type, name"
+        )).all()
+    if unsupported:
+        labels = ", ".join(f"{kind}:{name}" for kind, name in unsupported)
+        raise RuntimeError(
+            "Source contains SQLite views/triggers not migrated by this tool: " + labels
+        )
+
+
 def assert_empty_target(target_engine) -> None:
     """Refuse targets containing tables or views; never merge into unknown state."""
     inspector = inspect(target_engine)
@@ -183,6 +198,7 @@ def main() -> int:
     target_engine = create_engine(args.target, pool_pre_ping=True)
     metadata = MetaData()
     try:
+        assert_supported_source_objects(source_engine)
         metadata.reflect(bind=source_engine)
         normalize_reflected_types(metadata)
         # Respect foreign-key dependencies when inserting into PostgreSQL.
