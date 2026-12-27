@@ -1,6 +1,6 @@
 import sqlite3
 
-from scripts.migrate_sqlite_to_postgres import checksum_rows, make_backup, normalize, sqlite_file_path
+from scripts.migrate_sqlite_to_postgres import (\n    assert_empty_target, checksum_rows, copy_and_verify, make_backup, normalize,\n    normalize_reflected_types, sqlite_file_path,\n)
 
 
 def test_checksum_is_stable_for_equivalent_rows():
@@ -39,3 +39,70 @@ def test_normalize_datetime_and_bytes():
     from datetime import datetime, timezone
     assert normalize(b"ab") == {"__bytes_hex__": "6162"}
     assert normalize(datetime(2026, 1, 1, tzinfo=timezone.utc)).startswith("2026-01-01")
+
+
+
+def test_copy_and_verify_inserts_parent_tables_before_alphabetically_earlier_children(tmp_path):
+    source = tmp_path / "source-with-fk.sqlite3"
+    connection = sqlite3.connect(source)
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("CREATE TABLE z_parent (id INTEGER PRIMARY KEY, value TEXT NOT NULL)")
+    connection.execute(
+        "CREATE TABLE a_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL "
+        "REFERENCES z_parent(id), value TEXT NOT NULL)"
+    )
+    connection.execute("INSERT INTO z_parent VALUES (1, 'parent')")
+    connection.execute("INSERT INTO a_child VALUES (1, 1, 'child')")
+    connection.commit()
+    connection.close()
+
+    source_engine = create_engine(f"sqlite:///{source}")
+    metadata = MetaData()
+    metadata.reflect(bind=source_engine)
+    normalize_reflected_types(metadata)
+    # The child sorts first lexically; migration must use FK dependency order.
+    tables = list(metadata.sorted_tables)
+    assert [table.name for table in tables] == ["z_parent", "a_child"]
+
+    with source_engine.connect() as connection:
+        source_data = {
+            table.name: [dict(row) for row in connection.execute(select(table)).mappings().all()]
+            for table in tables
+        }
+    report = {
+        "tables": {
+            table.name: {
+                "source_rows": len(source_data[table.name]),
+                "source_sha256": checksum_rows(source_data[table.name]),
+            }
+            for table in tables
+        }
+    }
+
+    target_engine = create_engine("sqlite:///:memory:")
+
+    @event.listens_for(target_engine, "connect")
+    def enable_foreign_keys(dbapi_connection, _connection_record):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+    assert_empty_target(target_engine)
+    copy_and_verify(tables, source_data, target_engine, batch_size=1, report=report)
+
+    assert all(item["verified"] for item in report["tables"].values())
+    with target_engine.connect() as connection:
+        assert connection.execute(select(metadata.tables["a_child"].c.value)).scalar_one() == "child"
+
+    source_engine.dispose()
+    target_engine.dispose()
+
+
+def test_empty_target_guard_rejects_existing_views_and_tables():
+    target_engine = create_engine("sqlite:///:memory:")
+    with target_engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE existing_table (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("CREATE VIEW existing_view AS SELECT id FROM existing_table")
+
+    with pytest.raises(RuntimeError, match="Target database is not empty"):
+        assert_empty_target(target_engine)
+
+    target_engine.dispose()
