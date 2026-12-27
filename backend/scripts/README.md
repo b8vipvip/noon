@@ -7,9 +7,10 @@ This tool is deliberately non-destructive. It never deletes or edits the SQLite 
 - Creates a SQLite online backup before reading source data.
 - Refuses any target that already contains tables.
 - Refuses SQLite sources containing views or triggers because this tool only migrates reflected tables and must not silently omit schema objects.
-- Supports bounded batches (1–5000 rows).
+- Rejects SQLite foreign-key violations and tables without primary keys before target writes.
+- Streams source and target table scans in bounded batches (1–5000 rows); memory use no longer scales with total row count.
 - Reads from the completed SQLite online backup as a stable snapshot, not from the live database after backup creation.
-- Verifies every copied table using row counts and order-independent deterministic SHA-256 checksums.
+- Verifies every copied table using row counts and deterministic SHA-256 checksums over primary-key-ordered rows.
 - Preserves integer primary-key sequence counters.
 - Does not switch the live API or stop services.
 - A successful copy is not a cutover: stop API and Worker writes for the maintenance window, take a final backup, migrate to a fresh empty target, verify every table, then switch DATABASE_URL and restart. Keep SQLite and its backups unchanged until post-cutover checks pass.
