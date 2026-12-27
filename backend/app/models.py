@@ -297,6 +297,22 @@ class FbnWarehouseSnapshotLine(Base):
     )
 
 
+class FbnWarehouseSnapshotExceptionEvent(Base):
+    __tablename__ = "fbn_warehouse_snapshot_exception_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    snapshot_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_warehouse_snapshots.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    exception_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    resolution_ref: Mapped[str] = mapped_column(String(96), nullable=False, unique=True, index=True)
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False)
+    notes: Mapped[str] = mapped_column(String(1000), nullable=False)
+    evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    actor: Mapped[str] = mapped_column(String(128), nullable=False, default="admin")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    __table_args__ = (UniqueConstraint("snapshot_id", "product_id", "exception_type", "resolution_ref",
+                                       name="uq_fbn_snapshot_exception_resolution_ref"),)
+
+
 class FbnRejectedReturnSubmission(Base):
     __tablename__ = "fbn_rejected_return_submissions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
