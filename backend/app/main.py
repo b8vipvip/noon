@@ -3050,6 +3050,14 @@ def export_fbn_grn_reconciliation_csv(
         reconciliations = db.scalars(select(FbnGrnReconciliationLine).where(
             FbnGrnReconciliationLine.plan_id == plan.id)).all()
         by_product = {row.product_id: row for row in reconciliations}
+        grn_submission = db.scalar(select(FbnGrnSubmission).where(
+            FbnGrnSubmission.plan_id == plan.id
+        ))
+        submitted_grn_by_product = {
+            int(item["product_id"]): item
+            for item in (json.loads(grn_submission.payload_json).get("lines", [])
+                         if grn_submission else [])
+        }
         resolutions = db.scalars(select(FbnGrnUnidentifiedResolution).where(
             FbnGrnUnidentifiedResolution.plan_id == plan.id
         ).order_by(FbnGrnUnidentifiedResolution.created_at, FbnGrnUnidentifiedResolution.id)).all()
@@ -3090,7 +3098,10 @@ def export_fbn_grn_reconciliation_csv(
                 returned if reconciliation else "",
                 max(int(rejected) - returned, 0) if reconciliation else "",
                 unidentified if reconciliation else "",
-                ";".join(return_refs_by_product.get(line.product_id, []))
+                ";".join(return_refs_by_product.get(line.product_id, [])),
+                submitted_grn_by_product.get(line.product_id, {}).get("accepted_quantity", ""),
+                submitted_grn_by_product.get(line.product_id, {}).get("rejected_quantity", ""),
+                submitted_grn_by_product.get(line.product_id, {}).get("unidentified_quantity", "")
             ])
     return _csv_download("noon-fbn-grn-reconciliation.csv", [
         "plan_no", "country", "internal_status", "seller_lab_asn_ref", "sku",
@@ -3099,7 +3110,8 @@ def export_fbn_grn_reconciliation_csv(
         "identified_accepted_quantity", "identified_rejected_quantity",
         "resolution_refs", "rejected_returned_quantity",
         "rejected_quantity_not_yet_returned", "unidentified_quantity_remaining",
-        "rejected_return_refs"
+        "rejected_return_refs", "submitted_accepted_quantity", "submitted_rejected_quantity",
+        "submitted_unidentified_quantity"
     ], rows)
 
 @app.get("/api/v1/reports/purchase-order-landed-costs.csv", dependencies=[Depends(require_admin)])
@@ -3315,6 +3327,14 @@ def export_fbn_procurement_traceability_csv(
     for plan in plans:
         plan_lines = db.scalars(select(FbnInboundPlanLine).where(
             FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
+        grn_submission = db.scalar(select(FbnGrnSubmission).where(
+            FbnGrnSubmission.plan_id == plan.id
+        ))
+        submitted_grn_by_product = {
+            int(item["product_id"]): item
+            for item in (json.loads(grn_submission.payload_json).get("lines", [])
+                         if grn_submission else [])
+        }
         for plan_line in plan_lines:
             product = db.get(Product, plan_line.product_id)
             source_query = select(FbnInboundPlanProcurementSource).where(
@@ -3356,7 +3376,10 @@ def export_fbn_procurement_traceability_csv(
                 ";".join(item.resolution_ref for item in resolutions),
                 returned_quantity if grn else "",
                 max(grn.rejected_quantity - returned_quantity, 0) if grn else "",
-                ";".join(dict.fromkeys(return_refs))
+                ";".join(dict.fromkeys(return_refs)),
+                submitted_grn_by_product.get(plan_line.product_id, {}).get("accepted_quantity", ""),
+                submitted_grn_by_product.get(plan_line.product_id, {}).get("rejected_quantity", ""),
+                submitted_grn_by_product.get(plan_line.product_id, {}).get("unidentified_quantity", "")
             ]
             # Emit one plan-line summary row, then one row per procurement source.
             # GRN quantities belong to the plan/SKU grain and must never be repeated
@@ -3402,7 +3425,9 @@ def export_fbn_procurement_traceability_csv(
         "grn_unidentified_quantity", "grn_identified_accepted_quantity",
         "grn_identified_rejected_quantity", "grn_resolution_refs",
         "grn_rejected_returned_quantity", "grn_rejected_quantity_not_yet_returned",
-        "grn_rejected_return_refs", "source_ref", "purchase_order_no",
+        "grn_rejected_return_refs", "grn_submitted_accepted_quantity",
+        "grn_submitted_rejected_quantity", "grn_submitted_unidentified_quantity",
+        "source_ref", "purchase_order_no",
         "supplier_name", "purchase_order_currency", "mapped_source_quantity",
         "purchase_order_line_quantity", "purchase_order_received_quantity",
         "purchase_order_landed_costed_quantity", "purchase_order_received_not_landed_costed",
