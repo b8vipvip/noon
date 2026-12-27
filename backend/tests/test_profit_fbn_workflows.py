@@ -1977,6 +1977,9 @@ def test_fbn_warehouse_snapshot_exception_review_rejects_unmatched_sku(client):
         })
     assert invalid.status_code == 409
     assert invalid.json()["detail"]["code"] == "FBN_SNAPSHOT_EXCEPTION_NOT_PRESENT"
-    assert client.get(
+    exception_rows = client.get(
         f"/api/v1/fbn/warehouse-snapshots/{second['id']}/exceptions",
-        headers=headers()).json()["exceptions"] == []
+        headers=headers()).json()["exceptions"]
+    assert [(row["product_id"], row["exception_type"]) for row in exception_rows] == [
+        (product_a["id"], "on_hand_decreased")
+    ]
