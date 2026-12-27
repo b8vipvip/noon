@@ -168,11 +168,13 @@ def test_full_sqlite_to_postgres_migration_preserves_rows_and_advances_sequence(
     monkeypatch.setattr(sys, "argv", [
         "migrate_sqlite_to_postgres", "--source", f"sqlite:///{source}",
         "--target", postgres_target_url, "--backup-dir", str(tmp_path / "backups"),
+        "--confirm-target-write", "--change-reference", "TEST-MIGRATION-001",
     ])
     from scripts.migrate_sqlite_to_postgres import main
     assert main() == 0
     report = json.loads(capsys.readouterr().out)
     assert report["result"] == "copied_and_verified_source_preserved"
+    assert report["change_reference"] == "TEST-MIGRATION-001"
     assert report["tables"]["sample"]["verified"] is True
     assert report["tables"]["sample"]["source_rows"] == 2
 
