@@ -1825,7 +1825,8 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
         f"/api/v1/reports/fbn-procurement-traceability.csv?plan_id={plan['id']}&country=sa",
         headers=headers())
     assert exported.status_code == 200
-    trace = next(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    trace = next(row for row in csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig")))
+                 if row["row_type"] == "procurement_source")
     assert trace["purchase_order_no"] == "FBN-TRACE-PO-001"
     assert trace["mapped_source_quantity"] == "6"
     assert trace["unmapped_fbn_planned_quantity"] == "0"
@@ -1849,7 +1850,8 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     closed_trace = client.get(
         f"/api/v1/reports/fbn-procurement-traceability.csv?plan_id={plan['id']}",
         headers=headers())
-    closed_row = next(csv.DictReader(io.StringIO(closed_trace.content.decode("utf-8-sig"))))
+    closed_row = next(row for row in csv.DictReader(io.StringIO(closed_trace.content.decode("utf-8-sig")))
+                      if row["row_type"] == "plan_line_summary")
     assert closed_row["grn_accepted_quantity"] == "5"
     assert closed_row["grn_rejected_quantity"] == "1"
     assert closed_row["grn_unidentified_quantity"] == "0"
