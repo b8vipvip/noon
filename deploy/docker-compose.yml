@@ -15,6 +15,7 @@ services:
       retries: 10
     networks: [internal]
   redis:
+    profiles: ["cache"]
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
