@@ -3208,6 +3208,34 @@ def export_fbn_warehouse_snapshot_delta_csv(
                 risk_flags.append("damaged_quantity_increased")
             if reservation_change_status == "increased":
                 risk_flags.append("reserved_quantity_increased")
+            review_events = db.scalars(select(FbnWarehouseSnapshotExceptionEvent).where(
+                FbnWarehouseSnapshotExceptionEvent.snapshot_id == snapshot.id,
+                FbnWarehouseSnapshotExceptionEvent.product_id == product_id
+            ).order_by(FbnWarehouseSnapshotExceptionEvent.created_at,
+                       FbnWarehouseSnapshotExceptionEvent.id)).all() if current is not None else []
+            latest_reviews = {}
+            review_history = []
+            for event in review_events:
+                latest_reviews[event.exception_type] = event
+                review_history.append({
+                    "exception_type": event.exception_type,
+                    "resolution_ref": event.resolution_ref,
+                    "outcome": event.outcome, "notes": event.notes,
+                    "evidence_ref": event.evidence_ref, "actor": event.actor,
+                    "created_at": event.created_at.isoformat() if event.created_at else None
+                })
+            if not risk_flags:
+                review_status = "no_exceptions"
+            elif all(flag in latest_reviews for flag in risk_flags):
+                review_status = "reviewed"
+            elif latest_reviews:
+                review_status = "partially_reviewed"
+            else:
+                review_status = "unreviewed"
+            review_outcomes = ";".join(
+                f"{flag}={latest_reviews[flag].outcome}"
+                for flag in risk_flags if flag in latest_reviews
+            )
             rows.append([
                 snapshot.snapshot_ref, snapshot.country, snapshot.as_of, snapshot.source_ref,
                 delta["previous_snapshot"]["snapshot_ref"] if delta["previous_snapshot"] else "",
@@ -3227,7 +3255,9 @@ def export_fbn_warehouse_snapshot_delta_csv(
                 comparison["damaged_delta"] if comparison else "",
                 comparison["inbound_delta"] if comparison else "",
                 comparison_status, stock_change_status, reservation_change_status,
-                damage_change_status, ";".join(risk_flags)
+                damage_change_status, ";".join(risk_flags),
+                review_status, review_outcomes,
+                json.dumps(review_history, ensure_ascii=False, separators=(",", ":"))
             ])
     return _csv_download("noon-fbn-warehouse-snapshot-delta.csv", [
         "snapshot_ref", "country", "as_of", "source_ref", "previous_snapshot_ref", "sku",
@@ -3235,7 +3265,8 @@ def export_fbn_warehouse_snapshot_delta_csv(
         "estimated_unreserved_undamaged_quantity", "reserved_plus_damaged_exceeds_on_hand",
         "previous_on_hand", "previous_reserved", "previous_damaged", "previous_inbound",
         "on_hand_delta", "reserved_delta", "damaged_delta", "inbound_delta", "comparison_status",
-        "stock_change_status", "reservation_change_status", "damage_change_status", "risk_flags"
+        "stock_change_status", "reservation_change_status", "damage_change_status", "risk_flags",
+        "exception_review_status", "exception_review_outcomes", "exception_review_history"
     ], rows)
 
 
