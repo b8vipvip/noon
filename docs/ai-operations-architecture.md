@@ -6,7 +6,7 @@
 ## 组件
 - Web：中文 React + TypeScript 管理台（后续阶段）。
 - API：Python 3.11 + FastAPI。
-- 数据：PostgreSQL 保存业务数据、任务与审计；Redis 用于异步队列/缓存。
+- 数据：PostgreSQL 保存业务数据、任务与审计；任务领取使用数据库行锁（`FOR UPDATE SKIP LOCKED`）和租约 fencing token。当前不依赖 Redis 作为任务队列；Redis 仅在确有缓存、限流或事件扇出需求时通过 Compose `cache` profile 可选启用。
 - Worker：独立 Noon Agent，执行白名单任务；与 API 分离。
 - Noon Adapter：优先官方 REST API；仅在官方 API 未覆盖的环节评估人工 Seller Lab 流程。
 - 运维：Docker Compose 管理应用容器；宝塔 Nginx 负责 TLS 和反向代理。
@@ -29,7 +29,7 @@ pending -> approved -> running -> succeeded | failed | cancelled
 - 域名：https://noon.numbot.cn
 - 宝塔站点目录：/www/wwwroot/noon.numbot.cn（只作为静态入口/反代配置，不存数据库）
 - 应用目录：/opt/noon-ops
-- 持久化数据：Docker named volumes，另设定期备份。
+- 持久化数据：Docker named volumes，另设定期备份。PostgreSQL 为任务队列唯一权威存储；Redis 是可选的临时缓存/事件层，不保存任务状态。
 - API 仅绑定 loopback，由宝塔 Nginx 反向代理；PostgreSQL/Redis 不暴露公网。
 
 ## 分阶段
