@@ -6,11 +6,11 @@
 - [x] SentinelX 服务器直连已验证
 - [x] 正式域名 https://noon.numbot.cn
 - [x] 第一版 FastAPI 健康检查与任务读写 API
-- [x] PostgreSQL / Redis Docker Compose 基础设施定义
+- [x] PostgreSQL Docker Compose 基础设施定义；Redis 作为可选 `cache` profile
 - [x] FastAPI 已部署为 systemd 服务（127.0.0.1:18082）
 - [x] 宝塔 Nginx 已反代 /healthz 与 /api/，HTTPS 健康检查通过
 - [x] 生产环境 Bearer 管理令牌鉴权已启用
-- [ ] PostgreSQL / Redis 容器部署（Docker Hub 当前连接超时，暂用服务器本机 SQLite 运行 API）
+- [ ] PostgreSQL 容器部署（Docker Hub 当前连接超时，暂用服务器本机 SQLite 运行 API）；Redis 当前无需部署，后续有缓存/限流/事件扇出负载再启用
 - [x] 中文 Web 控制台基础版（会话内令牌登录、任务创建/列表）已部署
 - [ ] React 组件化控制台与完整权限管理
 - [x] 任务审批/取消状态迁移、操作审计日志和幂等创建 API
@@ -30,7 +30,7 @@ ENVIRONMENT=development uvicorn app.main:app --app-dir backend --reload
 健康检查 GET /healthz。任务 API /api/v1/tasks，需要 Authorization: Bearer <ADMIN_TOKEN>。生产环境必须配置管理令牌。
 
 ## 生产部署
-复制 deploy/.env.example 为服务器专用 .env，生成独立高强度随机密码，切勿提交真实凭证。Compose 将 API 仅绑定到 127.0.0.1:18082；PostgreSQL/Redis 不发布公网端口。部署前备份宝塔站点配置，并单独配置 Nginx 反向代理。
+复制 deploy/.env.example 为服务器专用 .env，生成独立高强度随机密码，切勿提交真实凭证。Compose 将 API 仅绑定到 127.0.0.1:18082；PostgreSQL 不发布公网端口。Redis 默认不启动，确有独立缓存需求时使用 `docker compose --profile cache up -d redis`，且不发布公网端口。部署前备份宝塔站点配置，并单独配置 Nginx 反向代理。
 
 ## 已部署实例（2026-12-24）
 
