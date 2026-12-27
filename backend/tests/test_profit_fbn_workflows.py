@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 import pytest
 from decimal import Decimal
 from fastapi.testclient import TestClient
@@ -1758,6 +1759,25 @@ def test_fbn_warehouse_snapshot_delta_csv_classifies_stock_risks_without_zero_fi
         "reserved_plus_damaged_exceeds_on_hand;on_hand_decreased;"
         "damaged_quantity_increased;reserved_quantity_increased"
     )
+    review = client.post(
+        f"/api/v1/fbn/warehouse-snapshots/{second.json()['id']}/exceptions",
+        headers=headers(), json={
+            "product_id": product["id"], "exception_type": "on_hand_decreased",
+            "resolution_ref": "SNAPSHOT-RISK-REVIEW-001", "outcome": "investigating",
+            "notes": "Reconcile the stock movement against the warehouse export.",
+            "evidence_ref": "seller-lab://snapshot-risk-002"
+        })
+    assert review.status_code == 201, review.text
+    reviewed_export = client.get(
+        f"/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id={second.json()['id']}",
+        headers=headers())
+    reviewed_row = next(csv.DictReader(io.StringIO(reviewed_export.content.decode("utf-8-sig"))))
+    assert reviewed_row["exception_review_status"] == "partially_reviewed"
+    assert reviewed_row["exception_review_outcomes"] == "on_hand_decreased=investigating"
+    history = json.loads(reviewed_row["exception_review_history"])
+    assert len(history) == 1
+    assert history[0]["resolution_ref"] == "SNAPSHOT-RISK-REVIEW-001"
+    assert history[0]["evidence_ref"] == "seller-lab://snapshot-risk-002"
     first_export = client.get(
         f"/api/v1/reports/fbn-warehouse-snapshot-delta.csv?snapshot_id={first.json()['id']}",
         headers=headers()
