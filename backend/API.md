@@ -151,6 +151,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 
 ## FBN GRN reconciliation export
 - `GET /api/v1/reports/fbn-grn-reconciliation.csv` exports one row per planned SKU across inbound plans, including country, internal status, Seller Lab ASN reference, planned quantity and GRN accepted/rejected/unidentified quantities.
+- Both FBN GRN reconciliation and procurement traceability CSVs retain immutable `submitted_*` quantities from the original GRN submission alongside current accepted/rejected/unidentified balances after later resolution events. The `submitted_*` fields are plan/SKU summary values and are not repeated on procurement-source detail rows.
 
 - Optional `plan_id` and `country` filters can be combined. The report also includes unidentified-quantity resolution outcomes/references, rejected goods physically returned, rejected quantity not yet returned, and unidentified quantity remaining.
 - Resolution and return columns are sourced from local resolution and rejected-return records. They do not imply Noon warehouse stock has been adjusted or that an external return was accepted by Noon.

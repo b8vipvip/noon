@@ -1715,6 +1715,9 @@ def test_fbn_grn_reconciliation_csv_closes_resolution_and_rejected_return_loop(c
     assert row["rejected_quantity_not_yet_returned"] == "0"
     assert row["unidentified_quantity_remaining"] == "1"
     assert row["rejected_return_refs"] == "GRN-CLOSURE-RETURN-01"
+    assert row["submitted_accepted_quantity"] == "2"
+    assert row["submitted_rejected_quantity"] == "1"
+    assert row["submitted_unidentified_quantity"] == "2"
     assert client.get("/api/v1/reports/fbn-grn-reconciliation.csv").status_code in (401, 403)
     assert client.get("/api/v1/reports/fbn-grn-reconciliation.csv?plan_id=999999",
         headers=headers()).status_code == 404
@@ -1876,6 +1879,9 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert closed_row["grn_rejected_quantity"] == "1"
     assert closed_row["grn_unidentified_quantity"] == "0"
     assert closed_row["grn_identified_accepted_quantity"] == "1"
+    assert closed_row["grn_submitted_accepted_quantity"] == "4"
+    assert closed_row["grn_submitted_rejected_quantity"] == "1"
+    assert closed_row["grn_submitted_unidentified_quantity"] == "1"
     assert closed_row["grn_resolution_refs"] == "FBN-TRACE-GRN-RES-01"
     assert closed_row["grn_rejected_returned_quantity"] == "1"
     assert closed_row["grn_rejected_quantity_not_yet_returned"] == "0"
