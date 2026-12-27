@@ -96,25 +96,32 @@ def test_copy_and_checksum_verification_failure_rolls_back_schema_and_rows(tmp_p
     from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, event, inspect
     from scripts.migrate_sqlite_to_postgres import copy_and_verify
 
+    source_path = tmp_path / "rollback-source.sqlite3"
+    source_connection = sqlite3.connect(source_path)
+    source_connection.execute(
+        "CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)"
+    )
+    source_connection.execute("INSERT INTO records VALUES (1, 'original')")
+    source_connection.commit()
+    source_connection.close()
+    source = create_engine(f"sqlite:///{source_path}")
     metadata = MetaData()
-    table = Table("records", metadata,
-        Column("id", Integer, primary_key=True),
-        Column("value", String, nullable=False))
+    metadata.reflect(bind=source)
+    table = metadata.tables["records"]
     target = create_engine(f"sqlite:///{tmp_path / 'rollback-target.sqlite3'}")
     # Python's sqlite3 legacy transaction mode does not begin on DDL by
     # default. Explicit BEGIN makes SQLite model PostgreSQL's transactional
     # DDL behavior for this rollback regression.
     event.listen(target, "begin", lambda connection: connection.exec_driver_sql("BEGIN"))
-    expected_rows = [{"id": 1, "value": "original"}]
     report = {"tables": {"records": {
-        "source_rows": 1, "source_sha256": checksum_rows(expected_rows)
+        "source_rows": 1, "source_sha256": checksum_rows([{"id": 1, "value": "expected"}])
     }}}
     try:
         with pytest.raises(RuntimeError, match="Verification failed"):
-            copy_and_verify([table], {"records": [{"id": 1, "value": "corrupted"}]},
-                            target, 100, report)
+            copy_and_verify([table], source, target, 100, report)
         assert inspect(target).get_table_names() == []
     finally:
+        source.dispose()
         target.dispose()
 
 @pytest.fixture
@@ -199,20 +206,28 @@ def test_postgres_transaction_rolls_back_schema_and_rows_on_checksum_mismatch(
     from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, inspect
     from scripts.migrate_sqlite_to_postgres import checksum_rows, copy_and_verify
 
+    source_path = tmp_path / "postgres-rollback-source.sqlite3"
+    source_connection = sqlite3.connect(source_path)
+    source_connection.execute(
+        "CREATE TABLE rollback_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)"
+    )
+    source_connection.execute("INSERT INTO rollback_records VALUES (1, 'actual')")
+    source_connection.commit()
+    source_connection.close()
+    source = create_engine(f"sqlite:///{source_path}")
     metadata = MetaData()
-    table = Table("rollback_records", metadata,
-        Column("id", Integer, primary_key=True),
-        Column("value", String, nullable=False))
+    metadata.reflect(bind=source)
+    table = metadata.tables["rollback_records"]
     target = create_engine(postgres_target_url, pool_pre_ping=True)
     report = {"tables": {"rollback_records": {
         "source_rows": 1, "source_sha256": checksum_rows([{"id": 1, "value": "expected"}])
     }}}
     try:
         with pytest.raises(RuntimeError, match="Verification failed"):
-            copy_and_verify([table], {"rollback_records": [{"id": 1, "value": "different"}]},
-                            target, 100, report)
+            copy_and_verify([table], source, target, 100, report)
         assert "rollback_records" not in inspect(target).get_table_names()
     finally:
+        source.dispose()
         target.dispose()
 
 def test_sqlite_reflected_blob_and_datetime_types_are_portable_to_postgres(tmp_path):
