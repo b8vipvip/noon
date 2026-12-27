@@ -197,6 +197,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - `GET /api/v1/fbn/warehouse-snapshots?country=sa|ae&limit=100` lists snapshots newest first. `GET /api/v1/fbn/warehouse-snapshots/{snapshot_id}/delta` compares with the previous snapshot in the same market.
 - Snapshots are append-only. A new snapshot must be newer than the latest snapshot for that market. Backdated corrections require a separate correction workflow; do not overwrite source history.
 - Deltas are calculated only for SKUs present in both snapshots. SKUs present in only one snapshot are reported as unmatched and are never silently treated as zero. This is not a live Noon API integration and does not change local inventory or FBN inbound/GRN records.
+- `GET /api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions` lists detected SKU exceptions and append-only review history. `POST /api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions` records a manual review event (`confirmed`, `investigating`, `corrected_at_source`, `accepted_variance`, `false_positive`) with unique `resolution_ref`, mandatory notes and optional evidence reference. Exact retries are idempotent; conflicting reference reuse returns 409. Events are also written to the audit log. Reviews never mutate the original snapshot or local inventory. Unmatched SKUs are never inferred as zero.
 
 
 ## Worker claim fencing
