@@ -3153,15 +3153,17 @@ def export_fbn_procurement_traceability_csv(
                 max(grn.rejected_quantity - returned_quantity, 0) if grn else "",
                 ";".join(dict.fromkeys(return_refs))
             ]
-            if not sources:
-                if purchase_order_id is None:
-                    rows.append([
-                        plan.plan_no, plan.country, plan.status, plan_line.id,
-                        product.sku if product else str(plan_line.product_id),
-                        plan_line.quantity, total_mapped, max(plan_line.quantity - total_mapped, 0),
-                        *grn_fields, "", "", "", "", "", "", "", "", "", ""
-                    ])
-                continue
+            # Emit one plan-line summary row, then one row per procurement source.
+            # GRN quantities belong to the plan/SKU grain and must never be repeated
+            # on each source row, otherwise spreadsheet totals multiply them.
+            if sources or purchase_order_id is None:
+                rows.append([
+                    "plan_line_summary",
+                    plan.plan_no, plan.country, plan.status, plan_line.id,
+                    product.sku if product else str(plan_line.product_id),
+                    plan_line.quantity, total_mapped, max(plan_line.quantity - total_mapped, 0),
+                    *grn_fields, "", "", "", "", "", "", "", "", "", ""
+                ])
             for source in sources:
                 order = db.get(PurchaseOrder, source.purchase_order_id)
                 po_line = db.get(PurchaseOrderLine, source.purchase_order_line_id)
@@ -3175,19 +3177,21 @@ def export_fbn_procurement_traceability_csv(
                               PurchaseOrderLandedCostAllocation.id)).all()
                 refs = ";".join(dict.fromkeys(allocation.allocation_ref for allocation, _ in allocations))
                 rows.append([
+                    "procurement_source",
                     plan.plan_no, plan.country, plan.status, plan_line.id,
                     product.sku if product else str(plan_line.product_id),
                     plan_line.quantity, total_mapped, max(plan_line.quantity - total_mapped, 0),
-                    *grn_fields, source.source_ref, order.order_no if order else "",
-                    supplier.name if supplier else "", order.currency if order else "",
-                    source.quantity, po_line.quantity if po_line else "",
+                    *([""] * len(grn_fields)), source.source_ref,
+                    order.order_no if order else "", supplier.name if supplier else "",
+                    order.currency if order else "", source.quantity,
+                    po_line.quantity if po_line else "",
                     po_line.received_quantity if po_line else "",
                     po_line.landed_costed_quantity if po_line else "",
                     max(po_line.received_quantity - po_line.landed_costed_quantity, 0) if po_line else "",
                     refs
                 ])
     return _csv_download("noon-fbn-procurement-traceability.csv", [
-        "fbn_plan_no", "country", "fbn_plan_status", "fbn_plan_line_id", "sku",
+        "row_type", "fbn_plan_no", "country", "fbn_plan_status", "fbn_plan_line_id", "sku",
         "fbn_planned_quantity", "total_procurement_mapped_quantity",
         "unmapped_fbn_planned_quantity", "grn_accepted_quantity", "grn_rejected_quantity",
         "grn_unidentified_quantity", "grn_identified_accepted_quantity",

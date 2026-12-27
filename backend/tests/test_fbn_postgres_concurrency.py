@@ -1,4 +1,6 @@
 """PostgreSQL integration tests: force competing FBN transactions to reach the same lock."""
+import csv
+import io
 import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Lock
@@ -13,11 +15,13 @@ from sqlalchemy.orm import sessionmaker
 from app.db import Base
 from app.main import (
     FbnInboundPlanTransition, FbnProcurementSourceCreate,
-    create_fbn_procurement_sources, transition_fbn_inbound_plan,
+    create_fbn_procurement_sources, export_fbn_procurement_traceability_csv,
+    transition_fbn_inbound_plan,
 )
 from app.models import (
-    FbnInboundPlan, FbnInboundPlanLine, FbnInboundPlanProcurementSource,
-    InventoryMovement, Product, PurchaseOrder, PurchaseOrderLine, Supplier,
+    FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine,
+    FbnInboundPlanProcurementSource, InventoryMovement, Product,
+    PurchaseOrder, PurchaseOrderLine, Supplier,
 )
 
 
@@ -174,3 +178,37 @@ def test_two_plans_cannot_reserve_same_local_units(postgres_db, seed):
     with sessions() as db:
         states = list(db.scalars(select(FbnInboundPlan.status)))
         assert sorted(states) == ["draft", "ready_for_seller_lab"]
+
+
+
+def test_procurement_traceability_reports_grn_once_per_plan_line(postgres_db, seed):
+    plans, po_line_ids = seed
+    plan_id, plan_line_id = plans[0]
+    _, sessions = postgres_db
+    with sessions.begin() as db:
+        po_lines = [db.get(PurchaseOrderLine, line_id) for line_id in po_line_ids]
+        for index, po_line in enumerate(po_lines):
+            db.add(FbnInboundPlanProcurementSource(
+                plan_id=plan_id, plan_line_id=plan_line_id,
+                purchase_order_id=po_line.purchase_order_id,
+                purchase_order_line_id=po_line.id,
+                source_ref=f"TRACE-{index}", quantity=2
+            ))
+        db.add(FbnGrnReconciliationLine(
+            plan_id=plan_id, product_id=po_lines[0].product_id,
+            planned_quantity=4, accepted_quantity=3,
+            rejected_quantity=1, unidentified_quantity=0
+        ))
+    with sessions() as db:
+        response = export_fbn_procurement_traceability_csv(db=db)
+    rows = list(csv.DictReader(io.StringIO(response.body.decode("utf-8-sig"))))
+    line_rows = [row for row in rows if row["fbn_plan_line_id"] == str(plan_line_id)]
+    summary = [row for row in line_rows if row["row_type"] == "plan_line_summary"]
+    sources = [row for row in line_rows if row["row_type"] == "procurement_source"]
+    assert len(summary) == 1
+    assert len(sources) == 2
+    assert summary[0]["grn_accepted_quantity"] == "3"
+    assert summary[0]["grn_rejected_quantity"] == "1"
+    assert all(row["grn_accepted_quantity"] == "" for row in sources)
+    assert all(row["grn_rejected_quantity"] == "" for row in sources)
+    assert sum(int(row["mapped_source_quantity"]) for row in sources) == 4
