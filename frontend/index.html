@@ -278,7 +278,7 @@ $("exportFbnSnapshots").onclick=()=>downloadReport("/api/v1/reports/fbn-warehous
 $("exportFbnReturns").onclick=()=>downloadReport("/api/v1/reports/fbn-rejected-returns.csv","noon-fbn-rejected-returns.csv");
 $("exportFbnExceptionReviews").onclick=()=>{
   const country=$("fbnExceptionCountry").value,snapshotRaw=$("fbnExceptionSnapshotId").value.trim();
-  if(snapshotRaw&&(!/^[1-9]\\d*$/.test(snapshotRaw))){$("reportMsg").textContent="快照 ID 必须为正整数。";return}
+  if(snapshotRaw&&(!/^[1-9]\d*$/.test(snapshotRaw))){$("reportMsg").textContent="快照 ID 必须为正整数。";return}
   const params=new URLSearchParams();
   if(country)params.set("country",country);
   if(snapshotRaw)params.set("snapshot_id",snapshotRaw);
