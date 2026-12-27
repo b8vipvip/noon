@@ -185,7 +185,7 @@ def main() -> int:
     try:
         metadata.reflect(bind=source_engine)
         normalize_reflected_types(metadata)
-        tables = [metadata.tables[name] for name in sorted(metadata.tables)]
+        # Respect foreign-key dependencies when inserting into PostgreSQL.\n        # Lexical table-name order can put child rows before their parents.\n        tables = list(metadata.sorted_tables)
         source_data: dict[str, list[dict[str, Any]]] = {}
         report: dict[str, Any] = {
             "source": "sqlite",
