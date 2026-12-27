@@ -228,19 +228,49 @@ def copy_and_verify(tables, source_engine, target_engine, batch_size, report) ->
                 raise RuntimeError(f"Verification failed for table {table.name}")
 
 
+def validate_write_authorization(
+    dry_run: bool, confirm_target_write: bool, change_reference: str | None
+) -> str | None:
+    """Require an explicit operator acknowledgement and traceable change reference for target writes."""
+    if dry_run:
+        return None
+    if not confirm_target_write:
+        raise ValueError(
+            "Refusing PostgreSQL writes: pass --confirm-target-write after the maintenance window is approved"
+        )
+    reference = (change_reference or "").strip()
+    if not reference:
+        raise ValueError(
+            "Refusing PostgreSQL writes: --change-reference is required for an auditable cutover"
+        )
+    if len(reference) > 200 or any(ord(char) < 32 for char in reference):
+        raise ValueError("--change-reference must be at most 200 printable characters")
+    return reference
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="SQLite SQLAlchemy URL")
     parser.add_argument("--target", required=True, help="PostgreSQL SQLAlchemy URL")
     parser.add_argument("--backup-dir", default="./backups")
     parser.add_argument("--batch-size", type=int, default=500)
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--dry-run", action="store_true", help="Create and verify a backup/report without writing to PostgreSQL")
+    parser.add_argument("--confirm-target-write", action="store_true",
+                        help="Explicitly authorize writes to the empty PostgreSQL target")
+    parser.add_argument("--change-reference", help="Required change/ticket reference for target writes")
     args = parser.parse_args()
 
     if not args.target.startswith(("postgresql://", "postgresql+psycopg://")):
         raise SystemExit("Target must be PostgreSQL")
     if args.batch_size < 1 or args.batch_size > 5000:
         raise SystemExit("batch-size must be between 1 and 5000")
+
+    try:
+        change_reference = validate_write_authorization(
+            args.dry_run, args.confirm_target_write, args.change_reference
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
     source_path = sqlite_file_path(args.source)
     if not source_path.is_file():
@@ -266,6 +296,7 @@ def main() -> int:
             "target": "postgresql",
             "backup": str(backup),
             "dry_run": args.dry_run,
+            "change_reference": change_reference,
             "tables": build_source_report(tables, source_engine, args.batch_size),
         }
 
