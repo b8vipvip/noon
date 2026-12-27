@@ -1978,6 +1978,36 @@ def test_fbn_warehouse_snapshot_exception_reviews_are_append_only_audited_and_id
         "on_hand_decreased", "reserved_quantity_increased", "damaged_quantity_increased"
     }
     assert listed.json()["history_is_append_only"] is True
+    summary = listed.json()["summary"]
+    assert summary["total"] == 3
+    assert summary["reviewed"] == 1
+    assert summary["unreviewed"] == 2
+    assert summary["by_status"] == {"unreviewed": 2, "investigating": 1}
+    assert summary["by_exception_type"] == {
+        "on_hand_decreased": 1,
+        "reserved_quantity_increased": 1,
+        "damaged_quantity_increased": 1
+    }
+
+    export_url = "/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv"
+    exported = client.get(export_url, headers=headers())
+    assert exported.status_code == 200, exported.text
+    export_rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    assert len(export_rows) == 1
+    assert export_rows[0]["snapshot_ref"] == "NOON-EXCEPTION-002"
+    assert export_rows[0]["sku"] == "FBN-SNAPSHOT-EXCEPTION"
+    assert export_rows[0]["outcome"] == "investigating"
+    assert export_rows[0]["evidence_ref"] == payload["evidence_ref"]
+    assert export_rows[0]["resolution_ref"] == payload["resolution_ref"]
+    filtered = client.get(export_url + f"?snapshot_id={snapshot_id}&country=sa", headers=headers())
+    assert filtered.status_code == 200
+    assert len(list(csv.DictReader(io.StringIO(filtered.content.decode("utf-8-sig"))))) == 1
+    assert client.get(export_url + "?country=ae", headers=headers()).status_code == 200
+    assert client.get(export_url + "?snapshot_id=999999", headers=headers()).status_code == 404
+    assert client.get(export_url + f"?snapshot_id={snapshot_id}&country=ae",
+                      headers=headers()).status_code == 422
+    assert client.get(export_url + "?country=invalid", headers=headers()).status_code == 422
+    assert client.get(export_url).status_code in (401, 403)
 
 
 def test_fbn_warehouse_snapshot_exception_review_rejects_unmatched_sku(client):
