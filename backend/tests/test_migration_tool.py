@@ -1,6 +1,9 @@
 import sqlite3
 
-from scripts.migrate_sqlite_to_postgres import (\n    assert_empty_target, checksum_rows, copy_and_verify, make_backup, normalize,\n    normalize_reflected_types, sqlite_file_path,\n)
+from scripts.migrate_sqlite_to_postgres import (
+    assert_empty_target, checksum_rows, copy_and_verify, make_backup, normalize,
+    normalize_reflected_types, sqlite_file_path,
+)
 
 
 def test_checksum_is_stable_for_equivalent_rows():
