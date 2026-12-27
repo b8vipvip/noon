@@ -6,6 +6,7 @@ This tool is deliberately non-destructive. It never deletes or edits the SQLite 
 - Requires a file-backed SQLite source and PostgreSQL target.
 - Creates a SQLite online backup before reading source data.
 - Refuses any target that already contains tables.
+- Refuses SQLite sources containing views or triggers because this tool only migrates reflected tables and must not silently omit schema objects.
 - Supports bounded batches (1–5000 rows).
 - Reads from the completed SQLite online backup as a stable snapshot, not from the live database after backup creation.
 - Verifies every copied table using row counts and order-independent deterministic SHA-256 checksums.
