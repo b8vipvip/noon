@@ -2309,9 +2309,24 @@ def list_fbn_warehouse_snapshot_exceptions(snapshot_id: int, db: Session = Depen
                 "history": history
             })
     delta = _fbn_snapshot_delta(db, snapshot)
+    status_counts: dict[str, int] = {"unreviewed": 0}
+    exception_type_counts: dict[str, int] = {}
+    for item in items:
+        status = item["status"]
+        status_counts[status] = status_counts.get(status, 0) + 1
+        exception_type_counts[item["exception_type"]] = (
+            exception_type_counts.get(item["exception_type"], 0) + 1
+        )
     return {
         "snapshot_id": snapshot.id, "snapshot_ref": snapshot.snapshot_ref,
         "exceptions": items,
+        "summary": {
+            "total": len(items),
+            "reviewed": len(items) - status_counts.get("unreviewed", 0),
+            "unreviewed": status_counts.get("unreviewed", 0),
+            "by_status": status_counts,
+            "by_exception_type": exception_type_counts
+        },
         "unmatched_previous_product_ids": delta["unmatched_previous_product_ids"],
         "unmatched_current_product_ids": delta["unmatched_current_product_ids"],
         "history_is_append_only": True
@@ -2392,6 +2407,49 @@ def record_fbn_warehouse_snapshot_exception(
     return {"id": event.id, "snapshot_id": snapshot_id, "product_id": body.product_id,
             "exception_type": body.exception_type, "resolution_ref": event.resolution_ref,
             "outcome": event.outcome, "already_recorded": False, "history_is_append_only": True}
+
+
+@app.get("/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv",
+          dependencies=[Depends(require_admin)])
+def export_fbn_warehouse_snapshot_exception_reviews_csv(
+    country: str | None = None, snapshot_id: int | None = None,
+    db: Session = Depends(get_db)
+):
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if snapshot_id is not None and snapshot_id < 1:
+        raise HTTPException(status_code=422, detail="snapshot_id 必须为正整数")
+    if snapshot_id is not None:
+        snapshot = db.get(FbnWarehouseSnapshot, snapshot_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="FBN 仓库快照不存在")
+        if country is not None and snapshot.country != country:
+            raise HTTPException(status_code=422, detail="snapshot_id 与 country 不匹配")
+    query = (
+        select(FbnWarehouseSnapshotExceptionEvent, FbnWarehouseSnapshot, Product)
+        .join(FbnWarehouseSnapshot,
+              FbnWarehouseSnapshot.id == FbnWarehouseSnapshotExceptionEvent.snapshot_id)
+        .join(Product, Product.id == FbnWarehouseSnapshotExceptionEvent.product_id)
+    )
+    if snapshot_id is not None:
+        query = query.where(FbnWarehouseSnapshot.id == snapshot_id)
+    if country is not None:
+        query = query.where(FbnWarehouseSnapshot.country == country)
+    records = db.execute(query.order_by(
+        FbnWarehouseSnapshot.country, FbnWarehouseSnapshot.as_of,
+        FbnWarehouseSnapshot.id, FbnWarehouseSnapshotExceptionEvent.created_at,
+        FbnWarehouseSnapshotExceptionEvent.id
+    )).all()
+    rows = [[
+        snapshot.snapshot_ref, snapshot.country, snapshot.as_of, snapshot.source_ref,
+        product.sku, event.exception_type, event.outcome, event.resolution_ref,
+        event.evidence_ref or "", event.notes, event.actor, event.created_at
+    ] for event, snapshot, product in records]
+    return _csv_download("noon-fbn-warehouse-snapshot-exception-reviews.csv", [
+        "snapshot_ref", "country", "snapshot_as_of", "snapshot_source_ref", "sku",
+        "exception_type", "outcome", "resolution_ref", "evidence_ref", "notes",
+        "actor", "reviewed_at"
+    ], rows)
 
 
 @app.get("/api/v1/fbn/inbound-plans/{plan_id}/readiness", dependencies=[Depends(require_admin)])

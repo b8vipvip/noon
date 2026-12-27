@@ -149,6 +149,11 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - SQLite does not implement row-level `FOR UPDATE`; SQLite tests cover sequential business invariants only. Production concurrency guarantees require PostgreSQL and the shared lock discipline.
 
 
+## FBN warehouse snapshot exception review export
+- `GET /api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions` returns current exception rows, append-only review history, and a summary grouped by latest review outcome and exception type. The summary distinguishes reviewed from unreviewed exceptions; an unmatched SKU is reported separately and is never treated as zero stock.
+- `GET /api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv` exports the immutable review-event history with snapshot, market, SKU, exception type, outcome, resolution/evidence references, notes, actor and timestamp.
+- Optional `country` (`sa` or `ae`) and `snapshot_id` filters may be combined. Unknown snapshots return 404; a market/snapshot mismatch or invalid market returns 422. The export is admin-only and read-only; it does not change warehouse snapshots or local inventory.
+
 ## FBN GRN reconciliation export
 - `GET /api/v1/reports/fbn-grn-reconciliation.csv` exports one row per planned SKU across inbound plans, including country, internal status, Seller Lab ASN reference, planned quantity and GRN accepted/rejected/unidentified quantities.
 - Both FBN GRN reconciliation and procurement traceability CSVs retain immutable `submitted_*` quantities from the original GRN submission alongside current accepted/rejected/unidentified balances after later resolution events. The `submitted_*` fields are plan/SKU summary values and are not repeated on procurement-source detail rows.
