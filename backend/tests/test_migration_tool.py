@@ -6,8 +6,23 @@ from sqlalchemy import MetaData, create_engine, event, select
 from scripts.migrate_sqlite_to_postgres import (
     assert_empty_target, assert_source_foreign_keys_valid, assert_supported_source_objects,
     build_source_report, checksum_result, checksum_rows, copy_and_verify, make_backup, normalize,
-    normalize_reflected_types, sqlite_file_path,
+    normalize_reflected_types, sqlite_file_path, validate_write_authorization,
 )
+
+
+def test_postgres_target_write_requires_explicit_confirmation_and_change_reference():
+    with pytest.raises(ValueError, match="--confirm-target-write"):
+        validate_write_authorization(False, False, "CHG-2026-001")
+    with pytest.raises(ValueError, match="--change-reference is required"):
+        validate_write_authorization(False, True, None)
+    with pytest.raises(ValueError, match="--change-reference is required"):
+        validate_write_authorization(False, True, "   ")
+    assert validate_write_authorization(True, False, None) is None
+    assert validate_write_authorization(False, True, "  CHG-2026-001  ") == "CHG-2026-001"
+    with pytest.raises(ValueError, match="200 printable characters"):
+        validate_write_authorization(False, True, "x" * 201)
+    with pytest.raises(ValueError, match="200 printable characters"):
+        validate_write_authorization(False, True, "bad\nreference")
 
 
 def test_checksum_is_stable_for_equivalent_rows():
