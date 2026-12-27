@@ -2263,6 +2263,12 @@ def create_fbn_procurement_sources(
     pairs = [(line.inbound_plan_line_id, line.purchase_order_line_id) for line in body.lines]
     if len(set(pairs)) != len(pairs):
         raise HTTPException(status_code=422, detail="同一来源批次不能重复提交相同的入仓行与采购行")
+    # Serialize the entire source-ref batch on the plan lines before the first
+    # idempotency lookup. Waiting requests must see a committed winner, even
+    # if their submitted PO lines do not overlap the winner's PO lines.
+    plan_lines = {row.id: row for row in db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id
+    ).order_by(FbnInboundPlanLine.id).with_for_update()).all()}
     existing = db.scalars(select(FbnInboundPlanProcurementSource).where(
         FbnInboundPlanProcurementSource.plan_id == plan_id,
         FbnInboundPlanProcurementSource.source_ref == body.source_ref
@@ -2279,9 +2285,6 @@ def create_fbn_procurement_sources(
         response.status_code = 200
         return {"plan_id": plan_id, "source_ref": body.source_ref,
                 "already_recorded": True, "lines": _fbn_procurement_source_rows(db, existing)}
-    plan_lines = {row.id: row for row in db.scalars(select(FbnInboundPlanLine).where(
-        FbnInboundPlanLine.plan_id == plan_id
-    ).order_by(FbnInboundPlanLine.id).with_for_update()).all()}
     po_line_ids = [line.purchase_order_line_id for line in body.lines]
     po_lines = {row.id: row for row in db.scalars(select(PurchaseOrderLine).where(
         PurchaseOrderLine.id.in_(po_line_ids)
@@ -2578,6 +2581,17 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
     }
     if body.status not in transitions.get(plan.status, set()):
         raise HTTPException(status_code=409, detail=f"不允许从 {plan.status} 转换到 {body.status}")
+    if body.status in ("ready_for_seller_lab", "handed_over"):
+        # Local readiness reserves stock; handover consumes it. Use the same
+        # deterministic product locks for both so separate plans cannot each
+        # reserve the same available units in concurrent transactions.
+        lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.product_id)).all()
+        product_ids = sorted({line.product_id for line in lines})
+        locked_products = db.scalars(select(Product).where(
+            Product.id.in_(product_ids)).order_by(Product.id).with_for_update()).all()
+        if len(locked_products) != len(product_ids):
+            raise HTTPException(status_code=409, detail="入仓计划商品已变化，请刷新后重试")
     if body.status == "ready_for_seller_lab":
         readiness = _fbn_readiness_report(db, plan)
         if not readiness["ready"]:
@@ -2599,15 +2613,6 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
             })
     before = plan.status
     if body.status == "handed_over":
-        # Lock product rows in deterministic order. Inventory adjustments use the
-        # same locks, serializing every local stock-consuming operation per SKU.
-        lines = db.scalars(select(FbnInboundPlanLine).where(
-            FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.product_id)).all()
-        product_ids = sorted({line.product_id for line in lines})
-        locked_products = db.scalars(select(Product).where(
-            Product.id.in_(product_ids)).order_by(Product.id).with_for_update()).all()
-        if len(locked_products) != len(product_ids):
-            raise HTTPException(status_code=409, detail="入仓计划商品已变化，请刷新后重试")
         for line in lines:
             on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
                                     .where(InventoryMovement.product_id == line.product_id)) or 0)

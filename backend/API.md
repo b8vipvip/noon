@@ -69,7 +69,7 @@ The POST /api/v1/noon/warehouses/list endpoint is retained only as an explicitly
 - GET /api/v1/profit/scenarios — list saved scenarios.
 - GET /api/v1/dashboard/summary — authenticated local operational counters; explicitly reports live_order_sync=false until a documented Noon order API adapter is implemented.
 - POST /api/v1/fbn/inbound-plans — create an internal plan with 1–100 SKU lines; this does not create a Noon ASN.
-- POST /api/v1/fbn/inbound-plans/{plan_id}/procurement-sources — immutably map planned SKU quantities to received purchase-order lines using a source reference. SKU must match; mapped quantity cannot exceed either the FBN plan line or the PO line's received quantity. Exact retries return already_recorded=true; changed retries conflict.
+- POST /api/v1/fbn/inbound-plans/{plan_id}/procurement-sources — immutably map planned SKU quantities to received purchase-order lines using a source reference. SKU must match; mapped quantity cannot exceed either the FBN plan line or the PO line's received quantity. Exact retries return already_recorded=true; changed retries conflict. On PostgreSQL the plan-line locks are acquired before the source-reference lookup so simultaneous identical retries replay the committed batch and changed payloads (even disjoint PO lines) cannot append to it.
 - GET /api/v1/fbn/inbound-plans/{plan_id}/procurement-sources — list linked supplier, purchase order, receipt and landed-cost coverage.
 - GET /api/v1/reports/fbn-procurement-traceability.csv — export plan-to-PO source mappings, unmapped plan quantities, received and landed-costed PO quantities, and landed-cost allocation references; optional plan_id, country and purchase_order_id filters.
 - The traceability export also joins per-SKU GRN accepted/rejected/unidentified quantities, later identified-accepted/identified-rejected resolutions and physically recorded rejected returns. It shows unresolved GRN and rejected-return quantities separately; blank fields mean no GRN has been recorded, not zero.
@@ -131,7 +131,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 
 ## FBN local readiness preflight
 - `GET /api/v1/fbn/inbound-plans/{id}/readiness` returns a read-only per-SKU readiness report including dimensions/PBarcode, on-hand quantity, quantities committed by other active local FBN plans and available quantity for this plan.
-- Transitioning a plan to `ready_for_seller_lab` uses the same calculation and rejects plans whose available local stock is insufficient. Active local plans in `ready_for_seller_lab`, `seller_lab_created`, `handed_over` or `receiving` states are counted as commitments.
+- Transitioning a plan to `ready_for_seller_lab` acquires the same deterministic SKU-row locks as handover before recalculating availability; concurrent plans cannot both reserve the same available stock on PostgreSQL. Active local plans in `ready_for_seller_lab` or `seller_lab_created` are counted as commitments; after handover, stock is already deducted from the ledger and is not reserved again.
 - This is a local planning guard, not a reservation in Noon Seller Lab and not a guarantee of physical warehouse stock. Concurrent plan approvals still require transactional serialization before production use.
 
 
