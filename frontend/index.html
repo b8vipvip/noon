@@ -115,7 +115,14 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <button class="secondary" id="exportFbnPlans">导出 FBN 入仓计划</button>
 <button class="secondary" id="exportFbnSnapshots">导出 FBN 仓库快照与库存差异</button>
 <button class="secondary" id="exportFbnReturns">导出 FBN 拒收退货审计</button>
+<button class="secondary" id="exportFbnExceptionReviews">导出 FBN 快照异常审核历史</button>
 <button class="secondary" id="exportProfitScenarios">导出利润方案</button>
+</div>
+<div class="row" style="margin-top:8px">
+<label class="small muted" for="fbnExceptionCountry">异常审核市场</label>
+<select id="fbnExceptionCountry"><option value="">全部市场</option><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select>
+<label class="small muted" for="fbnExceptionSnapshotId">快照 ID（可选）</label>
+<input id="fbnExceptionSnapshotId" type="number" min="1" step="1" placeholder="全部快照">
 </div>
 <div id="reportMsg" class="small muted" style="margin-top:8px">本地 CSV 导出仅读取运营数据，不会更改 Noon 店铺资料。</div>
 <div class="section-head" style="margin-top:18px"><h3>Noon 官方报表导出</h3><button class="secondary" id="loadNoonReportCategories">读取可用报表类别</button></div>
@@ -269,6 +276,16 @@ $("exportPurchaseOrders").onclick=()=>downloadReport("/api/v1/reports/purchase-o
 $("exportFbnPlans").onclick=()=>downloadReport("/api/v1/reports/fbn-inbound-plans.csv","noon-fbn-inbound-plans.csv");
 $("exportFbnSnapshots").onclick=()=>downloadReport("/api/v1/reports/fbn-warehouse-snapshots.csv","noon-fbn-warehouse-snapshots.csv");
 $("exportFbnReturns").onclick=()=>downloadReport("/api/v1/reports/fbn-rejected-returns.csv","noon-fbn-rejected-returns.csv");
+$("exportFbnExceptionReviews").onclick=()=>{
+  const country=$("fbnExceptionCountry").value,snapshotRaw=$("fbnExceptionSnapshotId").value.trim();
+  if(snapshotRaw&&(!/^[1-9]\\d*$/.test(snapshotRaw))){$("reportMsg").textContent="快照 ID 必须为正整数。";return}
+  const params=new URLSearchParams();
+  if(country)params.set("country",country);
+  if(snapshotRaw)params.set("snapshot_id",snapshotRaw);
+  const query=params.toString();
+  downloadReport("/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv"+(query?"?"+query:""),
+    "noon-fbn-snapshot-exception-reviews.csv");
+};
 $("exportProfitScenarios").onclick=()=>downloadReport("/api/v1/reports/profit-scenarios.csv","noon-profit-scenarios.csv");
 
 let noonReportCategoriesCache=[];
