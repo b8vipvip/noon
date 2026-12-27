@@ -1,5 +1,8 @@
 import sqlite3
 
+import pytest
+from sqlalchemy import MetaData, create_engine, event, select
+
 from scripts.migrate_sqlite_to_postgres import (
     assert_empty_target, checksum_rows, copy_and_verify, make_backup, normalize,
     normalize_reflected_types, sqlite_file_path,
