@@ -25,6 +25,23 @@ from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine,
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
+def ensure_task_claimed_at_column(connection) -> None:
+    """Add the lease timestamp using a type supported by the active database."""
+    columns = {column["name"] for column in inspect(connection).get_columns("tasks")}
+    if "claimed_at" in columns:
+        return
+    dialect = connection.dialect.name
+    if dialect == "postgresql":
+        column_type = "TIMESTAMP WITH TIME ZONE"
+    elif dialect == "sqlite":
+        column_type = "DATETIME"
+    else:
+        raise RuntimeError(f"Unsupported database dialect for claimed_at migration: {dialect}")
+    connection.exec_driver_sql(
+        f"ALTER TABLE tasks ADD COLUMN claimed_at {column_type}"
+    )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if settings.environment == "test":
@@ -45,7 +62,7 @@ async def lifespan(_: FastAPI):
         if "worker_id" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN worker_id VARCHAR(128)")
         if "claimed_at" not in columns:
-            conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claimed_at DATETIME")
+            ensure_task_claimed_at_column(conn)
         if "claim_token" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claim_token VARCHAR(32)")
         if "attempt_count" not in columns:
