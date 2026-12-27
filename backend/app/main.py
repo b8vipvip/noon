@@ -1941,6 +1941,12 @@ def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
     result_lines = []
     for line in lines:
         product = db.get(Product, line.product_id)
+        sources = db.scalars(select(FbnInboundPlanProcurementSource).where(
+            FbnInboundPlanProcurementSource.plan_line_id == line.id
+        ).order_by(FbnInboundPlanProcurementSource.created_at,
+                   FbnInboundPlanProcurementSource.id)).all()
+        source_rows = _fbn_procurement_source_rows(db, sources)
+        mapped_quantity = sum(item["quantity"] for item in source_rows)
         result_lines.append({
             "id": line.id, "product_id": line.product_id,
             "sku": product.sku if product else None,
@@ -1948,7 +1954,14 @@ def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
             "quantity": line.quantity,
             "pbarcode": product.pbarcode if product else None,
             "dimensions_complete": bool(product and product.pbarcode and product.length_cm and product.width_cm
-                                        and product.height_cm and product.weight_kg)
+                                        and product.height_cm and product.weight_kg),
+            "procurement_sources": source_rows,
+            "procurement_mapped_quantity": mapped_quantity,
+            "procurement_unmapped_quantity": max(line.quantity - mapped_quantity, 0),
+            "procurement_mapping_status": (
+                "unmapped" if mapped_quantity == 0 else
+                "complete" if mapped_quantity >= line.quantity else "partial"
+            )
         })
     return {"id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
             "status": plan.status, "seller_lab_asn_ref": plan.seller_lab_asn_ref,
@@ -2267,10 +2280,12 @@ def create_fbn_procurement_sources(
         return {"plan_id": plan_id, "source_ref": body.source_ref,
                 "already_recorded": True, "lines": _fbn_procurement_source_rows(db, existing)}
     plan_lines = {row.id: row for row in db.scalars(select(FbnInboundPlanLine).where(
-        FbnInboundPlanLine.plan_id == plan_id)).all()}
+        FbnInboundPlanLine.plan_id == plan_id
+    ).order_by(FbnInboundPlanLine.id).with_for_update()).all()}
     po_line_ids = [line.purchase_order_line_id for line in body.lines]
     po_lines = {row.id: row for row in db.scalars(select(PurchaseOrderLine).where(
-        PurchaseOrderLine.id.in_(po_line_ids))).all()}
+        PurchaseOrderLine.id.in_(po_line_ids)
+    ).order_by(PurchaseOrderLine.id).with_for_update()).all()}
     if len(po_lines) != len(set(po_line_ids)):
         raise HTTPException(status_code=422, detail="采购明细不存在")
     planned_additions: dict[int, int] = {}
