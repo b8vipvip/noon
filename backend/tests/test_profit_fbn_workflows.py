@@ -1907,3 +1907,76 @@ def test_fbn_procurement_source_mapping_rejects_sku_and_quantity_mismatches(clie
     assert replay_conflict.status_code == 409
 
 
+
+
+
+def test_fbn_warehouse_snapshot_exception_reviews_are_append_only_audited_and_idempotent(client):
+    product = make_product(client, "FBN-SNAPSHOT-EXCEPTION")
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-EXCEPTION-001", "country": "sa",
+        "as_of": "2026-12-25T10:00:00+03:00", "source_ref": "Seller Lab export 001",
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 20,
+                   "reserved_quantity": 2, "damaged_quantity": 1}]
+    })
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-EXCEPTION-002", "country": "sa",
+        "as_of": "2026-12-26T10:00:00+03:00", "source_ref": "Seller Lab export 002",
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 15,
+                   "reserved_quantity": 4, "damaged_quantity": 3}]
+    })
+    assert second.status_code == 201, second.text
+    snapshot_id = second.json()["id"]
+    payload = {
+        "product_id": product["id"], "exception_type": "on_hand_decreased",
+        "resolution_ref": "NOON-EXCEPTION-REVIEW-001", "outcome": "investigating",
+        "notes": "Compare seller report with warehouse movement export.",
+        "evidence_ref": "seller-lab://export/2026-12-26"
+    }
+    endpoint = f"/api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions"
+    reviewed = client.post(endpoint, headers=headers(), json=payload)
+    assert reviewed.status_code == 201, reviewed.text
+    assert reviewed.json()["already_recorded"] is False
+    replay = client.post(endpoint, headers=headers(), json=payload)
+    assert replay.status_code == 200 and replay.json()["already_recorded"] is True
+    conflict = client.post(endpoint, headers=headers(), json={**payload, "outcome": "accepted_variance"})
+    assert conflict.status_code == 409
+    listed = client.get(endpoint, headers=headers())
+    assert listed.status_code == 200, listed.text
+    item = next(row for row in listed.json()["exceptions"]
+                if row["exception_type"] == "on_hand_decreased")
+    assert item["status"] == "investigating"
+    assert len(item["history"]) == 1
+    assert item["history"][0]["evidence_ref"] == payload["evidence_ref"]
+    assert {row["exception_type"] for row in listed.json()["exceptions"]} == {
+        "on_hand_decreased", "reserved_quantity_increased", "damaged_quantity_increased"
+    }
+    assert listed.json()["history_is_append_only"] is True
+
+
+def test_fbn_warehouse_snapshot_exception_review_rejects_unmatched_sku(client):
+    product_a = make_product(client, "FBN-SNAPSHOT-EXCEPTION-A")
+    product_b = make_product(client, "FBN-SNAPSHOT-EXCEPTION-B")
+    client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-EXCEPTION-COVERAGE-001", "country": "ae",
+        "as_of": "2026-12-25T10:00:00+04:00", "source_ref": "Noon export 001",
+        "lines": [{"product_id": product_a["id"], "on_hand_quantity": 10},
+                  {"product_id": product_b["id"], "on_hand_quantity": 5}]
+    })
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "NOON-EXCEPTION-COVERAGE-002", "country": "ae",
+        "as_of": "2026-12-26T10:00:00+04:00", "source_ref": "Noon export 002",
+        "lines": [{"product_id": product_a["id"], "on_hand_quantity": 9}]
+    }).json()
+    invalid = client.post(
+        f"/api/v1/fbn/warehouse-snapshots/{second['id']}/exceptions",
+        headers=headers(), json={
+            "product_id": product_b["id"], "exception_type": "on_hand_decreased",
+            "resolution_ref": "NOON-EXCEPTION-MISSING-001", "outcome": "confirmed",
+            "notes": "Do not infer zero quantity for unmatched SKU."
+        })
+    assert invalid.status_code == 409
+    assert invalid.json()["detail"]["code"] == "FBN_SNAPSHOT_EXCEPTION_NOT_PRESENT"
+    assert client.get(
+        f"/api/v1/fbn/warehouse-snapshots/{second['id']}/exceptions",
+        headers=headers()).json()["exceptions"] == []
