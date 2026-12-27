@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1750,6 +1750,15 @@ class FbnWarehouseSnapshotCreate(BaseModel):
         return value.astimezone(timezone.utc)
 
 
+class FbnWarehouseSnapshotExceptionResolutionCreate(BaseModel):
+    product_id: int = Field(gt=0)
+    exception_type: str = Field(pattern=r"^(reserved_plus_damaged_exceeds_on_hand|on_hand_decreased|damaged_quantity_increased|reserved_quantity_increased)$")
+    resolution_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    outcome: str = Field(pattern=r"^(confirmed|investigating|corrected_at_source|accepted_variance|false_positive)$")
+    notes: str = Field(min_length=3, max_length=1000)
+    evidence_ref: str | None = Field(default=None, max_length=500)
+
+
 class FbnInboundPlanCreate(BaseModel):
     plan_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     country: str = Field(default="sa", pattern=r"^(sa|ae)$")
@@ -2218,6 +2227,154 @@ def get_fbn_warehouse_snapshot_delta(snapshot_id: int, db: Session = Depends(get
     if snapshot is None:
         raise HTTPException(status_code=404, detail="FBN 仓库快照不存在")
     return _fbn_snapshot_delta(db, snapshot)
+
+
+def _fbn_snapshot_exception_flags(db: Session, snapshot: FbnWarehouseSnapshot) -> dict[int, list[str]]:
+    current_rows = db.scalars(select(FbnWarehouseSnapshotLine).where(
+        FbnWarehouseSnapshotLine.snapshot_id == snapshot.id
+    )).all()
+    current_by_product = {row.product_id: row for row in current_rows}
+    previous = db.scalar(select(FbnWarehouseSnapshot).where(
+        FbnWarehouseSnapshot.country == snapshot.country,
+        FbnWarehouseSnapshot.as_of < snapshot.as_of
+    ).order_by(FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc()).limit(1))
+    previous_by_product = {}
+    if previous is not None:
+        prior_rows = db.scalars(select(FbnWarehouseSnapshotLine).where(
+            FbnWarehouseSnapshotLine.snapshot_id == previous.id
+        )).all()
+        previous_by_product = {row.product_id: row for row in prior_rows}
+    flags: dict[int, list[str]] = {}
+    for product_id, current in current_by_product.items():
+        item_flags = []
+        if current.reserved_quantity + current.damaged_quantity > current.on_hand_quantity:
+            item_flags.append("reserved_plus_damaged_exceeds_on_hand")
+        prior = previous_by_product.get(product_id)
+        if prior is not None:
+            if current.on_hand_quantity < prior.on_hand_quantity:
+                item_flags.append("on_hand_decreased")
+            if current.damaged_quantity > prior.damaged_quantity:
+                item_flags.append("damaged_quantity_increased")
+            if current.reserved_quantity > prior.reserved_quantity:
+                item_flags.append("reserved_quantity_increased")
+        if item_flags:
+            flags[product_id] = item_flags
+    return flags
+
+
+@app.get("/api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions", dependencies=[Depends(require_admin)])
+def list_fbn_warehouse_snapshot_exceptions(snapshot_id: int, db: Session = Depends(get_db)):
+    snapshot = db.get(FbnWarehouseSnapshot, snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="FBN 仓库快照不存在")
+    flags = _fbn_snapshot_exception_flags(db, snapshot)
+    events = db.scalars(select(FbnWarehouseSnapshotExceptionEvent).where(
+        FbnWarehouseSnapshotExceptionEvent.snapshot_id == snapshot_id
+    ).order_by(FbnWarehouseSnapshotExceptionEvent.created_at, FbnWarehouseSnapshotExceptionEvent.id)).all()
+    history_by_key: dict[tuple[int, str], list[dict[str, Any]]] = {}
+    for event in events:
+        key = (event.product_id, event.exception_type)
+        history_by_key.setdefault(key, []).append({
+            "id": event.id, "resolution_ref": event.resolution_ref,
+            "outcome": event.outcome, "notes": event.notes,
+            "evidence_ref": event.evidence_ref, "actor": event.actor,
+            "created_at": event.created_at
+        })
+    items = []
+    for product_id, exception_types in sorted(flags.items()):
+        product = db.get(Product, product_id)
+        for exception_type in exception_types:
+            history = history_by_key.get((product_id, exception_type), [])
+            items.append({
+                "product_id": product_id, "sku": product.sku if product else None,
+                "exception_type": exception_type,
+                "status": history[-1]["outcome"] if history else "unreviewed",
+                "history": history
+            })
+    delta = _fbn_snapshot_delta(db, snapshot)
+    return {
+        "snapshot_id": snapshot.id, "snapshot_ref": snapshot.snapshot_ref,
+        "exceptions": items,
+        "unmatched_previous_product_ids": delta["unmatched_previous_product_ids"],
+        "unmatched_current_product_ids": delta["unmatched_current_product_ids"],
+        "history_is_append_only": True
+    }
+
+
+@app.post("/api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions", status_code=201,
+          dependencies=[Depends(require_admin)])
+def record_fbn_warehouse_snapshot_exception(
+    snapshot_id: int, body: FbnWarehouseSnapshotExceptionResolutionCreate,
+    response: Response, db: Session = Depends(get_db)
+):
+    snapshot = db.get(FbnWarehouseSnapshot, snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="FBN 仓库快照不存在")
+    product = db.get(Product, body.product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="异常 SKU 不存在")
+    flags = _fbn_snapshot_exception_flags(db, snapshot)
+    if body.exception_type not in flags.get(body.product_id, []):
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_SNAPSHOT_EXCEPTION_NOT_PRESENT",
+            "message": "该快照 SKU 当前不存在所选异常；未匹配 SKU 不会按零库存推断"
+        })
+    evidence_ref = body.evidence_ref.strip() if body.evidence_ref else None
+    notes = body.notes.strip()
+    existing = db.scalar(select(FbnWarehouseSnapshotExceptionEvent).where(
+        FbnWarehouseSnapshotExceptionEvent.resolution_ref == body.resolution_ref
+    ))
+    if existing is not None:
+        same = (
+            existing.snapshot_id == snapshot_id and existing.product_id == body.product_id and
+            existing.exception_type == body.exception_type and existing.outcome == body.outcome and
+            existing.notes == notes and existing.evidence_ref == evidence_ref
+        )
+        if same:
+            response.status_code = 200
+            return {"id": existing.id, "snapshot_id": snapshot_id, "product_id": body.product_id,
+                    "exception_type": body.exception_type, "resolution_ref": existing.resolution_ref,
+                    "outcome": existing.outcome, "already_recorded": True, "history_is_append_only": True}
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_SNAPSHOT_EXCEPTION_REFERENCE_CONFLICT",
+            "message": "处理引用已用于不同异常或结论；历史事件不可覆盖"
+        })
+    event = FbnWarehouseSnapshotExceptionEvent(
+        snapshot_id=snapshot_id, product_id=body.product_id,
+        exception_type=body.exception_type, resolution_ref=body.resolution_ref,
+        outcome=body.outcome, notes=notes, evidence_ref=evidence_ref, actor="admin"
+    )
+    db.add(event)
+    audit(db, None, "fbn.warehouse_snapshot.exception_reviewed", None, body.outcome, {
+        "snapshot_id": snapshot_id, "snapshot_ref": snapshot.snapshot_ref,
+        "product_id": body.product_id, "sku": product.sku,
+        "exception_type": body.exception_type, "resolution_ref": body.resolution_ref,
+        "evidence_ref": evidence_ref, "notes": notes
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = db.scalar(select(FbnWarehouseSnapshotExceptionEvent).where(
+            FbnWarehouseSnapshotExceptionEvent.resolution_ref == body.resolution_ref
+        ))
+        if winner is not None and (
+            winner.snapshot_id == snapshot_id and winner.product_id == body.product_id and
+            winner.exception_type == body.exception_type and winner.outcome == body.outcome and
+            winner.notes == notes and winner.evidence_ref == evidence_ref
+        ):
+            response.status_code = 200
+            return {"id": winner.id, "snapshot_id": snapshot_id, "product_id": body.product_id,
+                    "exception_type": body.exception_type, "resolution_ref": winner.resolution_ref,
+                    "outcome": winner.outcome, "already_recorded": True, "history_is_append_only": True}
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_SNAPSHOT_EXCEPTION_REFERENCE_CONFLICT",
+            "message": "异常处理记录与并发提交冲突；历史事件不可覆盖"
+        })
+    db.refresh(event)
+    return {"id": event.id, "snapshot_id": snapshot_id, "product_id": body.product_id,
+            "exception_type": body.exception_type, "resolution_ref": event.resolution_ref,
+            "outcome": event.outcome, "already_recorded": False, "history_is_append_only": True}
 
 
 @app.get("/api/v1/fbn/inbound-plans/{plan_id}/readiness", dependencies=[Depends(require_admin)])
