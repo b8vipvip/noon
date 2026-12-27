@@ -41,3 +41,9 @@ The worker protocol is deliberately a transport/state protocol only. It does not
 - On PostgreSQL, claim candidate selection uses FOR UPDATE SKIP LOCKED so concurrent workers skip rows already locked by another claimant and can process different tasks in parallel.
 - The (status, claimed_at) index supports approved-task and expired-lease scans. Claim state changes remain conditional SQL updates and every attempt is protected by its own fencing token.
 - SQLite ignores row-lock clauses and remains a single-node transition backend. Deploy PostgreSQL before relying on multi-worker row-level locking. Redis may be reconsidered only for a separately justified broker/cache/event workload.
+
+## Queue and Redis deployment decision
+- PostgreSQL is the durable source of truth for task state, audit events, claim leases and worker fencing tokens.
+- Concurrent PostgreSQL workers use `FOR UPDATE SKIP LOCKED`; this is sufficient for the current queue and avoids split-brain state between Redis and SQL.
+- Redis is not part of the claim/acknowledgement path. It remains an optional cache/event component and is disabled by default in Compose (`--profile cache`) until a measured workload justifies it.
+- Do not move task state to Redis or introduce dual-write. Any future broker must preserve database-backed approvals, idempotency, audit and fencing semantics.
