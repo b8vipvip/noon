@@ -51,6 +51,45 @@ def checksum_rows(rows: list[dict[str, Any]]) -> str:
     return digest.hexdigest()
 
 
+def ordered_table_select(table):
+    """Return a deterministic, streamable table scan; fail closed without a primary key."""
+    primary_key = list(table.primary_key.columns)
+    if not primary_key:
+        raise RuntimeError(f"Table {table.name} has no primary key; cannot verify a stable streamed copy")
+    return select(table).order_by(*primary_key)
+
+
+def checksum_result(result, batch_size: int) -> tuple[int, str]:
+    """Hash rows incrementally in primary-key order without retaining the table in memory."""
+    digest = hashlib.sha256()
+    count = 0
+    mappings = result.mappings()
+    while True:
+        batch = mappings.fetchmany(batch_size)
+        if not batch:
+            break
+        for row in batch:
+            encoded = json.dumps(
+                normalize(dict(row)), ensure_ascii=False, sort_keys=True,
+                separators=(",", ":")
+            ).encode("utf-8")
+            digest.update(len(encoded).to_bytes(8, "big"))
+            digest.update(encoded)
+            count += 1
+    return count, digest.hexdigest()
+
+
+def build_source_report(tables, source_engine, batch_size: int) -> dict[str, dict[str, Any]]:
+    report = {}
+    with source_engine.connect() as source:
+        for table in tables:
+            count, digest = checksum_result(
+                source.execute(ordered_table_select(table)), batch_size
+            )
+            report[table.name] = {"source_rows": count, "source_sha256": digest}
+    return report
+
+
 def sqlite_file_path(url: str) -> Path:
     parsed = make_url(url)
     if parsed.get_backend_name() != "sqlite" or parsed.database in (None, "", ":memory:"):
@@ -84,6 +123,18 @@ def make_backup(source: Path, backup_dir: Path) -> Path:
         src.close()
     shutil.copystat(source, backup)
     return backup
+
+
+def assert_source_foreign_keys_valid(source_engine) -> None:
+    """Reject orphaned rows before creating any PostgreSQL objects."""
+    with source_engine.connect() as connection:
+        violations = connection.execute(text("PRAGMA foreign_key_check")).fetchmany(10)
+    if violations:
+        details = "; ".join(
+            f"table={row[0]}, rowid={row[1]}, parent={row[2]}, fk={row[3]}"
+            for row in violations
+        )
+        raise RuntimeError("SQLite source has foreign-key violations: " + details)
 
 
 def assert_supported_source_objects(source_engine) -> None:
@@ -132,15 +183,19 @@ def normalize_reflected_types(metadata: MetaData) -> None:
             elif module.startswith("sqlalchemy.dialects.sqlite"):
                 column.type = column.type.as_generic()
 
-def copy_and_verify(tables, source_data, target_engine, batch_size, report) -> None:
-    """Create schema, copy rows and verify checksums in one target transaction."""
+def copy_and_verify(tables, source_engine, target_engine, batch_size, report) -> None:
+    """Stream rows in bounded batches; verify counts and hashes before target commit."""
     with target_engine.begin() as dst:
         metadata = tables[0].metadata if tables else MetaData()
         metadata.create_all(bind=dst)
-        for table in tables:
-            rows = source_data[table.name]
-            for offset in range(0, len(rows), batch_size):
-                dst.execute(table.insert(), rows[offset:offset + batch_size])
+        with source_engine.connect() as src:
+            for table in tables:
+                source_rows = src.execute(ordered_table_select(table)).mappings()
+                while True:
+                    batch = source_rows.fetchmany(batch_size)
+                    if not batch:
+                        break
+                    dst.execute(table.insert(), [dict(row) for row in batch])
 
         # Preserve integer primary-key counters after explicit ID inserts.
         if target_engine.dialect.name == "postgresql":
@@ -156,16 +211,17 @@ def copy_and_verify(tables, source_data, target_engine, batch_size, report) -> N
                         "), 1), EXISTS(SELECT 1 FROM " + table_name + "))"
                     ), {"table_name": table.name, "column_name": pk[0].name})
 
-        # Verification occurs before COMMIT. Any mismatch raises and rolls back
-        # both PostgreSQL DDL and inserted rows, leaving the target retryable.
+        # Verification occurs before COMMIT. Any mismatch rolls back the
+        # PostgreSQL schema and inserted rows, leaving the target retryable.
         for table in tables:
-            rows = [dict(row) for row in dst.execute(select(table)).mappings().all()]
+            target_rows, actual_hash = checksum_result(
+                dst.execute(ordered_table_select(table)), batch_size
+            )
             expected = report["tables"][table.name]
-            actual_hash = checksum_rows(rows)
-            expected["target_rows"] = len(rows)
+            expected["target_rows"] = target_rows
             expected["target_sha256"] = actual_hash
             expected["verified"] = (
-                len(rows) == expected["source_rows"]
+                target_rows == expected["source_rows"]
                 and actual_hash == expected["source_sha256"]
             )
             if not expected["verified"]:
@@ -198,29 +254,20 @@ def main() -> int:
     target_engine = create_engine(args.target, pool_pre_ping=True)
     metadata = MetaData()
     try:
+        assert_source_foreign_keys_valid(source_engine)
         assert_supported_source_objects(source_engine)
         metadata.reflect(bind=source_engine)
         normalize_reflected_types(metadata)
         # Respect foreign-key dependencies when inserting into PostgreSQL.
         # Lexical table-name order can put child rows before their parents.
         tables = list(metadata.sorted_tables)
-        source_data: dict[str, list[dict[str, Any]]] = {}
         report: dict[str, Any] = {
             "source": "sqlite",
             "target": "postgresql",
             "backup": str(backup),
             "dry_run": args.dry_run,
-            "tables": {},
+            "tables": build_source_report(tables, source_engine, args.batch_size),
         }
-
-        with source_engine.connect() as src:
-            for table in tables:
-                rows = [dict(row) for row in src.execute(select(table)).mappings().all()]
-                source_data[table.name] = rows
-                report["tables"][table.name] = {
-                    "source_rows": len(rows),
-                    "source_sha256": checksum_rows(rows),
-                }
 
         try:
             assert_empty_target(target_engine)
@@ -232,7 +279,7 @@ def main() -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
 
-        copy_and_verify(tables, source_data, target_engine, args.batch_size, report)
+        copy_and_verify(tables, source_engine, target_engine, args.batch_size, report)
         report["result"] = "copied_and_verified_source_preserved"
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0

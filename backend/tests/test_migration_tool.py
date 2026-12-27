@@ -4,7 +4,8 @@ import pytest
 from sqlalchemy import MetaData, create_engine, event, select
 
 from scripts.migrate_sqlite_to_postgres import (
-    assert_empty_target, assert_supported_source_objects, checksum_rows, copy_and_verify, make_backup, normalize,
+    assert_empty_target, assert_source_foreign_keys_valid, assert_supported_source_objects,
+    build_source_report, checksum_result, checksum_rows, copy_and_verify, make_backup, normalize,
     normalize_reflected_types, sqlite_file_path,
 )
 
@@ -70,20 +71,7 @@ def test_copy_and_verify_inserts_parent_tables_before_alphabetically_earlier_chi
     tables = list(metadata.sorted_tables)
     assert [table.name for table in tables] == ["z_parent", "a_child"]
 
-    with source_engine.connect() as connection:
-        source_data = {
-            table.name: [dict(row) for row in connection.execute(select(table)).mappings().all()]
-            for table in tables
-        }
-    report = {
-        "tables": {
-            table.name: {
-                "source_rows": len(source_data[table.name]),
-                "source_sha256": checksum_rows(source_data[table.name]),
-            }
-            for table in tables
-        }
-    }
+    report = {"tables": build_source_report(tables, source_engine, batch_size=1)}
 
     target_engine = create_engine("sqlite:///:memory:")
 
@@ -92,7 +80,7 @@ def test_copy_and_verify_inserts_parent_tables_before_alphabetically_earlier_chi
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
     assert_empty_target(target_engine)
-    copy_and_verify(tables, source_data, target_engine, batch_size=1, report=report)
+    copy_and_verify(tables, source_engine, target_engine, batch_size=1, report=report)
 
     assert all(item["verified"] for item in report["tables"].values())
     with target_engine.connect() as connection:
@@ -132,4 +120,40 @@ def test_source_guard_rejects_views_and_triggers_that_would_not_be_migrated(tmp_
         assert_supported_source_objects(source_engine)
     assert "view:sample_view" in str(error.value)
     assert "trigger:sample_trigger" in str(error.value)
+    source_engine.dispose()
+
+
+
+def test_source_foreign_key_guard_rejects_orphaned_rows(tmp_path):
+    source = tmp_path / "source-with-orphan.sqlite3"
+    connection = sqlite3.connect(source)
+    connection.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+    connection.execute(
+        "CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id))"
+    )
+    # SQLite permits this when foreign_keys is off; PostgreSQL will not.
+    connection.execute("INSERT INTO child VALUES (1, 999)")
+    connection.commit()
+    connection.close()
+
+    source_engine = create_engine(f"sqlite:///{source}")
+    with pytest.raises(RuntimeError, match="foreign-key violations"):
+        assert_source_foreign_keys_valid(source_engine)
+    source_engine.dispose()
+
+
+def test_streamed_checksum_requires_primary_key(tmp_path):
+    source = tmp_path / "source-without-pk.sqlite3"
+    connection = sqlite3.connect(source)
+    connection.execute("CREATE TABLE no_primary_key (value TEXT)")
+    connection.execute("INSERT INTO no_primary_key VALUES ('row')")
+    connection.commit()
+    connection.close()
+
+    source_engine = create_engine(f"sqlite:///{source}")
+    metadata = MetaData()
+    metadata.reflect(bind=source_engine)
+    table = metadata.tables["no_primary_key"]
+    with pytest.raises(RuntimeError, match="no primary key"):
+        build_source_report([table], source_engine, batch_size=1)
     source_engine.dispose()
