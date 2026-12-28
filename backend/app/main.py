@@ -2795,6 +2795,120 @@ def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
     }
 
 
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/procurement-grn-trace", dependencies=[Depends(require_admin)])
+def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
+    """Read-only SKU-level trace from purchase orders through FBN GRN reconciliation."""
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    plan_lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id
+    ).order_by(FbnInboundPlanLine.id)).all()
+    grn_rows = db.scalars(select(FbnGrnReconciliationLine).where(
+        FbnGrnReconciliationLine.plan_id == plan_id)).all()
+    grn_by_product = {row.product_id: row for row in grn_rows}
+    grn_submission = db.scalar(select(FbnGrnSubmission).where(
+        FbnGrnSubmission.plan_id == plan_id))
+    submitted_grn_by_product = {}
+    if grn_submission is not None:
+        for item in json.loads(grn_submission.payload_json).get("lines", []):
+            submitted_grn_by_product[int(item["product_id"])] = item
+    resolution_rows = db.scalars(select(FbnGrnUnidentifiedResolution).where(
+        FbnGrnUnidentifiedResolution.plan_id == plan_id
+    ).order_by(FbnGrnUnidentifiedResolution.created_at, FbnGrnUnidentifiedResolution.id)).all()
+    resolutions_by_product: dict[int, list[FbnGrnUnidentifiedResolution]] = {}
+    for resolution in resolution_rows:
+        resolutions_by_product.setdefault(resolution.product_id, []).append(resolution)
+    return_batches = db.scalars(select(FbnRejectedReturnSubmission).where(
+        FbnRejectedReturnSubmission.plan_id == plan_id
+    ).order_by(FbnRejectedReturnSubmission.created_at, FbnRejectedReturnSubmission.id)).all()
+    returned_by_product: dict[int, int] = {}
+    for batch in return_batches:
+        for item in json.loads(batch.payload_json).get("lines", []):
+            product_id = int(item["product_id"])
+            returned_by_product[product_id] = returned_by_product.get(product_id, 0) + int(item["quantity"])
+    trace_lines = []
+    totals = {"planned_quantity": 0, "procurement_mapped_quantity": 0,
+              "purchase_order_received_quantity": 0, "landed_costed_quantity": 0,
+              "grn_accepted_quantity": 0, "grn_rejected_quantity": 0,
+              "grn_unidentified_quantity": 0}
+    for plan_line in plan_lines:
+        source_rows = db.scalars(select(FbnInboundPlanProcurementSource).where(
+            FbnInboundPlanProcurementSource.plan_line_id == plan_line.id
+        ).order_by(FbnInboundPlanProcurementSource.created_at,
+                   FbnInboundPlanProcurementSource.id)).all()
+        sources = _fbn_procurement_source_rows(db, source_rows)
+        mapped = sum(int(row["quantity"]) for row in sources)
+        received = sum(int(row["received_quantity"] or 0) for row in sources)
+        landed = sum(int(row["landed_costed_quantity"] or 0) for row in sources)
+        grn = grn_by_product.get(plan_line.product_id)
+        submitted_grn = submitted_grn_by_product.get(plan_line.product_id, {})
+        submitted_accepted = int(submitted_grn.get("accepted_quantity", 0))
+        submitted_rejected = int(submitted_grn.get("rejected_quantity", 0))
+        submitted_unidentified = int(submitted_grn.get("unidentified_quantity", 0))
+        product_resolutions = resolutions_by_product.get(plan_line.product_id, [])
+        identified_accepted = sum(item.quantity for item in product_resolutions
+                                  if item.outcome == "identified_accepted")
+        identified_rejected = sum(item.quantity for item in product_resolutions
+                                  if item.outcome == "identified_rejected")
+        # The reconciliation row is the current effective balance: the resolution
+        # endpoint already moves quantities from unidentified into accepted/rejected.
+        # Never add the append-only audit events a second time.
+        accepted = int(grn.accepted_quantity) if grn else 0
+        rejected = int(grn.rejected_quantity) if grn else 0
+        unidentified = int(grn.unidentified_quantity) if grn else 0
+        returned = returned_by_product.get(plan_line.product_id, 0)
+        product = db.get(Product, plan_line.product_id)
+        totals["planned_quantity"] += plan_line.quantity
+        totals["procurement_mapped_quantity"] += mapped
+        totals["purchase_order_received_quantity"] += received
+        totals["landed_costed_quantity"] += landed
+        totals["grn_accepted_quantity"] += accepted
+        totals["grn_rejected_quantity"] += rejected
+        totals["grn_unidentified_quantity"] += unidentified
+        trace_lines.append({
+            "plan_line_id": plan_line.id, "product_id": plan_line.product_id,
+            "sku": product.sku if product else None, "planned_quantity": plan_line.quantity,
+            "procurement_mapped_quantity": mapped,
+            "procurement_unmapped_quantity": max(0, plan_line.quantity - mapped),
+            "procurement_mapping_status": "complete" if mapped == plan_line.quantity else (
+                "over_mapped" if mapped > plan_line.quantity else "incomplete"),
+            "purchase_order_received_quantity": received, "landed_costed_quantity": landed,
+            "received_not_landed_costed_quantity": max(0, received - landed),
+            "grn_recorded": grn is not None,
+            "grn_accepted_quantity": accepted,
+            "grn_rejected_quantity": rejected,
+            "grn_unidentified_quantity": unidentified,
+            "grn_submitted_accepted_quantity": submitted_accepted,
+            "grn_submitted_rejected_quantity": submitted_rejected,
+            "grn_submitted_unidentified_quantity": submitted_unidentified,
+            "grn_identified_accepted_quantity": identified_accepted,
+            "grn_identified_rejected_quantity": identified_rejected,
+            "grn_rejected_returned_quantity": returned,
+            "grn_rejected_quantity_not_yet_returned": max(0, rejected - returned),
+            "grn_accounted_quantity": accepted + rejected + unidentified,
+            "grn_resolution_refs": [item.resolution_ref for item in product_resolutions],
+            "grn_rejected_return_refs": [batch.return_ref for batch in return_batches
+                if any(int(line["product_id"]) == plan_line.product_id
+                       for line in json.loads(batch.payload_json).get("lines", []))],
+            "grn_quantity_matches_plan": grn is not None and grn.planned_quantity == plan_line.quantity,
+            "procurement_sources": sources,
+        })
+    return {
+        "plan_id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
+        "status": plan.status, "lines": trace_lines, "totals": totals,
+        "source_is_read_only": True,
+        "quantity_semantics": {
+            "procurement_mapped_quantity": "采购订单行分配到该 FBN 入仓计划的数量，不代表已收货",
+            "purchase_order_received_quantity": "采购订单累计收货数量，按来源映射逐条汇总",
+            "landed_costed_quantity": "采购订单行已完成头程/关税/处理费分摊的累计数量",
+            "grn_accounted_quantity": "扣除已识别数量后的有效接收、拒收及未识别数量之和",
+            "grn_submitted_accepted_quantity": "原始 GRN 提交时登记的接收数量",
+            "grn_identified_accepted_quantity": "后续未识别数量处理中确认可接收的数量",
+        },
+    }
+
+
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/grn-unidentified-resolutions",
             dependencies=[Depends(require_admin)])
 def resolve_fbn_grn_unidentified(plan_id: int, body: FbnGrnUnidentifiedResolutionInput,
