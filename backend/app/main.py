@@ -2795,6 +2795,72 @@ def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
     }
 
 
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/procurement-grn-trace", dependencies=[Depends(require_admin)])
+def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
+    """Read-only SKU-level trace from purchase orders through FBN GRN reconciliation."""
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    plan_lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id
+    ).order_by(FbnInboundPlanLine.id)).all()
+    grn_rows = db.scalars(select(FbnGrnReconciliationLine).where(
+        FbnGrnReconciliationLine.plan_id == plan_id)).all()
+    grn_by_product = {row.product_id: row for row in grn_rows}
+    trace_lines = []
+    totals = {"planned_quantity": 0, "procurement_mapped_quantity": 0,
+              "purchase_order_received_quantity": 0, "landed_costed_quantity": 0,
+              "grn_accepted_quantity": 0, "grn_rejected_quantity": 0,
+              "grn_unidentified_quantity": 0}
+    for plan_line in plan_lines:
+        source_rows = db.scalars(select(FbnInboundPlanProcurementSource).where(
+            FbnInboundPlanProcurementSource.plan_line_id == plan_line.id
+        ).order_by(FbnInboundPlanProcurementSource.created_at,
+                   FbnInboundPlanProcurementSource.id)).all()
+        sources = _fbn_procurement_source_rows(db, source_rows)
+        mapped = sum(int(row["quantity"]) for row in sources)
+        received = sum(int(row["received_quantity"] or 0) for row in sources)
+        landed = sum(int(row["landed_costed_quantity"] or 0) for row in sources)
+        grn = grn_by_product.get(plan_line.product_id)
+        accepted = int(grn.accepted_quantity) if grn else 0
+        rejected = int(grn.rejected_quantity) if grn else 0
+        unidentified = int(grn.unidentified_quantity) if grn else 0
+        product = db.get(Product, plan_line.product_id)
+        totals["planned_quantity"] += plan_line.quantity
+        totals["procurement_mapped_quantity"] += mapped
+        totals["purchase_order_received_quantity"] += received
+        totals["landed_costed_quantity"] += landed
+        totals["grn_accepted_quantity"] += accepted
+        totals["grn_rejected_quantity"] += rejected
+        totals["grn_unidentified_quantity"] += unidentified
+        trace_lines.append({
+            "plan_line_id": plan_line.id, "product_id": plan_line.product_id,
+            "sku": product.sku if product else None, "planned_quantity": plan_line.quantity,
+            "procurement_mapped_quantity": mapped,
+            "procurement_unmapped_quantity": max(0, plan_line.quantity - mapped),
+            "procurement_mapping_status": "complete" if mapped == plan_line.quantity else (
+                "over_mapped" if mapped > plan_line.quantity else "incomplete"),
+            "purchase_order_received_quantity": received, "landed_costed_quantity": landed,
+            "received_not_landed_costed_quantity": max(0, received - landed),
+            "grn_recorded": grn is not None, "grn_accepted_quantity": accepted,
+            "grn_rejected_quantity": rejected, "grn_unidentified_quantity": unidentified,
+            "grn_accounted_quantity": accepted + rejected + unidentified,
+            "grn_quantity_matches_plan": grn is not None and grn.planned_quantity == plan_line.quantity,
+            "procurement_sources": sources,
+        })
+    return {
+        "plan_id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
+        "status": plan.status, "lines": trace_lines, "totals": totals,
+        "source_is_read_only": True,
+        "quantity_semantics": {
+            "procurement_mapped_quantity": "采购订单行分配到该 FBN 入仓计划的数量，不代表已收货",
+            "purchase_order_received_quantity": "采购订单累计收货数量，按来源映射逐条汇总",
+            "landed_costed_quantity": "采购订单行已完成头程/关税/处理费分摊的累计数量",
+            "grn_accounted_quantity": "GRN 已接收、拒收及未识别数量之和",
+        },
+    }
+
+
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/grn-unidentified-resolutions",
             dependencies=[Depends(require_admin)])
 def resolve_fbn_grn_unidentified(plan_id: int, body: FbnGrnUnidentifiedResolutionInput,
