@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
-from app.main import app, get_fbn_grn_reconciliation, transition_fbn_inbound_plan
+from app.main import FbnInboundPlanTransition, app, get_fbn_grn_reconciliation, transition_fbn_inbound_plan
 from app.models import FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, Product
 
 
