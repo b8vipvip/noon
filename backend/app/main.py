@@ -2728,12 +2728,27 @@ def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate
 
 
 @app.get("/api/v1/fbn/inbound-plans/{plan_id}/grn-reconciliation", dependencies=[Depends(require_admin)])
+def _fbn_grn_sku_coverage(db: Session, plan_id: int, rows: list[FbnGrnReconciliationLine] | None = None):
+    expected_ids = set(db.scalars(select(FbnInboundPlanLine.product_id).where(
+        FbnInboundPlanLine.plan_id == plan_id)).all())
+    if rows is None:
+        rows = db.scalars(select(FbnGrnReconciliationLine).where(
+            FbnGrnReconciliationLine.plan_id == plan_id)).all()
+    actual_ids = {row.product_id for row in rows}
+    return {
+        "complete": bool(expected_ids) and actual_ids == expected_ids,
+        "missing_product_ids": sorted(expected_ids - actual_ids),
+        "unexpected_product_ids": sorted(actual_ids - expected_ids),
+    }
+
+
 def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
     plan = db.get(FbnInboundPlan, plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
     rows = db.scalars(select(FbnGrnReconciliationLine).where(
         FbnGrnReconciliationLine.plan_id == plan_id).order_by(FbnGrnReconciliationLine.id)).all()
+    coverage = _fbn_grn_sku_coverage(db, plan_id, rows)
     resolution_rows = db.scalars(select(FbnGrnUnidentifiedResolution).where(
         FbnGrnUnidentifiedResolution.plan_id == plan_id
     ).order_by(FbnGrnUnidentifiedResolution.created_at, FbnGrnUnidentifiedResolution.id)).all()
@@ -2742,8 +2757,7 @@ def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
         resolutions_by_product.setdefault(resolution.product_id, []).append(resolution)
     return {
         "plan_id": plan_id, "plan_no": plan.plan_no, "status": plan.status,
-        "complete": bool(rows) and len(rows) == len(db.scalars(select(FbnInboundPlanLine).where(
-            FbnInboundPlanLine.plan_id == plan_id)).all()),
+        **coverage,
         "totals": {
             "planned": sum(row.planned_quantity for row in rows),
             "accepted": sum(row.accepted_quantity for row in rows),
@@ -2866,14 +2880,13 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
     if body.status == "seller_lab_created" and not (body.seller_lab_asn_ref or "").strip():
         raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
     if body.status == "grn_completed":
-        expected_count = db.scalar(select(func.count(FbnInboundPlanLine.id)).where(
-            FbnInboundPlanLine.plan_id == plan_id)) or 0
-        actual_count = db.scalar(select(func.count(FbnGrnReconciliationLine.id)).where(
-            FbnGrnReconciliationLine.plan_id == plan_id)) or 0
-        if expected_count == 0 or actual_count != expected_count:
+        coverage = _fbn_grn_sku_coverage(db, plan_id)
+        if not coverage["complete"]:
             raise HTTPException(status_code=409, detail={
-                "code": "FBN_GRN_RECONCILIATION_REQUIRED",
-                "message": "GRN 完成前必须登记所有 SKU 的接收、拒收和未识别数量"
+                "code": "FBN_GRN_RECONCILIATION_SKU_MISMATCH",
+                "message": "GRN 完成前必须逐一登记入仓计划中的全部 SKU，且不得包含计划外 SKU",
+                "missing_product_ids": coverage["missing_product_ids"],
+                "unexpected_product_ids": coverage["unexpected_product_ids"],
             })
         unidentified_count = db.scalar(select(func.coalesce(
             func.sum(FbnGrnReconciliationLine.unidentified_quantity), 0
