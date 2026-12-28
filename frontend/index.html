@@ -114,7 +114,7 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <div><label class="small muted" for="snapshotImportAsOf">报表时间（必须含时区）</label><input id="snapshotImportAsOf" placeholder="2026-12-28T10:00:00+03:00"></div>
 <div><label class="small muted" for="snapshotImportSource">来源引用</label><input id="snapshotImportSource" placeholder="Seller Lab export filename / report ID"></div>
 </div>
-<label class="small muted" for="snapshotImportLines">SKU 库存明细 JSON（on_hand_quantity 必填，其余数量可省略并按 0 记录）</label>
+<label class="small muted" for="snapshotImportLines">SKU 库存明细 JSON（四项数量都必须明确填写；来源未提供时请先核实，不自动补 0）</label>
 <textarea id="snapshotImportLines" rows="7" placeholder='[{"sku":"SHEMAGH-RED-55","on_hand_quantity":10,"reserved_quantity":2,"damaged_quantity":0,"inbound_quantity":5}]'></textarea>
 <label class="small muted" for="snapshotImportNotes">备注（可选）</label><input id="snapshotImportNotes" placeholder="货仓、报表筛选条件或批次说明">
 <div class="row" style="margin-top:8px"><button id="snapshotImportSubmit">校验并登记快照</button><button class="secondary" id="snapshotImportExample">填入示例结构</button></div>
@@ -278,8 +278,8 @@ $("snapshotImportSubmit").onclick=async()=>{
       seen.add(sku);
       const quantities={};
       for(const field of ["on_hand_quantity","reserved_quantity","damaged_quantity","inbound_quantity"]){
-        const raw=line[field]===undefined&&field!=="on_hand_quantity"?0:line[field];
-        if(!Number.isSafeInteger(raw)||raw<0||raw>10000000)throw Error("SKU "+sku+" 的 "+field+" 必须是 0–10000000 的非负整数。");
+        const raw=line[field];
+        if(!Number.isSafeInteger(raw)||raw<0||raw>10000000)throw Error("SKU "+sku+" 的 "+field+" 必须明确填写为 0–10000000 的非负整数；缺失值不能自动当作 0。");
         quantities[field]=raw;
       }
       if(quantities.reserved_quantity>quantities.on_hand_quantity||quantities.damaged_quantity>quantities.on_hand_quantity)

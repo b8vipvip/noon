@@ -64,7 +64,7 @@ def main() -> int:
         )
     for required_behavior in (
         "SKU 未登记", "同一快照每个 SKU 只能出现一次",
-        "报表时间必须是有效的 ISO 8601 时间", "不可变历史记录"
+        "报表时间必须是有效的 ISO 8601 时间", "不可变历史记录", "缺失值不能自动当作 0"
     ):
         if required_behavior not in source:
             raise SystemExit("Snapshot import workbench is missing validation: " + required_behavior)
