@@ -54,7 +54,7 @@ def main() -> int:
     required_snapshot_review_ids = {
         "snapshotReviewCountry", "snapshotReviewSelect", "snapshotReviewRefresh",
         "snapshotReviewMsg", "snapshotReviewList", "fbnQueueCountry",
-        "fbnQueueStatus", "fbnQueueRefresh", "fbnQueueSummary", "fbnQueueMsg", "fbnQueueItems"
+        "fbnQueueStatus", "fbnQueueType", "fbnQueueRefresh", "fbnQueueSummary", "fbnQueueMsg", "fbnQueueItems"
     }
     required_snapshot_import_ids = {
         "snapshotImportRef", "snapshotImportCountry", "snapshotImportAsOf",
@@ -140,7 +140,7 @@ def main() -> int:
         )
     for required_endpoint in (
         "/api/v1/fbn/warehouse-snapshots",
-        "/api/v1/fbn/warehouse-snapshot-exceptions",
+        "/api/v1/fbn/warehouse-snapshot-exceptions", "exception_type",
         "loadFbnSnapshotExceptionQueue",
         "/exceptions",
     ):

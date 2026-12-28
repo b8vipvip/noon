@@ -2242,6 +2242,14 @@ def test_fbn_cross_snapshot_exception_queue_filters_review_state_and_market(clie
 
     all_items = client.get(endpoint + "?review_status=all", headers=headers()).json()["items"]
     assert len(all_items) == 3
+    by_type = client.get(
+        endpoint + "?review_status=all&exception_type=damaged_quantity_increased",
+        headers=headers()
+    )
+    assert by_type.status_code == 200, by_type.text
+    assert len(by_type.json()["items"]) == 1
+    assert by_type.json()["items"][0]["exception_type"] == "damaged_quantity_increased"
+    assert client.get(endpoint + "?exception_type=unknown", headers=headers()).status_code == 422
     assert client.get(endpoint + "?review_status=invalid", headers=headers()).status_code == 422
     assert client.get(endpoint + "?country=xx", headers=headers()).status_code == 422
     assert client.get(endpoint).status_code in (401, 403)
