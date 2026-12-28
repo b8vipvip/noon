@@ -3754,3 +3754,78 @@ def refresh_noon_report_export(export_code: str, db: Session = Depends(get_db)):
         "export_status": row.export_status, "download_url": result.get("download_url"),
         "created_at": result.get("created_at"), "updated_at": result.get("updated_at")
     }
+
+
+@app.get("/api/v1/fbn/warehouse-snapshot-exceptions", dependencies=[Depends(require_admin)])
+def list_fbn_warehouse_snapshot_exception_queue(
+    country: str | None = None, review_status: str = "unreviewed",
+    limit: int = 100, db: Session = Depends(get_db)
+):
+    """Return a cross-snapshot exception work queue without mutating source snapshots."""
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if review_status not in ("unreviewed", "reviewed", "all"):
+        raise HTTPException(status_code=422, detail="review_status 仅支持 unreviewed、reviewed 或 all")
+    query = select(FbnWarehouseSnapshot)
+    if country is not None:
+        query = query.where(FbnWarehouseSnapshot.country == country)
+    snapshots = db.scalars(query.order_by(
+        FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc()
+    ).limit(max(1, min(limit, 500)))).all()
+
+    items: list[dict[str, Any]] = []
+    for snapshot in snapshots:
+        flags = _fbn_snapshot_exception_flags(db, snapshot)
+        if not flags:
+            continue
+        events = db.scalars(select(FbnWarehouseSnapshotExceptionEvent).where(
+            FbnWarehouseSnapshotExceptionEvent.snapshot_id == snapshot.id
+        ).order_by(
+            FbnWarehouseSnapshotExceptionEvent.created_at,
+            FbnWarehouseSnapshotExceptionEvent.id
+        )).all()
+        latest_by_key: dict[tuple[int, str], FbnWarehouseSnapshotExceptionEvent] = {}
+        for event in events:
+            latest_by_key[(event.product_id, event.exception_type)] = event
+        for product_id, exception_types in sorted(flags.items()):
+            product = db.get(Product, product_id)
+            for exception_type in exception_types:
+                latest = latest_by_key.get((product_id, exception_type))
+                state = "reviewed" if latest is not None else "unreviewed"
+                if review_status != "all" and state != review_status:
+                    continue
+                items.append({
+                    "snapshot_id": snapshot.id,
+                    "snapshot_ref": snapshot.snapshot_ref,
+                    "country": snapshot.country,
+                    "snapshot_as_of": snapshot.as_of,
+                    "product_id": product_id,
+                    "sku": product.sku if product else None,
+                    "exception_type": exception_type,
+                    "review_status": state,
+                    "latest_outcome": latest.outcome if latest else None,
+                    "resolution_ref": latest.resolution_ref if latest else None,
+                    "evidence_ref": latest.evidence_ref if latest else None,
+                    "notes": latest.notes if latest else None,
+                    "reviewed_at": latest.created_at if latest else None,
+                })
+    items.sort(key=lambda item: (
+        item["snapshot_as_of"], item["snapshot_id"], item["sku"] or "",
+        item["exception_type"]
+    ), reverse=True)
+    counts = {"unreviewed": 0, "reviewed": 0}
+    by_market: dict[str, int] = {}
+    by_type: dict[str, int] = {}
+    for item in items:
+        counts[item["review_status"]] += 1
+        by_market[item["country"]] = by_market.get(item["country"], 0) + 1
+        by_type[item["exception_type"]] = by_type.get(item["exception_type"], 0) + 1
+    return {
+        "items": items,
+        "summary": {
+            "total": len(items), "unreviewed": counts["unreviewed"],
+            "reviewed": counts["reviewed"], "by_market": by_market,
+            "by_exception_type": by_type
+        },
+        "source_snapshots_are_immutable": True,
+    }
