@@ -260,7 +260,10 @@ async function loadSnapshotReviewExceptions(){
     const summary=document.createElement("div");summary.className="notice small";
     summary.textContent="异常 "+result.summary.total+" 项 · 已审核 "+result.summary.reviewed+" · 待审核 "+result.summary.unreviewed+" · 历史记录追加式保存";
     box.append(summary);
-    if(!result.exceptions.length){const empty=document.createElement("div");empty.className="small muted";empty.textContent="该快照未检测到库存异常。未匹配 SKU 不会被当作零库存。";box.append(empty);return}
+    const unmatched=document.createElement("div");unmatched.className="small muted";
+    unmatched.textContent="未匹配商品：前一快照 "+result.unmatched_previous_product_ids.length+" 个 · 当前快照 "+result.unmatched_current_product_ids.length+" 个。未匹配 SKU 不会被推断为零库存。";
+    box.append(unmatched);
+    if(!result.exceptions.length){const empty=document.createElement("div");empty.className="small muted";empty.textContent="该快照未检测到库存异常。";box.append(empty);return}
     for(const item of result.exceptions){
       const row=document.createElement("div");row.className="task";row.style.display="block";
       const heading=document.createElement("div");heading.className="row";
@@ -270,6 +273,11 @@ async function loadSnapshotReviewExceptions(){
       const history=document.createElement("div");history.className="small muted";
       history.textContent="历史处理 "+item.history.length+" 条"+(item.history.length?" · 最近："+(snapshotOutcomeLabels[item.history[item.history.length-1].outcome]||item.history[item.history.length-1].outcome)+" · "+item.history[item.history.length-1].resolution_ref:"");
       row.append(history);
+      for(const event of item.history){
+        const eventLine=document.createElement("div");eventLine.className="small muted";
+        eventLine.textContent=(snapshotOutcomeLabels[event.outcome]||event.outcome)+" · "+event.resolution_ref+" · "+new Date(event.created_at).toLocaleString()+" · "+event.notes+(event.evidence_ref?" · 证据："+event.evidence_ref:"");
+        row.append(eventLine);
+      }
       const form=document.createElement("div");form.className="grid";form.style.gridTemplateColumns="repeat(2,minmax(0,1fr))";form.style.marginTop="8px";
       const outcome=document.createElement("select");
       for(const [value,label] of Object.entries(snapshotOutcomeLabels))outcome.add(new Option(label,value));
