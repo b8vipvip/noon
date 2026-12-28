@@ -837,7 +837,7 @@ $("snapshotReviewSelect").onchange=loadSnapshotReviewExceptions;
 
 const fbnQueueExceptionLabels={
   on_hand_decreased:"现有库存下降",reserved_quantity_increased:"预留数量增加",
-  damaged_quantity_increased:"残损数量增加",reserved_and_damaged_exceed_on_hand:"预留与残损超过现有库存"
+  damaged_quantity_increased:"残损数量增加",reserved_plus_damaged_exceeds_on_hand:"预留与残损超过现有库存"
 };
 async function loadFbnSnapshotExceptionQueue(){
   const box=$("fbnQueueItems"),msg=$("fbnQueueMsg"),country=$("fbnQueueCountry").value,
