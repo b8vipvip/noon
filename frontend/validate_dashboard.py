@@ -48,6 +48,21 @@ def main() -> int:
     duplicates = sorted(key for key, count in Counter(parser.ids).items() if count > 1)
     if duplicates:
         raise SystemExit("Duplicate HTML id attributes: " + ", ".join(duplicates))
+    required_snapshot_review_ids = {
+        "snapshotReviewCountry", "snapshotReviewSelect", "snapshotReviewRefresh",
+        "snapshotReviewMsg", "snapshotReviewList"
+    }
+    missing_snapshot_review_ids = sorted(required_snapshot_review_ids - set(parser.ids))
+    if missing_snapshot_review_ids:
+        raise SystemExit(
+            "Snapshot review workbench is missing controls: " + ", ".join(missing_snapshot_review_ids)
+        )
+    for required_endpoint in (
+        "/api/v1/fbn/warehouse-snapshots",
+        "/exceptions",
+    ):
+        if required_endpoint not in source:
+            raise SystemExit("Snapshot review workbench is missing endpoint reference: " + required_endpoint)
     if not parser.inline_scripts:
         raise SystemExit("Dashboard must contain its application script")
     if "JSON.stringify({fields:Object.fromEntries(required)}" in source:
