@@ -2287,5 +2287,15 @@ def test_fbn_cross_snapshot_exception_queue_uses_stable_snapshot_cursor(client):
     )
     assert second.status_code == 200, second.text
     assert second.json()["next_cursor"]["snapshot_id"] != cursor["snapshot_id"]
+    second_cursor = second.json()["next_cursor"]
+    third = client.get(
+        endpoint + "?review_status=all&limit=1"
+        + f"&cursor_as_of={second_cursor['snapshot_as_of']}&cursor_id={second_cursor['snapshot_id']}",
+        headers=headers()
+    )
+    assert third.status_code == 200, third.text
+    assert third.json()["has_more"] is False
+    assert third.json()["next_cursor"] is None
+    assert third.json()["summary_scope"] == "page"
     assert client.get(endpoint + "?cursor_id=1", headers=headers()).status_code == 422
     assert client.get(endpoint + "?cursor_as_of=2026-12-26T10:00:00Z", headers=headers()).status_code == 422
