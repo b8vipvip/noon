@@ -3382,6 +3382,9 @@ def export_fbn_procurement_traceability_csv(
         query = query.where(FbnInboundPlan.country == country)
     plans = db.scalars(query.order_by(FbnInboundPlan.created_at.desc(), FbnInboundPlan.id.desc())).all()
     rows = []
+    # PO-line totals are a separate grain from FBN source mappings. Emit them
+    # once per PO line so spreadsheet SUMs across plans cannot multiply totals.
+    emitted_po_line_metrics: set[int] = set()
     for plan in plans:
         plan_lines = db.scalars(select(FbnInboundPlanLine).where(
             FbnInboundPlanLine.plan_id == plan.id).order_by(FbnInboundPlanLine.id)).all()
@@ -3462,6 +3465,11 @@ def export_fbn_procurement_traceability_csv(
                     .order_by(PurchaseOrderLandedCostAllocation.created_at,
                               PurchaseOrderLandedCostAllocation.id)).all()
                 refs = ";".join(dict.fromkeys(allocation.allocation_ref for allocation, _ in allocations))
+                include_po_line_metrics = bool(
+                    po_line is not None and po_line.id not in emitted_po_line_metrics
+                )
+                if include_po_line_metrics:
+                    emitted_po_line_metrics.add(po_line.id)
                 rows.append([
                     "procurement_source",
                     plan.plan_no, plan.country, plan.status, plan_line.id,
@@ -3470,11 +3478,12 @@ def export_fbn_procurement_traceability_csv(
                     *([""] * len(grn_fields)), source.source_ref,
                     order.order_no if order else "", supplier.name if supplier else "",
                     order.currency if order else "", source.quantity,
-                    po_line.quantity if po_line else "",
-                    po_line.received_quantity if po_line else "",
-                    po_line.landed_costed_quantity if po_line else "",
-                    max(po_line.received_quantity - po_line.landed_costed_quantity, 0) if po_line else "",
-                    refs
+                    po_line.quantity if include_po_line_metrics else "",
+                    po_line.received_quantity if include_po_line_metrics else "",
+                    po_line.landed_costed_quantity if include_po_line_metrics else "",
+                    max(po_line.received_quantity - po_line.landed_costed_quantity, 0)
+                    if include_po_line_metrics else "",
+                    refs, include_po_line_metrics
                 ])
     return _csv_download("noon-fbn-procurement-traceability.csv", [
         "row_type", "fbn_plan_no", "country", "fbn_plan_status", "fbn_plan_line_id", "sku",
@@ -3489,7 +3498,7 @@ def export_fbn_procurement_traceability_csv(
         "supplier_name", "purchase_order_currency", "mapped_source_quantity",
         "purchase_order_line_quantity", "purchase_order_received_quantity",
         "purchase_order_landed_costed_quantity", "purchase_order_received_not_landed_costed",
-        "landed_cost_allocation_refs"
+        "landed_cost_allocation_refs", "purchase_order_line_metrics_row"
     ], rows)
 
 

@@ -2039,3 +2039,59 @@ def test_fbn_warehouse_snapshot_exception_review_rejects_unmatched_sku(client):
     assert [(row["product_id"], row["exception_type"]) for row in exception_rows] == [
         (product_a["id"], "on_hand_decreased")
     ]
+
+def test_fbn_procurement_traceability_emits_po_line_totals_once_across_multiple_plan_mappings(client):
+    product = make_product(client, "FBN-PO-GRAIN-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "PO grain supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "FBN-PO-GRAIN-001", "supplier_id": supplier["id"], "currency": "CNY",
+        "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "8.00"}]
+    }).json()
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
+        headers=headers()).status_code == 200
+    po_line_id = order["lines"][0]["id"]
+    received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "FBN-PO-GRAIN-RECEIPT-001"},
+        json={"lines": [{"purchase_order_line_id": po_line_id, "quantity": 8}]})
+    assert received.status_code == 200, received.text
+
+    created_plans = []
+    for suffix, country in (("A", "sa"), ("B", "ae")):
+        plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+            "plan_no": f"FBN-PO-GRAIN-PLAN-{suffix}", "country": country,
+            "lines": [{"product_id": product["id"], "quantity": 4}]
+        })
+        assert plan.status_code == 201, plan.text
+        plan_data = plan.json()
+        created_plans.append(plan_data)
+        mapped = client.post(
+            f"/api/v1/fbn/inbound-plans/{plan_data['id']}/procurement-sources",
+            headers=headers(), json={
+                "source_ref": f"FBN-PO-GRAIN-SOURCE-{suffix}",
+                "lines": [{
+                    "inbound_plan_line_id": plan_data["lines"][0]["id"],
+                    "purchase_order_line_id": po_line_id,
+                    "quantity": 4
+                }]
+            })
+        assert mapped.status_code == 200, mapped.text
+
+    exported = client.get("/api/v1/reports/fbn-procurement-traceability.csv", headers=headers())
+    assert exported.status_code == 200, exported.text
+    rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    source_rows = [row for row in rows if row["row_type"] == "procurement_source"
+                   and row["purchase_order_no"] == "FBN-PO-GRAIN-001"]
+    summary_rows = [row for row in rows if row["row_type"] == "plan_line_summary"
+                    and row["fbn_plan_no"].startswith("FBN-PO-GRAIN-PLAN-")]
+    assert len(source_rows) == 2
+    assert len(summary_rows) == 2
+    assert sum(row["purchase_order_line_metrics_row"] == "True" for row in source_rows) == 1
+    assert sum(int(row["purchase_order_line_quantity"] or 0) for row in source_rows) == 10
+    assert sum(int(row["purchase_order_received_quantity"] or 0) for row in source_rows) == 8
+    assert sum(int(row["purchase_order_landed_costed_quantity"] or 0) for row in source_rows) == 0
+    assert sum(int(row["purchase_order_received_not_landed_costed"] or 0)
+               for row in source_rows) == 8
+    assert all(not row["grn_accepted_quantity"] and not row["grn_rejected_quantity"]
+               for row in source_rows)
