@@ -91,13 +91,20 @@ def main() -> int:
     for required_visual in ("mini-metrics", "renderMiniMetrics", "productReadinessSummary", "fbnStatusSummary"):
         if required_visual not in source:
             raise SystemExit("Live operations summary rendering is missing: " + required_visual)
-    required_task_center_ids = {"taskStatusSummary", "taskTitle", "taskType", "createBtn"}
+    required_task_center_ids = {"taskStatusSummary", "taskTitle", "taskType", "taskPayloadFields", "createBtn"}
     missing_task_center_ids = sorted(required_task_center_ids - set(parser.ids))
     if missing_task_center_ids:
         raise SystemExit("Operations task center controls are missing: " + ", ".join(missing_task_center_ids))
     for required_visual in ("task-composer", "task-presets", "initTaskComposer", "data-task-title", "Worker 正在处理"):
         if required_visual not in source:
             raise SystemExit("Guided operations task center is missing: " + required_visual)
+    for required_behavior in (
+        "collectTaskPayload", "renderTaskPayloadFields", "TASK_PAYLOAD_FIELDS",
+        "taskSellingPrice", "taskProductTitle", "taskEvidence",
+        "任务已登记并等待人工审批", "查看 Worker 执行结果"
+    ):
+        if required_behavior not in source:
+            raise SystemExit("Worker task payload mapping is missing: " + required_behavior)
     required_workspace_ids = {
         "overviewMetrics", "accountSection", "taskSection", "supplySection",
         "profitWorkbench", "fbnInboundWorkbench", "reportWorkbench", "activitySection"
