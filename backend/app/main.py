@@ -3785,11 +3785,13 @@ def list_fbn_warehouse_snapshot_exception_queue(
             (FbnWarehouseSnapshot.as_of < cursor_as_of)
             | ((FbnWarehouseSnapshot.as_of == cursor_as_of) & (FbnWarehouseSnapshot.id < cursor_id))
         )
-    snapshots = db.scalars(query.order_by(
+    fetched_snapshots = db.scalars(query.order_by(
         FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc()
-    ).limit(page_size)).all()
+    ).limit(page_size + 1)).all()
+    has_more = len(fetched_snapshots) > page_size
+    snapshots = fetched_snapshots[:page_size]
     next_cursor = None
-    if len(snapshots) == page_size:
+    if has_more and snapshots:
         last_snapshot = snapshots[-1]
         next_cursor = {
             "snapshot_as_of": last_snapshot.as_of.isoformat(),
@@ -3854,5 +3856,7 @@ def list_fbn_warehouse_snapshot_exception_queue(
         },
         "source_snapshots_are_immutable": True,
         "next_cursor": next_cursor,
+        "has_more": has_more,
         "page_size": page_size,
+        "summary_scope": "page",
     }
