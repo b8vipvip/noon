@@ -106,6 +106,17 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 </div>
 <div class="row" style="margin-top:10px"><button id="fbnPlanCreate">创建本地入仓计划</button><button class="secondary" id="fbnPlanRefresh">刷新计划</button></div>
 <div id="fbnPlanMsg" class="small muted"></div><div id="fbnPlans" style="margin-top:10px">加载中…</div>
+<div class="section-head" style="margin-top:18px"><h3>FBN 仓库快照异常审核</h3><span class="small muted">只读快照 · 追加式处理记录</span></div>
+<div class="notice small">从已导入的 Seller Lab / Noon 仓库快照中选择记录，核对库存变化异常。提交处理后只追加审计事件，不会修改原始快照或 Noon 库存。</div>
+<div class="row">
+<label class="small muted" for="snapshotReviewCountry">市场</label>
+<select id="snapshotReviewCountry"><option value="">全部市场</option><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select>
+<label class="small muted" for="snapshotReviewSelect">仓库快照</label>
+<select id="snapshotReviewSelect"><option value="">先刷新快照列表</option></select>
+<button class="secondary" id="snapshotReviewRefresh">刷新快照</button>
+</div>
+<div id="snapshotReviewMsg" class="small muted" style="margin-top:8px"></div>
+<div id="snapshotReviewList" style="margin-top:10px">请选择仓库快照查看异常。</div>
 </section>
 <section class="card" id="reportWorkbench">
 <div class="section-head"><h2>运营报表与对账导出</h2><span class="small muted">CSV · Excel 兼容 UTF-8 BOM</span></div>
@@ -205,11 +216,113 @@ async function loadAdvanced(){
       }
       row.append(left,actions);planBox.append(row);
     }
+    await loadSnapshotReviewSnapshots();
     if(summary&&summary.modules){
       $("health").title="商品 "+summary.modules.products+" · 供应商 "+summary.modules.suppliers+" · 待审批 "+summary.modules.pending_tasks+" · FBN计划 "+summary.modules.open_fbn_plans;
     }
   }catch(e){$("profitScenarios").textContent="加载经营模块失败："+e.message}
 }
+const snapshotExceptionLabels={
+  reserved_plus_damaged_exceeds_on_hand:"预留 + 残损超过现有库存",
+  on_hand_decreased:"现有库存下降",
+  damaged_quantity_increased:"残损数量增加",
+  reserved_quantity_increased:"预留数量增加"
+};
+const snapshotOutcomeLabels={
+  confirmed:"已确认",investigating:"调查中",corrected_at_source:"来源已更正",
+  accepted_variance:"接受差异",false_positive:"误报"
+};
+async function loadSnapshotReviewSnapshots(){
+  const select=$("snapshotReviewSelect"),box=$("snapshotReviewMsg"),previous=select.value;
+  box.textContent="正在读取仓库快照…";
+  try{
+    const country=$("snapshotReviewCountry").value;
+    const query=country?"?country="+encodeURIComponent(country)+"&limit=200":"?limit=200";
+    const snapshots=await api("/api/v1/fbn/warehouse-snapshots"+query);
+    select.replaceChildren(new Option("选择仓库快照",""));
+    for(const item of snapshots){
+      const label=item.snapshot_ref+" · "+item.country.toUpperCase()+" · "+new Date(item.as_of).toLocaleString();
+      select.add(new Option(label,item.id));
+    }
+    if(previous&&snapshots.some(item=>String(item.id)===previous))select.value=previous;
+    box.textContent="已加载 "+snapshots.length+" 条快照。原始快照只读。";
+    if(select.value)await loadSnapshotReviewExceptions();
+    else $("snapshotReviewList").textContent=snapshots.length?"请选择快照查看异常。":"当前筛选条件下没有仓库快照。";
+  }catch(e){box.textContent="加载快照失败："+e.message}
+}
+async function loadSnapshotReviewExceptions(){
+  const id=$("snapshotReviewSelect").value,box=$("snapshotReviewList");
+  if(!id){box.textContent="请先选择仓库快照。";return}
+  box.textContent="正在分析库存差异与审核历史…";
+  try{
+    const [result,delta]=await Promise.all([
+      api("/api/v1/fbn/warehouse-snapshots/"+encodeURIComponent(id)+"/exceptions"),
+      api("/api/v1/fbn/warehouse-snapshots/"+encodeURIComponent(id)+"/delta")
+    ]);
+    const deltaByProduct=new Map((delta.deltas||[]).map(item=>[item.product_id,item]));
+    box.replaceChildren();
+    const summary=document.createElement("div");summary.className="notice small";
+    summary.textContent="异常 "+result.summary.total+" 项 · 已审核 "+result.summary.reviewed+" · 待审核 "+result.summary.unreviewed+" · 历史记录追加式保存";
+    box.append(summary);
+    const unmatched=document.createElement("div");unmatched.className="small muted";
+    unmatched.textContent="未匹配商品：前一快照 "+result.unmatched_previous_product_ids.length+" 个 · 当前快照 "+result.unmatched_current_product_ids.length+" 个。未匹配 SKU 不会被推断为零库存。";
+    box.append(unmatched);
+    if(!result.exceptions.length){const empty=document.createElement("div");empty.className="small muted";empty.textContent="该快照未检测到库存异常。";box.append(empty);return}
+    for(const item of result.exceptions){
+      const row=document.createElement("div");row.className="task";row.style.display="block";
+      const heading=document.createElement("div");heading.className="row";
+      const title=document.createElement("strong");title.textContent=(item.sku||("商品 #"+item.product_id))+" · "+(snapshotExceptionLabels[item.exception_type]||item.exception_type);
+      const status=document.createElement("span");status.className="status";status.textContent=snapshotOutcomeLabels[item.status]||"待审核";
+      heading.append(title,status);row.append(heading);
+      const comparison=document.createElement("div");comparison.className="small muted";
+      const skuDelta=deltaByProduct.get(item.product_id);
+      comparison.textContent=skuDelta
+        ? "对比 "+(delta.previous_snapshot?.snapshot_ref||"前一快照")+" · 现有库存 "+(skuDelta.on_hand_delta>0?"+":"")+skuDelta.on_hand_delta+" · 预留 "+(skuDelta.reserved_delta>0?"+":"")+skuDelta.reserved_delta+" · 残损 "+(skuDelta.damaged_delta>0?"+":"")+skuDelta.damaged_delta+" · 入仓 "+(skuDelta.inbound_delta>0?"+":"")+skuDelta.inbound_delta
+        : (delta.comparison_available?"该 SKU 未同时出现在前后快照中，不计算差值。":"没有更早快照，暂不可比较。");
+      row.append(comparison);
+      const history=document.createElement("div");history.className="small muted";
+      history.textContent="历史处理 "+item.history.length+" 条"+(item.history.length?" · 最近："+(snapshotOutcomeLabels[item.history[item.history.length-1].outcome]||item.history[item.history.length-1].outcome)+" · "+item.history[item.history.length-1].resolution_ref:"");
+      row.append(history);
+      for(const event of item.history){
+        const eventLine=document.createElement("div");eventLine.className="small muted";
+        eventLine.textContent=(snapshotOutcomeLabels[event.outcome]||event.outcome)+" · "+event.resolution_ref+" · "+new Date(event.created_at).toLocaleString()+" · "+event.notes+(event.evidence_ref?" · 证据："+event.evidence_ref:"");
+        row.append(eventLine);
+      }
+      const form=document.createElement("div");form.className="grid";form.style.gridTemplateColumns="repeat(2,minmax(0,1fr))";form.style.marginTop="8px";
+      const outcome=document.createElement("select");
+      for(const [value,label] of Object.entries(snapshotOutcomeLabels))outcome.add(new Option(label,value));
+      outcome.value=item.status==="unreviewed"?"investigating":item.status;
+      const ref=document.createElement("input");
+      ref.placeholder="处理引用（必填，唯一）";
+      ref.value="SNAP-"+id+"-"+item.product_id+"-"+item.exception_type.slice(0,12)+"-"+Date.now();
+      const notes=document.createElement("input");notes.placeholder="处理说明（必填，3–1000 字符）";
+      const evidence=document.createElement("input");evidence.placeholder="证据引用（可选，例如 Seller Lab 导出文件）";
+      form.append(outcome,ref,notes,evidence);
+      const submit=document.createElement("button");submit.textContent="追加处理记录";
+      submit.onclick=async()=>{
+        const resolutionRef=ref.value.trim(),note=notes.value.trim();
+        if(!/^[A-Za-z0-9._-]{3,96}$/.test(resolutionRef)){alert("处理引用必须为 3–96 位字母、数字、点、下划线或连字符。");return}
+        if(note.length<3||note.length>1000){alert("处理说明必须为 3–1000 个字符。");return}
+        if(evidence.value.trim().length>500){alert("证据引用不得超过 500 个字符。");return}
+        if(!confirm("确认追加该异常处理记录？历史记录不可覆盖，原始快照不会改变。"))return;
+        submit.disabled=true;
+        try{
+          const saved=await api("/api/v1/fbn/warehouse-snapshots/"+encodeURIComponent(id)+"/exceptions",{method:"POST",body:JSON.stringify({
+            product_id:item.product_id,exception_type:item.exception_type,resolution_ref:resolutionRef,
+            outcome:outcome.value,notes:note,evidence_ref:evidence.value.trim()||null
+          })});
+          $("snapshotReviewMsg").textContent=saved.already_recorded?"该处理引用已登记，已安全识别为重复提交。":"异常处理记录已追加："+resolutionRef;
+          await loadSnapshotReviewExceptions();
+        }catch(e){alert("登记失败："+e.message);submit.disabled=false}
+      };
+      row.append(form,submit);box.append(row);
+    }
+  }catch(e){box.textContent="读取异常失败："+e.message}
+}
+$("snapshotReviewRefresh").onclick=loadSnapshotReviewSnapshots;
+$("snapshotReviewCountry").onchange=loadSnapshotReviewSnapshots;
+$("snapshotReviewSelect").onchange=loadSnapshotReviewExceptions;
+
 function profitPayload(){
   const value=id=>$(id).value.trim();
   const num=id=>value(id)===""?0:Number(value(id));
