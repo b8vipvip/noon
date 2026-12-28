@@ -314,6 +314,7 @@ section[id]{scroll-margin-top:22px}
 <div id="fbnQueueSummary" class="mini-metrics" style="margin-top:10px" aria-live="polite"></div>
 <div id="fbnQueueMsg" class="small muted" style="margin-top:8px" aria-live="polite">点击刷新读取跨快照异常。</div>
 <div id="fbnQueueItems" style="margin-top:10px"></div>
+<button class="secondary" id="fbnQueueLoadMore" hidden>加载更多历史异常</button>
 </section>
 <section class="card" id="reportWorkbench">
 <div class="section-head"><h2>运营报表与对账导出</h2><span class="small muted">CSV · Excel 兼容 UTF-8 BOM</span></div>
@@ -841,28 +842,35 @@ const fbnQueueExceptionLabels={
   on_hand_decreased:"现有库存下降",reserved_quantity_increased:"预留数量增加",
   damaged_quantity_increased:"残损数量增加",reserved_plus_damaged_exceeds_on_hand:"预留与残损超过现有库存"
 };
-async function loadFbnSnapshotExceptionQueue(){
+let fbnQueueCursor=null;
+async function loadFbnSnapshotExceptionQueue(reset=true){
   const box=$("fbnQueueItems"),msg=$("fbnQueueMsg"),country=$("fbnQueueCountry").value,
-    state=$("fbnQueueStatus").value,type=$("fbnQueueType").value,summary=$("fbnQueueSummary"),button=$("fbnQueueRefresh");
+    state=$("fbnQueueStatus").value,type=$("fbnQueueType").value,summary=$("fbnQueueSummary"),
+    button=$("fbnQueueRefresh"),more=$("fbnQueueLoadMore");
+  if(reset){fbnQueueCursor=null;box.replaceChildren();}
   const params=new URLSearchParams({review_status:state,limit:"200"});
   if(country)params.set("country",country);
   if(type)params.set("exception_type",type);
-  msg.textContent="正在汇总历史快照异常…";button.disabled=true;
+  if(!reset&&fbnQueueCursor){
+    params.set("cursor_as_of",fbnQueueCursor.snapshot_as_of);
+    params.set("cursor_id",String(fbnQueueCursor.snapshot_id));
+  }
+  msg.textContent=reset?"正在汇总历史快照异常…":"正在加载下一页历史异常…";
+  button.disabled=true;more.disabled=true;
   try{
     const result=await api("/api/v1/fbn/warehouse-snapshot-exceptions?"+params.toString());
     const stats=result.summary||{};
-    renderMiniMetrics(summary,[
-      {label:"异常总数",value:stats.total??0,hint:"当前筛选范围"},
+    if(reset)renderMiniMetrics(summary,[
+      {label:"本页异常",value:stats.total??0,hint:"当前页筛选范围"},
       {label:"待处理",value:stats.unreviewed??0,hint:"尚无处理记录"},
       {label:"已审阅",value:stats.reviewed??0,hint:"已有追加式处理记录"},
       {label:"市场数",value:Object.keys(stats.by_market||{}).length,hint:"KSA / UAE"}
     ]);
-    box.replaceChildren();
-    if(!result.items?.length){
+    if(!result.items?.length&&reset){
       const empty=document.createElement("div");empty.className="notice small";
       empty.textContent="当前筛选条件下没有异常记录。";box.append(empty);
     }else{
-      for(const item of result.items){
+      for(const item of (result.items||[])){
         const row=document.createElement("div");row.className="task";row.style.display="block";
         const head=document.createElement("div");head.className="row";
         const title=document.createElement("strong");
@@ -877,8 +885,7 @@ async function loadFbnSnapshotExceptionQueue(){
           const history=document.createElement("div");history.className="small muted";
           history.textContent="处理结论："+(snapshotOutcomeLabels[item.latest_outcome]||item.latest_outcome||"已记录")+
             " · 引用："+(item.resolution_ref||"未提供")+
-            (item.evidence_ref?" · 证据："+item.evidence_ref:"")+
-            (item.notes?" · "+item.notes:"");
+            (item.evidence_ref?" · 证据："+item.evidence_ref:"")+(item.notes?" · "+item.notes:"");
           row.append(history);
         }else{
           const hint=document.createElement("div");hint.className="small muted";
@@ -887,16 +894,19 @@ async function loadFbnSnapshotExceptionQueue(){
         box.append(row);
       }
     }
-    msg.textContent="已读取 "+(stats.total??0)+" 条异常。源快照保持不可变。";
+    fbnQueueCursor=result.next_cursor||null;
+    more.hidden=!fbnQueueCursor;
+    msg.textContent="本页 "+(result.items?.length||0)+" 条异常；"+(fbnQueueCursor?"可继续加载更早快照。":"已到历史快照末尾。")+" 源快照保持不可变。";
   }catch(e){
     msg.textContent="异常队列读取失败："+e.message;
-    summary.replaceChildren();box.replaceChildren();
-  }finally{button.disabled=false}
+    if(reset){summary.replaceChildren();box.replaceChildren();}
+  }finally{button.disabled=false;more.disabled=false}
 }
-$("fbnQueueRefresh").onclick=loadFbnSnapshotExceptionQueue;
-$("fbnQueueCountry").onchange=loadFbnSnapshotExceptionQueue;
-$("fbnQueueStatus").onchange=loadFbnSnapshotExceptionQueue;
-$("fbnQueueType").onchange=loadFbnSnapshotExceptionQueue;
+$("fbnQueueRefresh").onclick=()=>loadFbnSnapshotExceptionQueue(true);
+$("fbnQueueLoadMore").onclick=()=>loadFbnSnapshotExceptionQueue(false);
+$("fbnQueueCountry").onchange=()=>loadFbnSnapshotExceptionQueue(true);
+$("fbnQueueStatus").onchange=()=>loadFbnSnapshotExceptionQueue(true);
+$("fbnQueueType").onchange=()=>loadFbnSnapshotExceptionQueue(true);
 
 function profitPayload(){
   const value=id=>$(id).value.trim();

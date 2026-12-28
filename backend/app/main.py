@@ -3759,7 +3759,9 @@ def refresh_noon_report_export(export_code: str, db: Session = Depends(get_db)):
 @app.get("/api/v1/fbn/warehouse-snapshot-exceptions", dependencies=[Depends(require_admin)])
 def list_fbn_warehouse_snapshot_exception_queue(
     country: str | None = None, review_status: str = "unreviewed",
-    exception_type: str | None = None, limit: int = 100, db: Session = Depends(get_db)
+    exception_type: str | None = None, limit: int = 100,
+    cursor_as_of: datetime | None = None, cursor_id: int | None = None,
+    db: Session = Depends(get_db)
 ):
     """Return a cross-snapshot exception work queue without mutating source snapshots."""
     if country is not None and country not in ("sa", "ae"):
@@ -3772,12 +3774,27 @@ def list_fbn_warehouse_snapshot_exception_queue(
     }
     if exception_type is not None and exception_type not in valid_exception_types:
         raise HTTPException(status_code=422, detail="不支持的 FBN 库存异常类型")
+    if (cursor_as_of is None) != (cursor_id is None):
+        raise HTTPException(status_code=422, detail="cursor_as_of 与 cursor_id 必须同时提供")
+    page_size = max(1, min(limit, 500))
     query = select(FbnWarehouseSnapshot)
     if country is not None:
         query = query.where(FbnWarehouseSnapshot.country == country)
+    if cursor_as_of is not None and cursor_id is not None:
+        query = query.where(
+            (FbnWarehouseSnapshot.as_of < cursor_as_of)
+            | ((FbnWarehouseSnapshot.as_of == cursor_as_of) & (FbnWarehouseSnapshot.id < cursor_id))
+        )
     snapshots = db.scalars(query.order_by(
         FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc()
-    ).limit(max(1, min(limit, 500)))).all()
+    ).limit(page_size)).all()
+    next_cursor = None
+    if len(snapshots) == page_size:
+        last_snapshot = snapshots[-1]
+        next_cursor = {
+            "snapshot_as_of": last_snapshot.as_of.isoformat(),
+            "snapshot_id": last_snapshot.id,
+        }
 
     items: list[dict[str, Any]] = []
     for snapshot in snapshots:
@@ -3836,4 +3853,6 @@ def list_fbn_warehouse_snapshot_exception_queue(
             "by_exception_type": by_type
         },
         "source_snapshots_are_immutable": True,
+        "next_cursor": next_cursor,
+        "page_size": page_size,
     }

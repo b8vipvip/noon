@@ -2253,3 +2253,39 @@ def test_fbn_cross_snapshot_exception_queue_filters_review_state_and_market(clie
     assert client.get(endpoint + "?review_status=invalid", headers=headers()).status_code == 422
     assert client.get(endpoint + "?country=xx", headers=headers()).status_code == 422
     assert client.get(endpoint).status_code in (401, 403)
+
+
+def test_fbn_cross_snapshot_exception_queue_uses_stable_snapshot_cursor(client):
+    product = make_product(client, "FBN-CURSOR-SKU")
+    for index, as_of in enumerate((
+        "2026-12-24T10:00:00+03:00",
+        "2026-12-25T10:00:00+03:00",
+        "2026-12-26T10:00:00+03:00",
+    ), start=1):
+        response = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+            "snapshot_ref": f"FBN-CURSOR-{index:03d}", "country": "sa",
+            "as_of": as_of, "source_ref": f"seller-lab://cursor/{index}",
+            "lines": [{
+                "product_id": product["id"], "on_hand_quantity": 30 - index * 5,
+                "reserved_quantity": index, "damaged_quantity": index,
+                "inbound_quantity": 0
+            }]
+        })
+        assert response.status_code == 201, response.text
+
+    endpoint = "/api/v1/fbn/warehouse-snapshot-exceptions"
+    first = client.get(endpoint + "?review_status=all&limit=1", headers=headers())
+    assert first.status_code == 200, first.text
+    page = first.json()
+    assert page["page_size"] == 1
+    assert page["next_cursor"]["snapshot_id"] > 0
+    cursor = page["next_cursor"]
+    second = client.get(
+        endpoint + "?review_status=all&limit=1"
+        + f"&cursor_as_of={cursor['snapshot_as_of']}&cursor_id={cursor['snapshot_id']}",
+        headers=headers()
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["next_cursor"]["snapshot_id"] != cursor["snapshot_id"]
+    assert client.get(endpoint + "?cursor_id=1", headers=headers()).status_code == 422
+    assert client.get(endpoint + "?cursor_as_of=2026-12-26T10:00:00Z", headers=headers()).status_code == 422

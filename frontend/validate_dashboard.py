@@ -54,7 +54,7 @@ def main() -> int:
     required_snapshot_review_ids = {
         "snapshotReviewCountry", "snapshotReviewSelect", "snapshotReviewRefresh",
         "snapshotReviewMsg", "snapshotReviewList", "fbnQueueCountry",
-        "fbnQueueStatus", "fbnQueueType", "fbnQueueRefresh", "fbnQueueSummary", "fbnQueueMsg", "fbnQueueItems"
+        "fbnQueueStatus", "fbnQueueType", "fbnQueueRefresh", "fbnQueueSummary", "fbnQueueMsg", "fbnQueueItems", "fbnQueueLoadMore"
     }
     required_snapshot_import_ids = {
         "snapshotImportRef", "snapshotImportCountry", "snapshotImportAsOf",
