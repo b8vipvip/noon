@@ -82,7 +82,7 @@ def main() -> int:
     if missing_navigation_targets:
         raise SystemExit("Workspace navigation links have no matching section: " + ", ".join(missing_navigation_targets))
     for required_visual in (
-        "AI Commerce Studio", "Royal Ghutrah · Brand Operations",
+        "AI Commerce Studio", "Royal Ghutrah · Brand Operations", "Your next move", "quick-actions", "initWorkspaceNavigation",
         "--green:#173d32", "grid-template-columns:252px minmax(0,1fr)"
     ):
         if required_visual not in source:
