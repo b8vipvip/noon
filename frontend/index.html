@@ -377,11 +377,13 @@ function collectTaskPayload(){
     let evidence;try{evidence=JSON.parse(value("taskEvidence"))}catch{throw Error("证据记录必须是有效 JSON")}
     if(!Array.isArray(evidence)||evidence.length<1||evidence.length>500)throw Error("请提供 1 至 500 条证据记录");
     if(evidence.some(item=>!item||typeof item!=="object"||Array.isArray(item)))throw Error("每条证据必须是 JSON 对象");
+    if(evidence.some(item=>![item.source,item.title,item.summary,item.url].some(v=>typeof v==="string"&&v.trim())))throw Error("每条证据至少填写来源、标题、摘要或链接之一");
     return {source:"web-console",evidence};
   }
   if(type==="product_draft"){
     const payload={title:value("taskProductTitle"),product_type:value("taskProductType"),material:value("taskMaterial"),size:value("taskSize"),color_or_pattern:value("taskColor"),features:value("taskFeatures").split("\n").map(x=>x.trim()).filter(Boolean),language:value("taskLanguage")};
-    for(const [key,label] of [["title","商品标题"],["product_type","商品类型"],["material","材质"],["size","尺寸"],["color_or_pattern","颜色/图案"]])if(!payload[key])throw Error("请填写"+label);
+    for(const [key,label,min,max] of [["title","商品标题",5,180],["product_type","商品类型",2,80],["material","材质",2,100],["size","尺寸",1,80],["color_or_pattern","颜色/图案",1,100]])if(payload[key].length<min||payload[key].length>max)throw Error(label+"长度必须为 "+min+" 至 "+max+" 个字符");
+    if(payload.features.length>12)throw Error("商品卖点最多填写 12 条");
     return {source:"web-console",...payload};
   }
   if(type==="pricing_analysis"){
