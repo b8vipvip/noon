@@ -2843,6 +2843,15 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
                 "code": "FBN_GRN_RECONCILIATION_REQUIRED",
                 "message": "GRN 完成前必须登记所有 SKU 的接收、拒收和未识别数量"
             })
+        unidentified_count = db.scalar(select(func.coalesce(
+            func.sum(FbnGrnReconciliationLine.unidentified_quantity), 0
+        )).where(FbnGrnReconciliationLine.plan_id == plan_id)) or 0
+        if unidentified_count:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_GRN_UNIDENTIFIED_REMAINS",
+                "message": "GRN 完成前必须处理全部未识别数量",
+                "unidentified_quantity": int(unidentified_count)
+            })
     before = plan.status
     if body.status == "handed_over":
         for line in lines:
