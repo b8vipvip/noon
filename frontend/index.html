@@ -300,6 +300,18 @@ section[id]{scroll-margin-top:22px}
 </div>
 <div id="snapshotReviewMsg" class="small muted" style="margin-top:8px"></div>
 <div id="snapshotReviewList" style="margin-top:10px">请选择仓库快照查看异常。</div>
+<div class="section-head" style="margin-top:22px"><h3>跨快照异常处理队列</h3><span class="small muted">聚合多个历史快照 · 只读视图</span></div>
+<div class="notice small">集中查看所有已导入快照中的库存异常，并按市场和处理状态筛选。此队列不会覆盖原始快照或处理历史。</div>
+<div class="row">
+<label class="small muted" for="fbnQueueCountry">市场</label>
+<select id="fbnQueueCountry"><option value="">全部市场</option><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select>
+<label class="small muted" for="fbnQueueStatus">处理状态</label>
+<select id="fbnQueueStatus"><option value="unreviewed">待处理</option><option value="reviewed">已审阅</option><option value="all">全部异常</option></select>
+<button class="secondary" id="fbnQueueRefresh">刷新异常队列</button>
+</div>
+<div id="fbnQueueSummary" class="mini-metrics" style="margin-top:10px" aria-live="polite"></div>
+<div id="fbnQueueMsg" class="small muted" style="margin-top:8px" aria-live="polite">点击刷新读取跨快照异常。</div>
+<div id="fbnQueueItems" style="margin-top:10px"></div>
 </section>
 <section class="card" id="reportWorkbench">
 <div class="section-head"><h2>运营报表与对账导出</h2><span class="small muted">CSV · Excel 兼容 UTF-8 BOM</span></div>
@@ -822,6 +834,65 @@ async function loadSnapshotReviewExceptions(){
 $("snapshotReviewRefresh").onclick=loadSnapshotReviewSnapshots;
 $("snapshotReviewCountry").onchange=loadSnapshotReviewSnapshots;
 $("snapshotReviewSelect").onchange=loadSnapshotReviewExceptions;
+
+const fbnQueueExceptionLabels={
+  on_hand_decreased:"现有库存下降",reserved_quantity_increased:"预留数量增加",
+  damaged_quantity_increased:"残损数量增加",reserved_plus_damaged_exceeds_on_hand:"预留与残损超过现有库存"
+};
+async function loadFbnSnapshotExceptionQueue(){
+  const box=$("fbnQueueItems"),msg=$("fbnQueueMsg"),country=$("fbnQueueCountry").value,
+    state=$("fbnQueueStatus").value,summary=$("fbnQueueSummary"),button=$("fbnQueueRefresh");
+  const params=new URLSearchParams({review_status:state,limit:"200"});
+  if(country)params.set("country",country);
+  msg.textContent="正在汇总历史快照异常…";button.disabled=true;
+  try{
+    const result=await api("/api/v1/fbn/warehouse-snapshot-exceptions?"+params.toString());
+    const stats=result.summary||{};
+    renderMiniMetrics(summary,[
+      {label:"异常总数",value:stats.total??0,hint:"当前筛选范围"},
+      {label:"待处理",value:stats.unreviewed??0,hint:"尚无处理记录"},
+      {label:"已审阅",value:stats.reviewed??0,hint:"已有追加式处理记录"},
+      {label:"市场数",value:Object.keys(stats.by_market||{}).length,hint:"KSA / UAE"}
+    ]);
+    box.replaceChildren();
+    if(!result.items?.length){
+      const empty=document.createElement("div");empty.className="notice small";
+      empty.textContent="当前筛选条件下没有异常记录。";box.append(empty);
+    }else{
+      for(const item of result.items){
+        const row=document.createElement("div");row.className="task";row.style.display="block";
+        const head=document.createElement("div");head.className="row";
+        const title=document.createElement("strong");
+        title.textContent=(item.sku||("商品 #"+item.product_id))+" · "+(fbnQueueExceptionLabels[item.exception_type]||item.exception_type);
+        const status=document.createElement("span");status.className="status";
+        status.textContent=item.review_status==="reviewed"?"已审阅":"待处理";
+        head.append(title,status);row.append(head);
+        const details=document.createElement("div");details.className="small muted";
+        details.textContent=(item.country||"").toUpperCase()+" · "+(item.snapshot_ref||("快照 #"+item.snapshot_id))+" · "+new Date(item.snapshot_as_of).toLocaleString();
+        row.append(details);
+        if(item.review_status==="reviewed"){
+          const history=document.createElement("div");history.className="small muted";
+          history.textContent="处理结论："+(snapshotOutcomeLabels[item.latest_outcome]||item.latest_outcome||"已记录")+
+            " · 引用："+(item.resolution_ref||"未提供")+
+            (item.evidence_ref?" · 证据："+item.evidence_ref:"")+
+            (item.notes?" · "+item.notes:"");
+          row.append(history);
+        }else{
+          const hint=document.createElement("div");hint.className="small muted";
+          hint.textContent="请在上方选择对应快照，查看差异并追加异常处理记录。";row.append(hint);
+        }
+        box.append(row);
+      }
+    }
+    msg.textContent="已读取 "+(stats.total??0)+" 条异常。源快照保持不可变。";
+  }catch(e){
+    msg.textContent="异常队列读取失败："+e.message;
+    summary.replaceChildren();box.replaceChildren();
+  }finally{button.disabled=false}
+}
+$("fbnQueueRefresh").onclick=loadFbnSnapshotExceptionQueue;
+$("fbnQueueCountry").onchange=loadFbnSnapshotExceptionQueue;
+$("fbnQueueStatus").onchange=loadFbnSnapshotExceptionQueue;
 
 function profitPayload(){
   const value=id=>$(id).value.trim();

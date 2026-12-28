@@ -53,7 +53,8 @@ def main() -> int:
         raise SystemExit("Duplicate HTML id attributes: " + ", ".join(duplicates))
     required_snapshot_review_ids = {
         "snapshotReviewCountry", "snapshotReviewSelect", "snapshotReviewRefresh",
-        "snapshotReviewMsg", "snapshotReviewList"
+        "snapshotReviewMsg", "snapshotReviewList", "fbnQueueCountry",
+        "fbnQueueStatus", "fbnQueueRefresh", "fbnQueueSummary", "fbnQueueMsg", "fbnQueueItems"
     }
     required_snapshot_import_ids = {
         "snapshotImportRef", "snapshotImportCountry", "snapshotImportAsOf",
@@ -139,6 +140,8 @@ def main() -> int:
         )
     for required_endpoint in (
         "/api/v1/fbn/warehouse-snapshots",
+        "/api/v1/fbn/warehouse-snapshot-exceptions",
+        "loadFbnSnapshotExceptionQueue",
         "/exceptions",
     ):
         if required_endpoint not in source:
