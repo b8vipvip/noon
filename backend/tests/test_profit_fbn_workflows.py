@@ -301,7 +301,7 @@ def test_fbn_grn_reconciliation_requires_exact_quantity_and_all_skus(client):
                         headers=headers(), json=payload)
     assert saved.status_code == 201, saved.text
     assert saved.json()["complete"] is True
-    assert saved.json()["totals"] == {"planned": 15, "accepted": 13, "rejected": 1, "unidentified": 1}
+    assert saved.json()["totals"] == {"planned": 15, "accepted": 13, "rejected": 1, "unidentified": 1, "identified_accepted": 0, "identified_rejected": 0, "resolution_count": 0}
     duplicate = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
                             headers=headers(), json={"lines": list(reversed(payload["lines"]))})
     assert duplicate.status_code == 200
