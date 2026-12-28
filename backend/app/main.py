@@ -2804,7 +2804,8 @@ def resolve_fbn_grn_unidentified(plan_id: int, body: FbnGrnUnidentifiedResolutio
     existing = db.scalar(select(FbnGrnUnidentifiedResolution).where(
         FbnGrnUnidentifiedResolution.idempotency_key == key))
     if existing is not None:
-        if existing.outcome == body.outcome and existing.quantity == body.quantity:
+        if (existing.outcome == body.outcome and existing.quantity == body.quantity
+                and existing.notes == body.notes):
             return {
                 "plan_id": plan_id, "product_id": body.product_id,
                 "resolution_ref": body.resolution_ref, "outcome": existing.outcome,
