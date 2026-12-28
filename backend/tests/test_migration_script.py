@@ -257,3 +257,18 @@ def test_sqlite_reflected_blob_and_datetime_types_are_portable_to_postgres(tmp_p
         assert "DATETIME" not in ddl
     finally:
         engine.dispose()
+
+def test_postgres_target_preflight_rejects_standalone_sequences(postgres_target_url):
+    from sqlalchemy import create_engine
+    from scripts.migrate_sqlite_to_postgres import assert_empty_target
+
+    target = create_engine(postgres_target_url, pool_pre_ping=True)
+    try:
+        with target.begin() as connection:
+            connection.exec_driver_sql("CREATE SEQUENCE migration_preflight_guard_sequence")
+        with pytest.raises(RuntimeError, match="migration_preflight_guard_sequence"):
+            assert_empty_target(target)
+    finally:
+        with target.begin() as connection:
+            connection.exec_driver_sql("DROP SEQUENCE IF EXISTS migration_preflight_guard_sequence")
+        target.dispose()
