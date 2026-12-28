@@ -1898,10 +1898,16 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert combined_line["purchase_order_received_quantity"] == 8
     assert combined_line["landed_costed_quantity"] == 5
     assert combined_line["received_not_landed_costed_quantity"] == 3
-    assert combined_line["grn_accepted_quantity"] == 4
+    assert combined_line["grn_accepted_quantity"] == 5
+    assert combined_line["grn_submitted_accepted_quantity"] == 4
+    assert combined_line["grn_identified_accepted_quantity"] == 1
     assert combined_line["grn_rejected_quantity"] == 1
     assert combined_line["grn_unidentified_quantity"] == 1
     assert combined_line["grn_accounted_quantity"] == 6
+    assert combined_line["grn_rejected_returned_quantity"] == 1
+    assert combined_line["grn_rejected_quantity_not_yet_returned"] == 0
+    assert combined_line["grn_resolution_refs"] == ["FBN-TRACE-GRN-RES-01"]
+    assert combined_line["grn_rejected_return_refs"] == ["FBN-TRACE-GRN-RETURN-01"]
     assert combined_line["procurement_sources"][0]["purchase_order_no"] == "FBN-TRACE-PO-001"
     assert combined.json()["source_is_read_only"] is True
     assert client.get("/api/v1/fbn/inbound-plans/999999/procurement-grn-trace", headers=headers()).status_code == 404
