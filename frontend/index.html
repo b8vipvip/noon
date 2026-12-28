@@ -255,7 +255,11 @@ async function loadSnapshotReviewExceptions(){
   if(!id){box.textContent="请先选择仓库快照。";return}
   box.textContent="正在分析库存差异与审核历史…";
   try{
-    const result=await api("/api/v1/fbn/warehouse-snapshots/"+encodeURIComponent(id)+"/exceptions");
+    const [result,delta]=await Promise.all([
+      api("/api/v1/fbn/warehouse-snapshots/"+encodeURIComponent(id)+"/exceptions"),
+      api("/api/v1/fbn/warehouse-snapshots/"+encodeURIComponent(id)+"/delta")
+    ]);
+    const deltaByProduct=new Map((delta.deltas||[]).map(item=>[item.product_id,item]));
     box.replaceChildren();
     const summary=document.createElement("div");summary.className="notice small";
     summary.textContent="异常 "+result.summary.total+" 项 · 已审核 "+result.summary.reviewed+" · 待审核 "+result.summary.unreviewed+" · 历史记录追加式保存";
@@ -270,6 +274,12 @@ async function loadSnapshotReviewExceptions(){
       const title=document.createElement("strong");title.textContent=(item.sku||("商品 #"+item.product_id))+" · "+(snapshotExceptionLabels[item.exception_type]||item.exception_type);
       const status=document.createElement("span");status.className="status";status.textContent=snapshotOutcomeLabels[item.status]||"待审核";
       heading.append(title,status);row.append(heading);
+      const comparison=document.createElement("div");comparison.className="small muted";
+      const skuDelta=deltaByProduct.get(item.product_id);
+      comparison.textContent=skuDelta
+        ? "对比 "+(delta.previous_snapshot?.snapshot_ref||"前一快照")+" · 现有库存 "+(skuDelta.on_hand_delta>0?"+":"")+skuDelta.on_hand_delta+" · 预留 "+(skuDelta.reserved_delta>0?"+":"")+skuDelta.reserved_delta+" · 残损 "+(skuDelta.damaged_delta>0?"+":"")+skuDelta.damaged_delta+" · 入仓 "+(skuDelta.inbound_delta>0?"+":"")+skuDelta.inbound_delta
+        : (delta.comparison_available?"该 SKU 未同时出现在前后快照中，不计算差值。":"没有更早快照，暂不可比较。");
+      row.append(comparison);
       const history=document.createElement("div");history.className="small muted";
       history.textContent="历史处理 "+item.history.length+" 条"+(item.history.length?" · 最近："+(snapshotOutcomeLabels[item.history[item.history.length-1].outcome]||item.history[item.history.length-1].outcome)+" · "+item.history[item.history.length-1].resolution_ref:"");
       row.append(history);
