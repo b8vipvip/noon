@@ -13,6 +13,7 @@ class PricingInput(BaseModel):
     other_cost: Decimal = Field(ge=0, default=Decimal("0"))
     referral_fee_rate: Decimal = Field(ge=0, le=1, default=Decimal("0"))
     vat_rate: Decimal = Field(ge=0, le=1, default=Decimal("0.15"))
+    currency: str = Field(default="SAR", pattern=r"^(SAR|AED)$")
 
 
 class ProductDraftInput(BaseModel):
@@ -44,7 +45,7 @@ def pricing_analysis(payload: dict[str, Any]) -> dict[str, Any]:
     profit = net_sales_ex_vat - total_cost
     margin = (profit / net_sales_ex_vat * Decimal("100")) if net_sales_ex_vat else Decimal("0")
     return {
-        "currency": "SAR",
+        "currency": data.currency,
         "selling_price_including_vat": money(data.selling_price),
         "estimated_sales_excluding_vat": money(net_sales_ex_vat),
         "estimated_referral_fee": money(referral),
@@ -93,12 +94,22 @@ def evidence_summary(payload: dict[str, Any]) -> dict[str, Any]:
     records = payload.get("evidence", [])
     if not isinstance(records, list) or len(records) > 500:
         raise ValueError("evidence must be a list with at most 500 entries")
-    valid = [x for x in records if isinstance(x, dict)]
+    valid = []
+    for item in records:
+        if not isinstance(item, dict):
+            continue
+        valid.append({
+            "source": str(item.get("source", "unknown")).strip()[:80] or "unknown",
+            "title": str(item.get("title", "")).strip()[:200],
+            "summary": str(item.get("summary", "")).strip()[:1000],
+            "url": str(item.get("url", "")).strip()[:2048]
+        })
     return {
         "evidence_count": len(valid),
-        "sources": sorted({str(x.get("source", "unknown"))[:80] for x in valid}),
+        "sources": sorted({item["source"] for item in valid}),
+        "evidence_items": valid,
         "manual_review_required": True,
-        "note": "仅汇总已提供证据，不代表已完成市场销量或排名核验。"
+        "note": "仅整理用户提供的证据记录，不代表已完成联网检索、销量核验或市场排名验证。"
     }
 
 
