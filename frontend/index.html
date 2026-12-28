@@ -605,6 +605,20 @@ async function loadGrnReconciliation(){
         const label=document.createElement("strong");label.textContent=(plan.lines.find(item=>item.product_id===line.product_id)?.sku||("商品 #"+line.product_id))+" · 计划 "+line.planned_quantity;
         const value=document.createElement("span");value.className="small muted";value.textContent="接收 "+line.accepted_quantity+" · 拒收 "+line.rejected_quantity+" · 未识别 "+line.unidentified_quantity;
         row.append(label,value);result.append(row);
+        const resolutions=line.resolutions||[];
+        if(resolutions.length){
+          const history=document.createElement("div");history.className="small muted";
+          const historyTitle=document.createElement("strong");historyTitle.textContent="未识别处理历史（"+resolutions.length+" 笔）";
+          history.append(historyTitle);
+          for(const item of resolutions){
+            const entry=document.createElement("div");entry.textContent=
+              (item.outcome==="identified_accepted"?"识别后接收":"识别后拒收")+" · "+item.quantity+
+              " 件 · "+item.resolution_ref+" · "+new Date(item.created_at).toLocaleString()+
+              (item.notes?" · "+item.notes:"");
+            history.append(entry);
+          }
+          result.append(history);
+        }
         if(line.unidentified_quantity>0){
           const resolution=document.createElement("div");resolution.className="grn-resolution";
           const ref=document.createElement("input");ref.placeholder="处理单号（必填）";ref.maxLength=80;
