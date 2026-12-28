@@ -25,6 +25,15 @@ from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine,
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
+def ensure_task_claim_token_index(connection) -> None:
+    """Add the task claim-token lookup index to existing SQLite/PostgreSQL databases."""
+    indexes = {index["name"] for index in inspect(connection).get_indexes("tasks")}
+    if "ix_tasks_claim_token" not in indexes:
+        connection.exec_driver_sql(
+            "CREATE INDEX ix_tasks_claim_token ON tasks (claim_token)"
+        )
+
+
 def ensure_task_claimed_at_column(connection) -> None:
     """Add the lease timestamp using a type supported by the active database."""
     columns = {column["name"] for column in inspect(connection).get_columns("tasks")}
@@ -65,6 +74,7 @@ async def lifespan(_: FastAPI):
             ensure_task_claimed_at_column(conn)
         if "claim_token" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claim_token VARCHAR(32)")
+        ensure_task_claim_token_index(conn)
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_status_claimed_at ON tasks (status, claimed_at)")
