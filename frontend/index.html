@@ -106,6 +106,19 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 </div>
 <div class="row" style="margin-top:10px"><button id="fbnPlanCreate">创建本地入仓计划</button><button class="secondary" id="fbnPlanRefresh">刷新计划</button></div>
 <div id="fbnPlanMsg" class="small muted"></div><div id="fbnPlans" style="margin-top:10px">加载中…</div>
+<div class="section-head" style="margin-top:18px"><h3>登记 FBN 仓库快照</h3><span class="small muted">Seller Lab 导出数据 · 不写回 Noon</span></div>
+<div class="notice small">将 Seller Lab / Noon 仓库报表整理为下方 JSON 后登记为不可变快照。必须填写真实导出时间与来源引用；每行必须使用已登记 SKU。未出现的 SKU 不会补成 0，重复快照编号只能原样幂等重放，不能覆盖。</div>
+<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+<div><label class="small muted" for="snapshotImportRef">快照编号</label><input id="snapshotImportRef" placeholder="KSA-WH-20261228-001"></div>
+<div><label class="small muted" for="snapshotImportCountry">市场</label><select id="snapshotImportCountry"><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select></div>
+<div><label class="small muted" for="snapshotImportAsOf">报表时间（必须含时区）</label><input id="snapshotImportAsOf" placeholder="2026-12-28T10:00:00+03:00"></div>
+<div><label class="small muted" for="snapshotImportSource">来源引用</label><input id="snapshotImportSource" placeholder="Seller Lab export filename / report ID"></div>
+</div>
+<label class="small muted" for="snapshotImportLines">SKU 库存明细 JSON（on_hand_quantity 必填，其余数量可省略并按 0 记录）</label>
+<textarea id="snapshotImportLines" rows="7" placeholder='[{"sku":"SHEMAGH-RED-55","on_hand_quantity":10,"reserved_quantity":2,"damaged_quantity":0,"inbound_quantity":5}]'></textarea>
+<label class="small muted" for="snapshotImportNotes">备注（可选）</label><input id="snapshotImportNotes" placeholder="货仓、报表筛选条件或批次说明">
+<div class="row" style="margin-top:8px"><button id="snapshotImportSubmit">校验并登记快照</button><button class="secondary" id="snapshotImportExample">填入示例结构</button></div>
+<div id="snapshotImportMsg" class="small muted" style="margin-top:8px"></div>
 <div class="section-head" style="margin-top:18px"><h3>FBN 仓库快照异常审核</h3><span class="small muted">只读快照 · 追加式处理记录</span></div>
 <div class="notice small">从已导入的 Seller Lab / Noon 仓库快照中选择记录，核对库存变化异常。提交处理后只追加审计事件，不会修改原始快照或 Noon 库存。</div>
 <div class="row">
@@ -231,6 +244,55 @@ const snapshotExceptionLabels={
 const snapshotOutcomeLabels={
   confirmed:"已确认",investigating:"调查中",corrected_at_source:"来源已更正",
   accepted_variance:"接受差异",false_positive:"误报"
+};
+$("snapshotImportExample").onclick=()=>{
+  $("snapshotImportLines").value=JSON.stringify([{
+    sku:"SHEMAGH-RED-55",on_hand_quantity:10,reserved_quantity:2,
+    damaged_quantity:0,inbound_quantity:5
+  }],null,2);
+  $("snapshotImportMsg").textContent="示例仅用于说明字段结构，请替换为真实 Seller Lab 数量后再登记。";
+};
+$("snapshotImportSubmit").onclick=async()=>{
+  const box=$("snapshotImportMsg");
+  const value=id=>$(id).value.trim();
+  const snapshotRef=value("snapshotImportRef"),sourceRef=value("snapshotImportSource");
+  const asOf=value("snapshotImportAsOf"),notes=value("snapshotImportNotes");
+  if(!/^[A-Za-z0-9._-]{3,96}$/.test(snapshotRef)){box.textContent="快照编号必须为 3–96 位字母、数字、点、下划线或连字符。";return}
+  if(sourceRef.length<3||sourceRef.length>500){box.textContent="来源引用必须为 3–500 个字符。";return}
+  if(notes.length>1000){box.textContent="备注不得超过 1000 个字符。";return}
+  if(!/(Z|[+-](?:0\d|1\d|2[0-3]):[0-5]\d)$/.test(asOf)||Number.isNaN(Date.parse(asOf))){box.textContent="报表时间必须是有效的 ISO 8601 时间并明确包含时区，例如 2026-12-28T10:00:00+03:00。";return}
+  let sourceLines;
+  try{sourceLines=JSON.parse(value("snapshotImportLines"))}catch(e){box.textContent="库存明细不是有效 JSON："+e.message;return}
+  if(!Array.isArray(sourceLines)||!sourceLines.length||sourceLines.length>5000){box.textContent="库存明细必须是 1–5000 行的 JSON 数组。";return}
+  box.textContent="正在核对 SKU 与库存数量…";
+  try{
+    const products=await api("/api/v1/products");
+    const bySku=new Map(products.map(item=>[item.sku,item]));
+    const seen=new Set(),lines=[];
+    for(let i=0;i<sourceLines.length;i++){
+      const line=sourceLines[i];
+      if(!line||typeof line!=="object"||Array.isArray(line))throw Error("第 "+(i+1)+" 行必须是 JSON 对象。");
+      const sku=String(line.sku||"").trim(),product=bySku.get(sku);
+      if(!sku||!product)throw Error("第 "+(i+1)+" 行 SKU 未登记："+(sku||"空值")+"。请先登记商品，不要忽略该行。");
+      if(seen.has(sku))throw Error("SKU 重复："+sku+"。同一快照每个 SKU 只能出现一次。");
+      seen.add(sku);
+      const quantities={};
+      for(const field of ["on_hand_quantity","reserved_quantity","damaged_quantity","inbound_quantity"]){
+        const raw=line[field]===undefined&&field!=="on_hand_quantity"?0:line[field];
+        if(!Number.isSafeInteger(raw)||raw<0||raw>10000000)throw Error("SKU "+sku+" 的 "+field+" 必须是 0–10000000 的非负整数。");
+        quantities[field]=raw;
+      }
+      if(quantities.reserved_quantity>quantities.on_hand_quantity||quantities.damaged_quantity>quantities.on_hand_quantity)
+        throw Error("SKU "+sku+" 的预留或残损数量超过现有库存，请核对原始报表。");
+      lines.push({product_id:product.id,...quantities});
+    }
+    const payload={snapshot_ref:snapshotRef,country:value("snapshotImportCountry"),as_of:asOf,
+      source_ref:sourceRef,notes:notes||null,lines};
+    if(!confirm("确认将 "+lines.length+" 个已登记 SKU 的真实仓库快照追加为不可变历史记录？\n来源："+sourceRef+"\n时间："+asOf+"\n不会修改 Noon 库存或覆盖任何历史快照。"))return;
+    const result=await api("/api/v1/fbn/warehouse-snapshots",{method:"POST",body:JSON.stringify(payload)});
+    box.textContent=(result.already_recorded?"该快照已存在且内容完全一致，识别为幂等重放。":"仓库快照已登记。")+" 快照 ID："+result.id+" · SKU："+lines.length+"。";
+    await loadSnapshotReviewSnapshots();
+  }catch(e){box.textContent="快照登记失败："+e.message}
 };
 async function loadSnapshotReviewSnapshots(){
   const select=$("snapshotReviewSelect"),box=$("snapshotReviewMsg"),previous=select.value;
