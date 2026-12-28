@@ -91,6 +91,13 @@ def main() -> int:
     for required_visual in ("mini-metrics", "renderMiniMetrics", "productReadinessSummary", "fbnStatusSummary"):
         if required_visual not in source:
             raise SystemExit("Live operations summary rendering is missing: " + required_visual)
+    required_task_center_ids = {"taskStatusSummary", "taskTitle", "taskType", "createBtn"}
+    missing_task_center_ids = sorted(required_task_center_ids - set(parser.ids))
+    if missing_task_center_ids:
+        raise SystemExit("Operations task center controls are missing: " + ", ".join(missing_task_center_ids))
+    for required_visual in ("task-composer", "task-presets", "initTaskComposer", "data-task-title", "Worker 正在处理"):
+        if required_visual not in source:
+            raise SystemExit("Guided operations task center is missing: " + required_visual)
     required_workspace_ids = {
         "overviewMetrics", "accountSection", "taskSection", "supplySection",
         "profitWorkbench", "fbnInboundWorkbench", "reportWorkbench", "activitySection"
