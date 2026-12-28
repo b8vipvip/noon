@@ -3,13 +3,15 @@ import io
 import json
 import pytest
 from decimal import Decimal
+from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
-from app.main import app
+from app.main import FbnInboundPlanTransition, app, get_fbn_grn_reconciliation, transition_fbn_inbound_plan
+from app.models import FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, Product
 
 
 @pytest.fixture()
@@ -2110,3 +2112,43 @@ def test_fbn_procurement_traceability_emits_po_line_totals_once_across_multiple_
                for row in source_rows) == 8
     assert all(not row["grn_accepted_quantity"] and not row["grn_rejected_quantity"]
                for row in source_rows)
+
+
+def test_grn_completion_requires_exact_sku_membership_not_only_matching_row_count():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    try:
+        with sessions.begin() as db:
+            planned = Product(sku="GRN-COVERAGE-PLANNED", name="Planned SKU")
+            unexpected = Product(sku="GRN-COVERAGE-UNEXPECTED", name="Unexpected SKU")
+            db.add_all([planned, unexpected])
+            db.flush()
+            plan = FbnInboundPlan(plan_no="GRN-COVERAGE-001", country="sa", status="receiving")
+            db.add(plan)
+            db.flush()
+            db.add(FbnInboundPlanLine(plan_id=plan.id, product_id=planned.id, quantity=3))
+            # Simulate a corrupted/manual legacy row set: same count, wrong SKU.
+            db.add(FbnGrnReconciliationLine(
+                plan_id=plan.id, product_id=unexpected.id, planned_quantity=3,
+                accepted_quantity=3, rejected_quantity=0, unidentified_quantity=0
+            ))
+            plan_id, planned_id, unexpected_id = plan.id, planned.id, unexpected.id
+        with sessions() as db:
+            report = get_fbn_grn_reconciliation(plan_id, db)
+            assert report["complete"] is False
+            assert report["missing_product_ids"] == [planned_id]
+            assert report["unexpected_product_ids"] == [unexpected_id]
+            with pytest.raises(HTTPException) as caught:
+                transition_fbn_inbound_plan(
+                    plan_id, FbnInboundPlanTransition(status="grn_completed"), db
+                )
+            assert caught.value.status_code == 409
+            assert caught.value.detail["code"] == "FBN_GRN_RECONCILIATION_SKU_MISMATCH"
+            assert caught.value.detail["missing_product_ids"] == [planned_id]
+            assert caught.value.detail["unexpected_product_ids"] == [unexpected_id]
+            db.rollback()
+            assert db.get(FbnInboundPlan, plan_id).status == "receiving"
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
