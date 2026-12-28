@@ -903,7 +903,18 @@ def test_fbn_unidentified_resolution_updates_grn_totals_without_creating_local_s
     assert rejected.json()["remaining_unidentified"] == 0
     current = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
         headers=headers()).json()
-    assert current["totals"] == {"planned": 5, "accepted": 3, "rejected": 2, "unidentified": 0}
+    assert current["totals"] == {
+        "planned": 5, "accepted": 3, "rejected": 2, "unidentified": 0,
+        "identified_accepted": 1, "identified_rejected": 1, "resolution_count": 2
+    }
+    assert current["resolution_history_is_append_only"] is True
+    resolved_line = next(line for line in current["lines"] if line["product_id"] == product["id"])
+    assert [(item["resolution_ref"], item["outcome"], item["quantity"])
+            for item in resolved_line["resolutions"]] == [
+        ("RESOLVE-ACCEPT-001", "identified_accepted", 1),
+        ("RESOLVE-REJECT-001", "identified_rejected", 1)
+    ]
+    assert resolved_line["resolutions"][0]["notes"] is None
     movements = client.get("/api/v1/inventory/movements", headers=headers(),
         params={"product_id": product["id"]}).json()
     assert sum(row["quantity_delta"] for row in movements["items"]) == 0
