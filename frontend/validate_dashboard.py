@@ -84,6 +84,13 @@ def main() -> int:
     ):
         if required_visual not in source:
             raise SystemExit("Guided commerce workflow presentation is missing: " + required_visual)
+    required_live_summary_ids = {"productReadinessSummary", "fbnStatusSummary"}
+    missing_live_summary_ids = sorted(required_live_summary_ids - set(parser.ids))
+    if missing_live_summary_ids:
+        raise SystemExit("Live operations summary containers are missing: " + ", ".join(missing_live_summary_ids))
+    for required_visual in ("mini-metrics", "renderMiniMetrics", "productReadinessSummary", "fbnStatusSummary"):
+        if required_visual not in source:
+            raise SystemExit("Live operations summary rendering is missing: " + required_visual)
     required_workspace_ids = {
         "overviewMetrics", "accountSection", "taskSection", "supplySection",
         "profitWorkbench", "fbnInboundWorkbench", "reportWorkbench", "activitySection"
