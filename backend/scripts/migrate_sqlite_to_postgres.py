@@ -125,7 +125,7 @@ def validate_report_path(path: Path) -> Path:
 
 def write_report(path: Path, report: dict[str, Any]) -> None:
     """Create an owner-readable audit manifest once; never replace an existing report."""
-    payload = json.dumps(report, ensure_ascii=False, indent=2) + "\\n"
+    payload = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
