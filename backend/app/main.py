@@ -2727,7 +2727,6 @@ def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate
     return result
 
 
-@app.get("/api/v1/fbn/inbound-plans/{plan_id}/grn-reconciliation", dependencies=[Depends(require_admin)])
 def _fbn_grn_sku_coverage(db: Session, plan_id: int, rows: list[FbnGrnReconciliationLine] | None = None):
     expected_ids = set(db.scalars(select(FbnInboundPlanLine.product_id).where(
         FbnInboundPlanLine.plan_id == plan_id)).all())
@@ -2742,6 +2741,7 @@ def _fbn_grn_sku_coverage(db: Session, plan_id: int, rows: list[FbnGrnReconcilia
     }
 
 
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/grn-reconciliation", dependencies=[Depends(require_admin)])
 def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
     plan = db.get(FbnInboundPlan, plan_id)
     if plan is None:
