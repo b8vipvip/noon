@@ -2155,3 +2155,42 @@ def test_grn_completion_requires_exact_sku_membership_not_only_matching_row_coun
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+def test_grn_completion_requires_planned_quantity_to_match_inbound_plan_per_sku():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    try:
+        with sessions.begin() as db:
+            product = Product(sku="GRN-QUANTITY-PLANNED", name="Planned SKU")
+            db.add(product)
+            db.flush()
+            plan = FbnInboundPlan(plan_no="GRN-QUANTITY-001", country="sa", status="receiving")
+            db.add(plan)
+            db.flush()
+            db.add(FbnInboundPlanLine(plan_id=plan.id, product_id=product.id, quantity=3))
+            # SKU membership is correct, but the legacy/manual GRN planned quantity is not.
+            db.add(FbnGrnReconciliationLine(
+                plan_id=plan.id, product_id=product.id, planned_quantity=2,
+                accepted_quantity=2, rejected_quantity=0, unidentified_quantity=0
+            ))
+            plan_id, product_id = plan.id, product.id
+        with sessions() as db:
+            report = get_fbn_grn_reconciliation(plan_id, db)
+            assert report["complete"] is False
+            assert report["planned_quantity_mismatches"] == [{
+                "product_id": product_id, "expected_quantity": 3, "grn_planned_quantity": 2
+            }]
+            with pytest.raises(HTTPException) as caught:
+                transition_fbn_inbound_plan(
+                    plan_id, FbnInboundPlanTransition(status="grn_completed"), db
+                )
+            assert caught.value.status_code == 409
+            assert caught.value.detail["code"] == "FBN_GRN_PLANNED_QUANTITY_MISMATCH"
+            assert caught.value.detail["mismatches"][0]["expected_quantity"] == 3
+            db.rollback()
+            assert db.get(FbnInboundPlan, plan_id).status == "receiving"
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()

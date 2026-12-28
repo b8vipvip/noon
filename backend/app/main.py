@@ -2728,18 +2728,29 @@ def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate
 
 
 def _fbn_grn_sku_coverage(db: Session, plan_id: int, rows: list[FbnGrnReconciliationLine] | None = None):
-    expected_ids = set(db.scalars(select(FbnInboundPlanLine.product_id).where(
-        FbnInboundPlanLine.plan_id == plan_id)).all())
+    expected_quantities = {
+        row.product_id: row.quantity for row in db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan_id)).all()
+    }
+    expected_ids = set(expected_quantities)
     if rows is None:
         rows = db.scalars(select(FbnGrnReconciliationLine).where(
             FbnGrnReconciliationLine.plan_id == plan_id)).all()
-    actual_ids = {row.product_id for row in rows}
+    actual_by_product = {row.product_id: row for row in rows}
+    actual_ids = set(actual_by_product)
+    quantity_mismatches = [{
+        "product_id": product_id,
+        "expected_quantity": expected_quantities[product_id],
+        "grn_planned_quantity": actual_by_product[product_id].planned_quantity,
+    } for product_id in sorted(expected_ids & actual_ids)
+        if actual_by_product[product_id].planned_quantity != expected_quantities[product_id]]
     return {
-        "complete": bool(expected_ids) and actual_ids == expected_ids,
+        "complete": bool(expected_ids) and actual_ids == expected_ids and not quantity_mismatches,
         "has_rows": bool(actual_ids),
         "expected_product_ids": sorted(expected_ids),
         "missing_product_ids": sorted(expected_ids - actual_ids),
         "unexpected_product_ids": sorted(actual_ids - expected_ids),
+        "planned_quantity_mismatches": quantity_mismatches,
     }
 
 
@@ -2889,12 +2900,18 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
                 "code": "FBN_GRN_RECONCILIATION_REQUIRED",
                 "message": "GRN 完成前必须登记所有 SKU 的接收、拒收和未识别数量"
             })
-        if not coverage["complete"]:
+        if coverage["missing_product_ids"] or coverage["unexpected_product_ids"]:
             raise HTTPException(status_code=409, detail={
                 "code": "FBN_GRN_RECONCILIATION_SKU_MISMATCH",
                 "message": "GRN 完成前必须逐一登记入仓计划中的全部 SKU，且不得包含计划外 SKU",
                 "missing_product_ids": coverage["missing_product_ids"],
                 "unexpected_product_ids": coverage["unexpected_product_ids"],
+            })
+        if coverage["planned_quantity_mismatches"]:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_GRN_PLANNED_QUANTITY_MISMATCH",
+                "message": "GRN 对账中的计划数量必须与原入仓计划逐 SKU 完全一致",
+                "mismatches": coverage["planned_quantity_mismatches"],
             })
         unidentified_count = db.scalar(select(func.coalesce(
             func.sum(FbnGrnReconciliationLine.unidentified_quantity), 0
