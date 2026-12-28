@@ -71,6 +71,32 @@ button{cursor:pointer;background:var(--green);border-color:var(--green);color:#f
 section[id]{scroll-margin-top:22px}
 @media(max-width:1120px){.quick-hub{grid-template-columns:1fr}.quick-intro{padding:0}.quick-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:700px){.quick-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.quick-action{min-height:100px}}
+
+.workflow-card{padding:22px}.workflow-kicker{font-size:10px;letter-spacing:1.8px;color:#a27a3c;text-transform:uppercase;margin-bottom:5px}
+.supply-flow,.fbn-timeline{display:flex;align-items:center;gap:10px;padding:14px 16px;margin:16px 0 18px;background:#f8f5ed;border:1px solid #e9e1d4;border-radius:13px}
+.supply-stage,.fbn-stage{display:flex;flex-direction:column;gap:2px;min-width:0}.supply-stage span,.fbn-stage span{font:600 10px Georgia,serif;color:#ad8548;letter-spacing:1px}
+.supply-stage strong,.fbn-stage strong{font-size:12px;color:var(--green)}.supply-stage small,.fbn-stage small{font-size:10px;color:var(--muted)}
+.supply-connector,.fbn-line{height:1px;flex:1;min-width:12px;background:#d7c9ad}
+.supply-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.supply-form-card{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:16px;border:1px solid #e9e1d4;border-radius:14px;background:#fffefa;min-width:0}
+.supply-form-card input,.supply-form-card select{width:100%;min-width:0}.supply-card-head,.profit-group-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:6px}
+.supply-card-head h3,.profit-group-head h3{margin:0 0 3px}.supply-card-head p,.profit-group-head p{margin:0;color:var(--muted);font-size:11px}
+.step-number{display:grid;place-items:center;flex:none;width:27px;height:27px;border:1px solid #d8c69f;border-radius:9px;color:#8a6938;background:#faf4e7;font:600 11px Georgia,serif}
+.form-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.form-pair>div{min-width:0}
+.form-caption{font-size:10px;color:#8a6938;letter-spacing:.6px;margin-top:3px}.form-divider{height:1px;background:var(--line);margin:4px 0}
+.dimensions{grid-template-columns:repeat(4,minmax(0,1fr))}
+.profit-workspace{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(245px,.8fr);gap:16px;align-items:start}
+.profit-inputs{display:grid;gap:12px;min-width:0}.profit-group{padding:16px;border:1px solid #e9e1d4;border-radius:14px;background:#fffefa}
+.profit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}.profit-grid>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.profit-grid input,.profit-grid select{width:100%;min-width:0}.profit-actions{padding:0 2px}
+.profit-result-panel{position:sticky;top:18px;padding:18px;border-radius:15px;background:#f8f5ed;border:1px solid #e7dece}
+.profit-result-panel h3{font:600 18px Georgia,serif;margin:5px 0 8px}.profit-result-empty{padding:15px;margin-top:12px;border:1px dashed #d4c6ad;border-radius:11px;color:#6e756d;font-size:12px;line-height:1.6;background:#fffdf8}
+.profit-result-panel #profitResult{min-height:112px;margin-top:12px}.profit-footnote{font-size:10px;line-height:1.5;color:#898a81;margin-top:14px}
+#profitResult strong{display:block;font:600 18px/1.3 Georgia,serif;color:var(--green);margin-bottom:9px}#profitResult .small{line-height:1.6;margin-top:6px}
+.fbn-timeline{justify-content:space-between}
+@media(max-width:1100px){.supply-cards{grid-template-columns:1fr 1fr}.supply-form-card:last-child{grid-column:1/-1}}
+@media(max-width:900px){.profit-workspace{grid-template-columns:1fr}.profit-result-panel{position:static}.fbn-timeline{overflow-x:auto;justify-content:flex-start}.fbn-stage{min-width:120px}.fbn-line{flex:none;width:22px}}
+@media(max-width:700px){.supply-cards{grid-template-columns:1fr}.supply-form-card:last-child{grid-column:auto}.profit-grid{grid-template-columns:1fr 1fr}.dimensions{grid-template-columns:1fr 1fr}.supply-flow{overflow-x:auto}.supply-stage{min-width:92px}}
 </style>
 </head>
 <body>
@@ -138,43 +164,39 @@ section[id]{scroll-margin-top:22px}
 </div>
 <section class="card" id="taskSection"><div class="section-head"><h2>创建运营任务</h2><span class="small muted">任务先登记，不会自动执行店铺写操作</span></div>
 <div class="row"><input id="taskTitle" placeholder="任务名称，例如：整理首批头巾商品资料"><select id="taskType"><option value="research">选品研究</option><option value="product_draft">商品资料草稿</option><option value="pricing_analysis">定价分析</option><option value="inventory_check">库存检查</option><option value="system_check">系统巡检</option></select><button id="createBtn">创建任务</button></div><div id="createMsg" class="small muted" style="margin-top:8px"></div></section>
-<section class="card" id="supplySection"><div class="section-head"><h2>供应链工作台</h2><span class="small muted">供应商 · SKU · 采购 · 库存</span></div>
-<div class="grid">
-<div><h3>新增供应商</h3><input id="supplierName" placeholder="供应商企业名称"><input id="supplierCountry" value="China" placeholder="国家"><input id="supplierWebsite" placeholder="网站（可选）"><button id="supplierCreate">保存供应商</button><div id="supplierMsg" class="small muted"></div></div>
-<div><h3>新增商品 SKU</h3><input id="productSku" placeholder="SKU，例如 SHEMAGH-RED-55"><input id="productName" placeholder="商品名称"><input id="productMaterial" placeholder="材质"><input id="productSize" placeholder="尺寸"><input id="productColor" placeholder="颜色/图案"><input id="productBarcode" placeholder="PBarcode（如已分配）"><div class="row"><input id="productLength" type="number" min="0.01" step="0.01" placeholder="长 cm"><input id="productWidth" type="number" min="0.01" step="0.01" placeholder="宽 cm"><input id="productHeight" type="number" min="0.01" step="0.01" placeholder="高 cm"><input id="productWeight" type="number" min="0.001" step="0.001" placeholder="重量 kg"></div><button id="productCreate">保存商品</button><select id="productDimensionTarget"><option value="">选择已有 SKU 更新入仓尺寸</option></select><button id="productDimensionsSave" class="secondary">更新所选 SKU 的尺寸资料</button><div id="productMsg" class="small muted"></div></div>
-<div><h3>创建采购单</h3><select id="poSupplier"><option value="">选择供应商</option></select><select id="poProduct"><option value="">选择商品 SKU</option></select><input id="poNumber" placeholder="采购单号"><input id="poQty" type="number" min="1" value="10" placeholder="数量"><input id="poCost" type="number" min="0" step="0.0001" placeholder="单价（CNY）"><button id="poCreate">创建采购草稿</button><div id="poMsg" class="small muted"></div></div>
+<section class="card workflow-card" id="supplySection">
+<div class="section-head"><div><div class="workflow-kicker">PRODUCT & SOURCING · 01</div><h2>供应链与商品中心</h2><div class="small muted">按「供应商 → 商品 SKU → 采购草稿」顺序建立资料。</div></div><span class="small muted">供应商 · SKU · 采购</span></div>
+<div class="supply-flow"><div class="supply-stage"><span>01</span><strong>供应商</strong><small>先建立采购来源</small></div><div class="supply-connector"></div><div class="supply-stage"><span>02</span><strong>商品 SKU</strong><small>完善商品与入仓资料</small></div><div class="supply-connector"></div><div class="supply-stage"><span>03</span><strong>采购草稿</strong><small>提交后按审批流程处理</small></div></div>
+<div class="supply-cards">
+<div class="supply-form-card"><div class="supply-card-head"><span class="step-number">01</span><div><h3>新增供应商</h3><p>记录供应商基本身份与来源。</p></div></div><label class="small muted" for="supplierName">供应商企业名称</label><input id="supplierName" placeholder="供应商企业名称"><label class="small muted" for="supplierCountry">国家 / 地区</label><input id="supplierCountry" value="China" placeholder="国家"><label class="small muted" for="supplierWebsite">网站（可选）</label><input id="supplierWebsite" placeholder="网站（可选）"><button id="supplierCreate">保存供应商</button><div id="supplierMsg" class="small muted" aria-live="polite"></div></div>
+<div class="supply-form-card"><div class="supply-card-head"><span class="step-number">02</span><div><h3>新增商品 SKU</h3><p>先录入识别信息，再补齐 FBN 尺寸。</p></div></div><label class="small muted" for="productSku">SKU 编码</label><input id="productSku" placeholder="例如 SHEMAGH-RED-55"><label class="small muted" for="productName">商品名称</label><input id="productName" placeholder="商品名称"><div class="form-pair"><div><label class="small muted" for="productMaterial">材质</label><input id="productMaterial" placeholder="材质"></div><div><label class="small muted" for="productSize">尺寸</label><input id="productSize" placeholder="尺寸"></div><div><label class="small muted" for="productColor">颜色 / 图案</label><input id="productColor" placeholder="颜色/图案"></div><div><label class="small muted" for="productBarcode">PBarcode</label><input id="productBarcode" placeholder="如已分配"></div></div><div class="form-caption">FBN 入仓尺寸（可后续补录）</div><div class="form-pair dimensions"><input id="productLength" type="number" min="0.01" step="0.01" placeholder="长 cm" aria-label="长 cm"><input id="productWidth" type="number" min="0.01" step="0.01" placeholder="宽 cm" aria-label="宽 cm"><input id="productHeight" type="number" min="0.01" step="0.01" placeholder="高 cm" aria-label="高 cm"><input id="productWeight" type="number" min="0.001" step="0.001" placeholder="重量 kg" aria-label="重量 kg"></div><button id="productCreate">保存商品 SKU</button><div class="form-divider"></div><label class="small muted" for="productDimensionTarget">更新已有 SKU 的入仓资料</label><select id="productDimensionTarget"><option value="">选择已有 SKU 更新入仓尺寸</option></select><button id="productDimensionsSave" class="secondary">更新所选 SKU 资料</button><div id="productMsg" class="small muted" aria-live="polite"></div></div>
+<div class="supply-form-card"><div class="supply-card-head"><span class="step-number">03</span><div><h3>创建采购草稿</h3><p>选择供应商与 SKU，形成待审批采购记录。</p></div></div><label class="small muted" for="poSupplier">供应商</label><select id="poSupplier"><option value="">选择供应商</option></select><label class="small muted" for="poProduct">商品 SKU</label><select id="poProduct"><option value="">选择商品 SKU</option></select><label class="small muted" for="poNumber">采购单号</label><input id="poNumber" placeholder="采购单号"><div class="form-pair"><div><label class="small muted" for="poQty">采购数量</label><input id="poQty" type="number" min="1" value="10" placeholder="数量"></div><div><label class="small muted" for="poCost">单价（CNY）</label><input id="poCost" type="number" min="0" step="0.0001" placeholder="单价（CNY）"></div></div><button id="poCreate">创建采购草稿</button><div id="poMsg" class="small muted" aria-live="polite"></div></div>
 </div>
-<div class="section-head" style="margin-top:18px"><h3>FBN 商品资料完整度</h3><span class="small muted">入仓前核对 Partner SKU、PBarcode、尺寸和重量</span></div><div id="productDimensions" class="muted">加载中…</div>
-<div class="section-head" style="margin-top:14px"><h3>FBN ASN 入仓预检</h3><span class="small muted">只做本地资料与库存校验，不会创建或提交 Noon ASN</span></div><div class="row"><select id="fbnSku"><option value="">选择入仓 SKU</option></select><input id="fbnQty" type="number" min="1" max="100000" value="10" placeholder="计划入仓数量"><button id="fbnCheck">检查入仓准备情况</button></div><div id="fbnReadiness" class="small muted" style="margin-top:8px"></div>
-<div class="section-head" style="margin-top:18px"><h3>库存概览</h3><button class="secondary" id="inventoryRefresh">刷新库存</button></div><div id="inventory" class="muted">加载中…</div>
-<div class="section-head" style="margin-top:18px"><h3>采购单</h3><button class="secondary" id="poRefresh">刷新采购单</button></div><div id="purchaseOrders" class="muted">加载中…</div>
+<div class="section-head" style="margin-top:22px"><div><h3>FBN 商品资料完整度</h3><div class="small muted">入仓前核对 Partner SKU、PBarcode、尺寸和重量。</div></div></div><div id="productDimensions" class="muted">加载中…</div>
+<div class="section-head" style="margin-top:18px"><div><h3>FBN ASN 入仓预检</h3><div class="small muted">只做本地资料与库存校验，不会创建或提交 Noon ASN。</div></div></div><div class="row"><select id="fbnSku"><option value="">选择入仓 SKU</option></select><input id="fbnQty" type="number" min="1" max="100000" value="10" placeholder="计划入仓数量"><button id="fbnCheck">检查入仓准备情况</button></div><div id="fbnReadiness" class="small muted" style="margin-top:8px"></div>
+<div class="section-head" style="margin-top:22px"><div><h3>库存概览</h3><div class="small muted">查看本地库存记录。</div></div><button class="secondary" id="inventoryRefresh">刷新库存</button></div><div id="inventory" class="muted">加载中…</div>
+<div class="section-head" style="margin-top:18px"><div><h3>采购单</h3><div class="small muted">跟进采购单审批与收货。</div></div><button class="secondary" id="poRefresh">刷新采购单</button></div><div id="purchaseOrders" class="muted">加载中…</div>
 </section>
-<section class="card" id="profitWorkbench">
-<div class="section-head"><h2>利润测算中心</h2><span class="small muted">KSA / UAE · 单件贡献利润模型</span></div>
+<section class="card workflow-card" id="profitWorkbench">
+<div class="section-head"><div><div class="workflow-kicker">DECISION WORKSPACE · 02</div><h2>利润测算中心</h2><div class="small muted">先输入售价与成本，再检查单件贡献利润。</div></div><span class="small muted">KSA / UAE</span></div>
 <div class="notice small">VAT、佣金和履约费用均为可调整测算假设，不等于 Noon 最终结算或税务申报。正式定价前请用 Seller Lab 最新费率替换。</div>
-<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-<div><label class="small muted">方案名称</label><input id="profitName" value="首批头巾测试"></div>
-<div><label class="small muted">关联 SKU</label><select id="profitSku"><option value="">选择 SKU</option></select></div>
-<div><label class="small muted">市场</label><select id="profitCountry"><option value="sa">沙特 KSA · SAR</option><option value="ae">阿联酋 UAE · AED</option></select></div>
-<div><label class="small muted">含税售价</label><input id="profitPrice" type="number" min="0.01" step="0.01" placeholder="例如 89"></div>
-<div><label class="small muted">采购成本（折算为当地币）</label><input id="profitPurchase" type="number" min="0" step="0.01" placeholder="例如 40"></div>
-<div><label class="small muted">国际运输分摊</label><input id="profitShipping" type="number" min="0" step="0.01" value="0"></div>
-<div><label class="small muted">关税及清关分摊</label><input id="profitCustoms" type="number" min="0" step="0.01" value="0"></div>
-<div><label class="small muted">平台佣金比例</label><input id="profitReferral" type="number" min="0" max="100" step="0.1" value="15"></div>
-<div><label class="small muted">FBN 出库费</label><input id="profitFulfilment" type="number" min="0" step="0.01" value="10"></div>
-<div><label class="small muted">仓储费分摊</label><input id="profitStorage" type="number" min="0" step="0.01" value="0"></div>
-<div><label class="small muted">广告分摊</label><input id="profitAds" type="number" min="0" step="0.01" value="0"></div>
-<div><label class="small muted">退货准备金</label><input id="profitReturns" type="number" min="0" step="0.01" value="0"></div>
-<div><label class="small muted">其他费用</label><input id="profitOther" type="number" min="0" step="0.01" value="0"></div>
-<div><label class="small muted">VAT 比例（留空使用市场默认值）</label><input id="profitVat" type="number" min="0" max="100" step="0.1" placeholder="KSA 15 / UAE 5"></div>
-</div>
-<div class="row" style="margin-top:10px"><button id="profitCalculate">计算利润</button><button class="secondary" id="profitSave">保存测算方案</button></div>
-<div id="profitResult" class="notice small">填写费用后计算，结果不会自动修改 Noon 售价。</div>
-<div class="section-head" style="margin-top:18px"><h3>已保存利润方案</h3><button class="secondary" id="profitRefresh">刷新</button></div><div id="profitScenarios" class="muted">加载中…</div>
+<div class="profit-workspace"><div class="profit-inputs">
+<div class="profit-group"><div class="profit-group-head"><span class="step-number">01</span><div><h3>商品与市场</h3><p>选择商品、销售市场和目标售价。</p></div></div><div class="profit-grid">
+<div><label class="small muted" for="profitName">方案名称</label><input id="profitName" value="首批头巾测试"></div><div><label class="small muted" for="profitSku">关联 SKU</label><select id="profitSku"><option value="">选择 SKU</option></select></div><div><label class="small muted" for="profitCountry">市场</label><select id="profitCountry"><option value="sa">沙特 KSA · SAR</option><option value="ae">阿联酋 UAE · AED</option></select></div><div><label class="small muted" for="profitPrice">含税售价</label><input id="profitPrice" type="number" min="0.01" step="0.01" placeholder="例如 89"></div>
+</div></div>
+<div class="profit-group"><div class="profit-group-head"><span class="step-number">02</span><div><h3>采购与到岸成本</h3><p>将采购、国际运输及清关费用折算到单件。</p></div></div><div class="profit-grid">
+<div><label class="small muted" for="profitPurchase">采购成本（当地币）</label><input id="profitPurchase" type="number" min="0" step="0.01" placeholder="例如 40"></div><div><label class="small muted" for="profitShipping">国际运输分摊</label><input id="profitShipping" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitCustoms">关税及清关分摊</label><input id="profitCustoms" type="number" min="0" step="0.01" value="0"></div>
+</div></div>
+<div class="profit-group"><div class="profit-group-head"><span class="step-number">03</span><div><h3>平台与运营费用</h3><p>按当前市场费率和实际履约报价填写。</p></div></div><div class="profit-grid">
+<div><label class="small muted" for="profitReferral">平台佣金比例（%）</label><input id="profitReferral" type="number" min="0" max="100" step="0.1" value="15"></div><div><label class="small muted" for="profitFulfilment">FBN 出库费</label><input id="profitFulfilment" type="number" min="0" step="0.01" value="10"></div><div><label class="small muted" for="profitStorage">仓储费分摊</label><input id="profitStorage" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitAds">广告分摊</label><input id="profitAds" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitReturns">退货准备金</label><input id="profitReturns" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitOther">其他费用</label><input id="profitOther" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitVat">VAT 比例（留空使用市场默认值）</label><input id="profitVat" type="number" min="0" max="100" step="0.1" placeholder="KSA 15 / UAE 5"></div>
+</div></div>
+<div class="row profit-actions"><button id="profitCalculate">计算利润</button><button class="secondary" id="profitSave">保存测算方案</button></div>
+</div><aside class="profit-result-panel"><div class="workflow-kicker">UNIT ECONOMICS</div><h3>单件利润结果</h3><p class="small muted">结果由服务端测算接口返回。调整假设后重新计算，不会自动修改 Noon 售价。</p><div id="profitResult" class="profit-result-empty">填写商品与费用信息后，点击「计算利润」。</div><div class="profit-footnote">测算值仅用于内部决策。平台费率、税务处理及实际结算可能变化，请以官方账单和专业税务意见为准。</div></aside></div>
+<div class="section-head" style="margin-top:22px"><div><h3>已保存利润方案</h3><div class="small muted">可回看不同市场与价格假设。</div></div><button class="secondary" id="profitRefresh">刷新</button></div><div id="profitScenarios" class="muted">加载中…</div>
 </section>
 <section class="card" id="fbnInboundWorkbench">
 <div class="section-head"><h2>FBN 入仓计划与 GRN 跟踪</h2><span class="small muted">本地计划 · Seller Lab 人工 ASN</span></div>
-<div class="notice small">此工作台管理内部备货计划和入仓进度，不会自动创建或预约 Noon ASN。请先在 Seller Lab 创建真实 ASN，再登记其编号。</div>
+<div class="notice small">此工作台管理内部备货计划和入仓进度，不会自动创建或预约 Noon ASN。请先在 Seller Lab 创建真实 ASN，再登记其编号。</div><div class="fbn-timeline" aria-label="FBN 入仓流程"><div class="fbn-stage"><span>01</span><strong>内部备货计划</strong><small>本工作台登记</small></div><div class="fbn-line"></div><div class="fbn-stage"><span>02</span><strong>Seller Lab ASN</strong><small>卖家后台人工创建</small></div><div class="fbn-line"></div><div class="fbn-stage"><span>03</span><strong>发货与送仓</strong><small>物流节点跟踪</small></div><div class="fbn-line"></div><div class="fbn-stage"><span>04</span><strong>GRN 对账</strong><small>核对接收与差异</small></div></div>
 <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
 <div><label class="small muted">计划编号</label><input id="fbnPlanNo" placeholder="FBN-KSA-2026-001"></div>
 <div><label class="small muted">市场</label><select id="fbnPlanCountry"><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select></div>

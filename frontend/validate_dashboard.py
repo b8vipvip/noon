@@ -71,6 +71,19 @@ def main() -> int:
     ):
         if required_behavior not in source:
             raise SystemExit("Snapshot import workbench is missing validation: " + required_behavior)
+    required_workflow_ids = {
+        "supplierName", "productSku", "poSupplier", "profitPrice", "profitPurchase",
+        "profitResult", "fbnPlanNo", "snapshotImportSubmit"
+    }
+    missing_workflow_ids = sorted(required_workflow_ids - set(parser.ids))
+    if missing_workflow_ids:
+        raise SystemExit("Guided commerce workflow controls are missing: " + ", ".join(missing_workflow_ids))
+    for required_visual in (
+        "supply-cards", "profit-workspace", "profit-result-panel",
+        "fbn-timeline", "UNIT ECONOMICS", "PRODUCT & SOURCING"
+    ):
+        if required_visual not in source:
+            raise SystemExit("Guided commerce workflow presentation is missing: " + required_visual)
     required_workspace_ids = {
         "overviewMetrics", "accountSection", "taskSection", "supplySection",
         "profitWorkbench", "fbnInboundWorkbench", "reportWorkbench", "activitySection"
