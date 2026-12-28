@@ -2736,6 +2736,8 @@ def _fbn_grn_sku_coverage(db: Session, plan_id: int, rows: list[FbnGrnReconcilia
     actual_ids = {row.product_id for row in rows}
     return {
         "complete": bool(expected_ids) and actual_ids == expected_ids,
+        "has_rows": bool(actual_ids),
+        "expected_product_ids": sorted(expected_ids),
         "missing_product_ids": sorted(expected_ids - actual_ids),
         "unexpected_product_ids": sorted(actual_ids - expected_ids),
     }
@@ -2881,6 +2883,11 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
         raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
     if body.status == "grn_completed":
         coverage = _fbn_grn_sku_coverage(db, plan_id)
+        if not coverage["has_rows"] or not coverage["expected_product_ids"]:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_GRN_RECONCILIATION_REQUIRED",
+                "message": "GRN 完成前必须登记所有 SKU 的接收、拒收和未识别数量"
+            })
         if not coverage["complete"]:
             raise HTTPException(status_code=409, detail={
                 "code": "FBN_GRN_RECONCILIATION_SKU_MISMATCH",
