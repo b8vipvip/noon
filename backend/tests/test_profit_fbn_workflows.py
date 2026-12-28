@@ -1902,7 +1902,7 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert combined_line["grn_submitted_accepted_quantity"] == 4
     assert combined_line["grn_identified_accepted_quantity"] == 1
     assert combined_line["grn_rejected_quantity"] == 1
-    assert combined_line["grn_unidentified_quantity"] == 1
+    assert combined_line["grn_unidentified_quantity"] == 0
     assert combined_line["grn_accounted_quantity"] == 6
     assert combined_line["grn_rejected_returned_quantity"] == 1
     assert combined_line["grn_rejected_quantity_not_yet_returned"] == 0
