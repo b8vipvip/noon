@@ -2807,6 +2807,12 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
     grn_rows = db.scalars(select(FbnGrnReconciliationLine).where(
         FbnGrnReconciliationLine.plan_id == plan_id)).all()
     grn_by_product = {row.product_id: row for row in grn_rows}
+    grn_submission = db.scalar(select(FbnGrnSubmission).where(
+        FbnGrnSubmission.plan_id == plan_id))
+    submitted_grn_by_product = {}
+    if grn_submission is not None:
+        for item in json.loads(grn_submission.payload_json).get("lines", []):
+            submitted_grn_by_product[int(item["product_id"])] = item
     resolution_rows = db.scalars(select(FbnGrnUnidentifiedResolution).where(
         FbnGrnUnidentifiedResolution.plan_id == plan_id
     ).order_by(FbnGrnUnidentifiedResolution.created_at, FbnGrnUnidentifiedResolution.id)).all()
@@ -2836,18 +2842,21 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
         received = sum(int(row["received_quantity"] or 0) for row in sources)
         landed = sum(int(row["landed_costed_quantity"] or 0) for row in sources)
         grn = grn_by_product.get(plan_line.product_id)
-        submitted_accepted = int(grn.accepted_quantity) if grn else 0
-        submitted_rejected = int(grn.rejected_quantity) if grn else 0
-        submitted_unidentified = int(grn.unidentified_quantity) if grn else 0
+        submitted_grn = submitted_grn_by_product.get(plan_line.product_id, {})
+        submitted_accepted = int(submitted_grn.get("accepted_quantity", 0))
+        submitted_rejected = int(submitted_grn.get("rejected_quantity", 0))
+        submitted_unidentified = int(submitted_grn.get("unidentified_quantity", 0))
         product_resolutions = resolutions_by_product.get(plan_line.product_id, [])
         identified_accepted = sum(item.quantity for item in product_resolutions
                                   if item.outcome == "identified_accepted")
         identified_rejected = sum(item.quantity for item in product_resolutions
                                   if item.outcome == "identified_rejected")
-        resolved_unidentified = identified_accepted + identified_rejected
-        unidentified = max(0, submitted_unidentified - resolved_unidentified)
-        accepted = submitted_accepted + identified_accepted
-        rejected = submitted_rejected + identified_rejected
+        # The reconciliation row is the current effective balance: the resolution
+        # endpoint already moves quantities from unidentified into accepted/rejected.
+        # Never add the append-only audit events a second time.
+        accepted = int(grn.accepted_quantity) if grn else 0
+        rejected = int(grn.rejected_quantity) if grn else 0
+        unidentified = int(grn.unidentified_quantity) if grn else 0
         returned = returned_by_product.get(plan_line.product_id, 0)
         product = db.get(Product, plan_line.product_id)
         totals["planned_quantity"] += plan_line.quantity
