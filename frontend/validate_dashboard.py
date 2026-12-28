@@ -141,7 +141,7 @@ def main() -> int:
     for required_endpoint in (
         "/api/v1/fbn/warehouse-snapshots",
         "/api/v1/fbn/warehouse-snapshot-exceptions", "exception_type",
-        "loadFbnSnapshotExceptionQueue",
+        "loadFbnSnapshotExceptionQueue", "review_history", "review_event_count",
         "/exceptions",
     ):
         if required_endpoint not in source:

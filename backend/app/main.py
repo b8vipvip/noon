@@ -3810,8 +3810,19 @@ def list_fbn_warehouse_snapshot_exception_queue(
             FbnWarehouseSnapshotExceptionEvent.id
         )).all()
         latest_by_key: dict[tuple[int, str], FbnWarehouseSnapshotExceptionEvent] = {}
+        history_by_key: dict[tuple[int, str], list[dict[str, Any]]] = {}
         for event in events:
-            latest_by_key[(event.product_id, event.exception_type)] = event
+            key = (event.product_id, event.exception_type)
+            latest_by_key[key] = event
+            history_by_key.setdefault(key, []).append({
+                "event_id": event.id,
+                "resolution_ref": event.resolution_ref,
+                "outcome": event.outcome,
+                "notes": event.notes,
+                "evidence_ref": event.evidence_ref,
+                "actor": event.actor,
+                "created_at": event.created_at,
+            })
         for product_id, exception_types in sorted(flags.items()):
             product = db.get(Product, product_id)
             for exception_name in exception_types:
@@ -3835,6 +3846,8 @@ def list_fbn_warehouse_snapshot_exception_queue(
                     "evidence_ref": latest.evidence_ref if latest else None,
                     "notes": latest.notes if latest else None,
                     "reviewed_at": latest.created_at if latest else None,
+                    "review_event_count": len(history_by_key.get((product_id, exception_name), [])),
+                    "review_history": history_by_key.get((product_id, exception_name), []),
                 })
     items.sort(key=lambda item: (
         item["snapshot_as_of"], item["snapshot_id"], item["sku"] or "",
