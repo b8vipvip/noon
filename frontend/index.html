@@ -123,6 +123,17 @@ section[id]{scroll-margin-top:22px}
 .task-compose-fields #createMsg{grid-column:1/-1}
 @media(max-width:900px){.task-composer{grid-template-columns:1fr}.task-composer-copy p{max-width:none}.task-compose-fields{grid-template-columns:minmax(0,1fr) 180px auto}}
 @media(max-width:700px){.task-presets{grid-template-columns:1fr 1fr}.task-compose-fields{grid-template-columns:1fr}.task-compose-fields label,.task-compose-fields label[for="taskType"],.task-compose-fields #taskTitle,.task-compose-fields #taskType,.task-compose-fields #createBtn,.task-compose-fields #createMsg{grid-column:1;grid-row:auto}}
+
+.task-payload-fields{grid-column:1/-1;grid-row:3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:12px;border:1px solid #e9e1d4;border-radius:11px;background:#fffefa}
+.task-payload-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.task-payload-field.wide{grid-column:1/-1}
+.task-payload-field input,.task-payload-field select,.task-payload-field textarea{width:100%;min-width:0}
+.task-payload-field textarea{min-height:76px;resize:vertical;font:12px/1.5 ui-monospace,monospace}
+.task-payload-help{font-size:10px;color:var(--muted);line-height:1.5}
+.task-result{margin-top:8px;padding:10px 12px;border:1px solid #e9e1d4;border-radius:10px;background:#fffefa}
+.task-result summary{cursor:pointer;font-size:11px;color:var(--green);font-weight:600}
+.task-result pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:10px;line-height:1.5;max-height:240px;overflow:auto}
+@media(max-width:700px){.task-payload-fields{grid-template-columns:1fr}.task-payload-field.wide{grid-column:1}}
 </style>
 </head>
 <body>
@@ -194,12 +205,12 @@ section[id]{scroll-margin-top:22px}
 <div class="task-composer">
 <div class="task-composer-copy"><div class="workflow-kicker">START WITH A GOAL</div><h3>你现在最想推进哪件事？</h3><p>可以从常用任务开始，也可以写下自己的任务名称。创建只会登记任务，不代表 AI 已开始执行。</p></div>
 <div class="task-presets" aria-label="常用经营任务">
-<button type="button" class="task-preset" data-task-title="研究沙特站头巾竞品与市场价格" data-task-type="research"><span>01</span><strong>市场与竞品研究</strong><small>价格、定位、竞品</small></button>
+<button type="button" class="task-preset" data-task-title="整理沙特站头巾竞品与市场证据" data-task-type="research"><span>01</span><strong>市场证据整理</strong><small>来源、链接、证据摘要</small></button>
 <button type="button" class="task-preset" data-task-title="完善首批头巾商品资料" data-task-type="product_draft"><span>02</span><strong>完善商品资料</strong><small>标题、属性、SKU</small></button>
 <button type="button" class="task-preset" data-task-title="测算 KSA 首批头巾售价与利润" data-task-type="pricing_analysis"><span>03</span><strong>售价与利润分析</strong><small>成本、费用、利润</small></button>
 <button type="button" class="task-preset" data-task-title="检查首批商品库存与 FBN 入仓准备" data-task-type="inventory_check"><span>04</span><strong>库存与入仓检查</strong><small>资料完整度、库存</small></button>
 </div>
-<div class="task-compose-fields"><label class="small muted" for="taskTitle">任务名称</label><input id="taskTitle" maxlength="200" placeholder="例如：整理首批 Royal Ghutrah 商品资料"><label class="small muted" for="taskType">任务类型</label><select id="taskType"><option value="research">选品研究</option><option value="product_draft">商品资料草稿</option><option value="pricing_analysis">定价分析</option><option value="inventory_check">库存检查</option><option value="system_check">系统巡检</option></select><button id="createBtn">登记经营任务</button><div id="createMsg" class="small muted" style="margin-top:8px" aria-live="polite"></div></div>
+<div class="task-compose-fields"><label class="small muted" for="taskTitle">任务名称</label><input id="taskTitle" maxlength="200" placeholder="例如：整理首批 Royal Ghutrah 商品资料"><label class="small muted" for="taskType">任务类型</label><select id="taskType"><option value="research">市场证据整理（需提供证据）</option><option value="product_draft">商品资料草稿（需填写属性）</option><option value="pricing_analysis">利润分析（需填写成本）</option><option value="inventory_check">库存检查（需输入数量）</option><option value="system_check">系统巡检</option></select><div id="taskPayloadFields" class="task-payload-fields" aria-live="polite"></div><button id="createBtn">登记经营任务</button><div id="createMsg" class="small muted" style="margin-top:8px" aria-live="polite"></div></div>
 </div>
 </section>
 <section class="card workflow-card" id="supplySection">
@@ -305,6 +316,91 @@ section[id]{scroll-margin-top:22px}
 </main>
 <script>
 const $=id=>document.getElementById(id);
+const TASK_PAYLOAD_FIELDS={
+  research:[
+    {id:"taskEvidence",label:"证据记录（JSON 数组）",kind:"textarea",wide:true,rows:4,placeholder:'[{"source":"Seller Lab","title":"商品或报表标题","summary":"可核验的价格、材质、尺寸等信息","url":"https://..."}]',help:"仅整理你提供的证据，不会自动联网检索或声称核实销量。每条记录保留来源、标题、摘要和可选链接。"}
+  ],
+  product_draft:[
+    {id:"taskProductTitle",label:"商品英文标题",required:true,placeholder:"Royal Cotton Shemagh"},
+    {id:"taskProductType",label:"商品类型",required:true,placeholder:"Shemagh"},
+    {id:"taskMaterial",label:"材质",required:true,placeholder:"100% cotton"},
+    {id:"taskSize",label:"尺寸",required:true,placeholder:"55 x 55 inch"},
+    {id:"taskColor",label:"颜色 / 图案",required:true,placeholder:"red white"},
+    {id:"taskFeatures",label:"商品卖点（每行一条）",kind:"textarea",wide:true,rows:3,placeholder:"Soft woven cotton\nGift-ready box"},
+    {id:"taskLanguage",label:"文案语言",kind:"select",options:[["en","English"],["ar","العربية"],["zh","中文"]]}
+  ],
+  pricing_analysis:[
+    {id:"taskCurrency",label:"币种",kind:"select",options:[["SAR","沙特 SAR"],["AED","阿联酋 AED"]]},
+    {id:"taskSellingPrice",label:"含税售价",kind:"number",required:true,placeholder:"89",min:"0.01",step:"0.01"},
+    {id:"taskPurchaseCost",label:"采购成本",kind:"number",required:true,placeholder:"40",min:"0",step:"0.01"},
+    {id:"taskShippingCost",label:"国际运输分摊",kind:"number",value:"0",min:"0",step:"0.01"},
+    {id:"taskCustomsCost",label:"关税清关分摊",kind:"number",value:"0",min:"0",step:"0.01"},
+    {id:"taskFulfilmentFee",label:"FBN 履约费",kind:"number",value:"0",min:"0",step:"0.01"},
+    {id:"taskOtherCost",label:"其他费用",kind:"number",value:"0",min:"0",step:"0.01"},
+    {id:"taskReferralRate",label:"平台佣金比例（%）",kind:"number",value:"15",min:"0",max:"100",step:"0.1"},
+    {id:"taskVatRate",label:"VAT 比例（%）",kind:"number",value:"15",min:"0",max:"100",step:"0.1"}
+  ],
+  inventory_check:[
+    {id:"taskOnHand",label:"现有库存数量",kind:"number",required:true,placeholder:"10",min:"0",step:"1"},
+    {id:"taskReserved",label:"已预留数量",kind:"number",value:"0",min:"0",step:"1"},
+    {id:"taskReorderPoint",label:"补货阈值",kind:"number",value:"5",min:"0",step:"1"}
+  ],
+  system_check:[
+    {id:"taskScope",label:"巡检范围",value:"noon-ops",placeholder:"noon-ops"}
+  ]
+};
+function renderTaskPayloadFields(){
+  const box=$("taskPayloadFields");box.replaceChildren();
+  const type=$("taskType").value,fields=TASK_PAYLOAD_FIELDS[type]||[];
+  const heading=document.createElement("div");heading.className="task-payload-help wide";
+  heading.textContent=type==="system_check"?"此任务只执行 Worker 白名单内的系统检查。":"请补齐此任务类型要求的参数；未通过校验不会登记任务。";
+  box.append(heading);
+  for(const field of fields){
+    const wrap=document.createElement("div");wrap.className="task-payload-field"+(field.wide?" wide":"");
+    const label=document.createElement("label");label.className="small muted";label.htmlFor=field.id;label.textContent=field.label+(field.required?" *":"");
+    let input;
+    if(field.kind==="textarea"){input=document.createElement("textarea");input.rows=field.rows||3}
+    else if(field.kind==="select"){input=document.createElement("select");for(const [value,labelText] of field.options){const option=document.createElement("option");option.value=value;option.textContent=labelText;input.append(option)}}
+    else{input=document.createElement("input");input.type=field.kind||"text"}
+    input.id=field.id;if(field.placeholder)input.placeholder=field.placeholder;
+    if(field.value!==undefined)input.value=field.value;
+    if(field.min!==undefined)input.min=field.min;if(field.max!==undefined)input.max=field.max;if(field.step!==undefined)input.step=field.step;
+    if(field.required)input.required=true;
+    wrap.append(label,input);
+    if(field.help){const help=document.createElement("div");help.className="task-payload-help";help.textContent=field.help;wrap.append(help)}
+    box.append(wrap);
+  }
+}
+function collectTaskPayload(){
+  const type=$("taskType").value,value=id=>$(id).value.trim(),number=id=>Number(value(id));
+  if(type==="research"){
+    let evidence;try{evidence=JSON.parse(value("taskEvidence"))}catch{throw Error("证据记录必须是有效 JSON")}
+    if(!Array.isArray(evidence)||evidence.length<1||evidence.length>500)throw Error("请提供 1 至 500 条证据记录");
+    if(evidence.some(item=>!item||typeof item!=="object"||Array.isArray(item)))throw Error("每条证据必须是 JSON 对象");
+    if(evidence.some(item=>![item.source,item.title,item.summary,item.url].some(v=>typeof v==="string"&&v.trim())))throw Error("每条证据至少填写来源、标题、摘要或链接之一");
+    return {source:"web-console",evidence};
+  }
+  if(type==="product_draft"){
+    const payload={title:value("taskProductTitle"),product_type:value("taskProductType"),material:value("taskMaterial"),size:value("taskSize"),color_or_pattern:value("taskColor"),features:value("taskFeatures").split("\n").map(x=>x.trim()).filter(Boolean),language:value("taskLanguage")};
+    for(const [key,label,min,max] of [["title","商品标题",5,180],["product_type","商品类型",2,80],["material","材质",2,100],["size","尺寸",1,80],["color_or_pattern","颜色/图案",1,100]])if(payload[key].length<min||payload[key].length>max)throw Error(label+"长度必须为 "+min+" 至 "+max+" 个字符");
+    if(payload.features.length>12)throw Error("商品卖点最多填写 12 条");
+    return {source:"web-console",...payload};
+  }
+  if(type==="pricing_analysis"){
+    const payload={currency:value("taskCurrency"),selling_price:number("taskSellingPrice"),purchase_cost:number("taskPurchaseCost"),shipping_cost:number("taskShippingCost"),customs_cost:number("taskCustomsCost"),fulfilment_fee:number("taskFulfilmentFee"),other_cost:number("taskOtherCost"),referral_fee_rate:number("taskReferralRate")/100,vat_rate:number("taskVatRate")/100};
+    if(!value("taskSellingPrice")||!value("taskPurchaseCost")||!Number.isFinite(payload.selling_price)||payload.selling_price<=0||!Number.isFinite(payload.purchase_cost)||payload.purchase_cost<0)throw Error("请填写有效的售价和采购成本");
+    for(const key of ["shipping_cost","customs_cost","fulfilment_fee","other_cost","referral_fee_rate","vat_rate"])if(!Number.isFinite(payload[key])||payload[key]<0)throw Error("费用和费率必须是非负数字");
+    if(payload.referral_fee_rate>1||payload.vat_rate>1)throw Error("佣金和 VAT 不能超过 100%");
+    return {source:"web-console",...payload};
+  }
+  if(type==="inventory_check"){
+    const payload={on_hand:number("taskOnHand"),reserved:number("taskReserved"),reorder_point:number("taskReorderPoint")};
+    if(!value("taskOnHand")||Object.values(payload).some(n=>!Number.isInteger(n)||n<0))throw Error("库存、预留和补货阈值必须是非负整数");
+    if(payload.reserved>payload.on_hand)throw Error("预留库存不能大于现有库存");
+    return {source:"web-console",...payload};
+  }
+  return {source:"web-console",scope:value("taskScope")||"noon-ops"};
+}
 function initTaskComposer(){
   const presets=[...document.querySelectorAll(".task-preset")];
   for(const button of presets){
@@ -312,11 +408,14 @@ function initTaskComposer(){
     button.addEventListener("click",()=>{
       $("taskTitle").value=button.dataset.taskTitle||"";
       $("taskType").value=button.dataset.taskType||"research";
+      renderTaskPayloadFields();
       for(const item of presets)item.setAttribute("aria-pressed",String(item===button));
       $("taskTitle").focus();
-      $("createMsg").textContent="已填入任务模板；你可以修改名称后再登记。";
+      $("createMsg").textContent="已填入任务模板；请补齐任务参数后登记。";
     });
   }
+  $("taskType").addEventListener("change",()=>{for(const item of presets)item.setAttribute("aria-pressed","false");renderTaskPayloadFields()});
+  renderTaskPayloadFields();
 }
 function initWorkspaceNavigation(){
   const links=[...document.querySelectorAll(".sidebar nav a[href^='#']")];
@@ -363,7 +462,7 @@ async function refresh(){try{const [h,items,events]=await Promise.all([fetch("/h
   {label:"执行中",value:items.filter(t=>t.status==="running").length,hint:"Worker 正在处理"},
   {label:"已成功",value:items.filter(t=>t.status==="succeeded").length,hint:"成功完成的任务"}
 ]);
-const box=$("tasks");box.replaceChildren();if(!items.length){box.textContent="暂无任务"}for(const t of items){const row=document.createElement("div");row.className="task";const left=document.createElement("div");const title=document.createElement("strong");title.textContent="#"+t.id+" · "+t.title;const meta=document.createElement("div");meta.className="small muted";meta.textContent=t.task_type+" · "+new Date(t.created_at).toLocaleString();left.append(title,meta);const right=document.createElement("div");right.className="row";const status=document.createElement("span");status.className="status";status.textContent=({pending:"待审批",approved:"已批准 · 等待执行",running:"执行中",succeeded:"已完成",failed:"执行失败",cancelled:"已取消"})[t.status]||t.status;right.append(status);const logsButton=document.createElement("button");logsButton.className="secondary";logsButton.textContent="日志";logsButton.onclick=()=>showLogs(t.id,row);right.append(logsButton);if(t.status==="pending"){const approve=document.createElement("button");approve.textContent="审批";approve.onclick=()=>transition(t.id,"approve");right.append(approve)}if(["pending","approved"].includes(t.status)){const cancel=document.createElement("button");cancel.className="secondary";cancel.textContent="取消";cancel.onclick=()=>transition(t.id,"cancel");right.append(cancel)}row.append(left,right);box.append(row)}const auditBox=$("audit");auditBox.replaceChildren();if(!events.length){auditBox.textContent="暂无审计记录"}for(const e of events){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(e.task_id?"任务 #"+e.task_id+" · ":"")+e.action;const when=document.createElement("span");when.className="small muted";when.textContent=new Date(e.created_at).toLocaleString();row.append(label,when);auditBox.append(row)}loadSupply();loadAdvanced()}catch(e){$("tasks").textContent=e.message;if(e.message.includes("令牌")){sessionStorage.removeItem("noon_admin_token");$("app").classList.add("hidden");$("login").classList.remove("hidden")}}}
+const box=$("tasks");box.replaceChildren();if(!items.length){box.textContent="暂无任务"}for(const t of items){const row=document.createElement("div");row.className="task";const left=document.createElement("div");const title=document.createElement("strong");title.textContent="#"+t.id+" · "+t.title;const meta=document.createElement("div");meta.className="small muted";meta.textContent=t.task_type+" · "+new Date(t.created_at).toLocaleString();left.append(title,meta);const right=document.createElement("div");right.className="row";const status=document.createElement("span");status.className="status";status.textContent=({pending:"待审批",approved:"已批准 · 等待执行",running:"执行中",succeeded:"已完成",failed:"执行失败",cancelled:"已取消"})[t.status]||t.status;right.append(status);const logsButton=document.createElement("button");logsButton.className="secondary";logsButton.textContent="日志";logsButton.onclick=()=>showLogs(t.id,row);right.append(logsButton);if(t.status==="pending"){const approve=document.createElement("button");approve.textContent="审批";approve.onclick=()=>transition(t.id,"approve");right.append(approve)}if(["pending","approved"].includes(t.status)){const cancel=document.createElement("button");cancel.className="secondary";cancel.textContent="取消";cancel.onclick=()=>transition(t.id,"cancel");right.append(cancel)}row.append(left,right);box.append(row);if(t.result){const details=document.createElement("details");details.className="task-result";const summary=document.createElement("summary");summary.textContent="查看 Worker 执行结果";const output=document.createElement("pre");output.textContent=JSON.stringify(t.result,null,2);details.append(summary,output);box.append(details)}}const auditBox=$("audit");auditBox.replaceChildren();if(!events.length){auditBox.textContent="暂无审计记录"}for(const e of events){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(e.task_id?"任务 #"+e.task_id+" · ":"")+e.action;const when=document.createElement("span");when.className="small muted";when.textContent=new Date(e.created_at).toLocaleString();row.append(label,when);auditBox.append(row)}loadSupply();loadAdvanced()}catch(e){$("tasks").textContent=e.message;if(e.message.includes("令牌")){sessionStorage.removeItem("noon_admin_token");$("app").classList.add("hidden");$("login").classList.remove("hidden")}}}
 async function showLogs(id,row){const existing=row.nextElementSibling;if(existing&&existing.dataset.logsFor===String(id)){existing.remove();return}if(existing&&existing.dataset.logsFor)existing.remove();const panel=document.createElement("div");panel.className="notice small";panel.dataset.logsFor=String(id);const list=document.createElement("div");const more=document.createElement("button");more.className="secondary";more.textContent="加载更早日志";more.hidden=true;panel.append(list,more);row.after(panel);let beforeId=null;async function loadPage(){try{const url="/api/v1/tasks/"+id+"/logs?limit=50"+(beforeId?"&before_id="+beforeId:"");const result=await api(url);if(!result.items.length&&!list.childElementCount){list.textContent="暂无执行日志"}for(const entry of result.items){const line=document.createElement("div");line.textContent="#"+entry.id+" · "+entry.event_code+" · "+entry.message+" · "+new Date(entry.created_at).toLocaleString();list.append(line)}beforeId=result.next_before_id;more.hidden=!beforeId}catch(e){list.textContent=e.message;more.hidden=true}}more.onclick=loadPage;await loadPage()}
 function renderMiniMetrics(container,items){
   container.replaceChildren();
@@ -397,7 +496,7 @@ $("poCreate").onclick=async()=>{try{const orderNo=$("poNumber").value.trim(),sup
 $("inventoryRefresh").onclick=loadSupply;$("poRefresh").onclick=loadSupply;
 async function transition(id,action){if(!confirm(action==="approve"?"确认审批该任务？审批只允许任务进入 approved，不会自动执行店铺操作。":"确认取消该任务？"))return;try{await api("/api/v1/tasks/"+id+"/"+action,{method:"POST"});refresh()}catch(e){alert(e.message)}}
 $("loginBtn").onclick=async()=>{auth=$("token").value.trim();try{const items=await api("/api/v1/tasks");sessionStorage.setItem("noon_admin_token",auth);$("loginMsg").textContent="连接成功";showApp()}catch(e){$("loginMsg").textContent=e.message}};
-$("createBtn").onclick=async()=>{const title=$("taskTitle").value.trim();if(!title){$("createMsg").textContent="请填写任务名称";return}try{await api("/api/v1/tasks",{method:"POST",body:JSON.stringify({title,task_type:$("taskType").value,payload:{source:"web-console"}})});$("taskTitle").value="";$("createMsg").textContent="任务已登记";refresh()}catch(e){$("createMsg").textContent=e.message}};
+$("createBtn").onclick=async()=>{const title=$("taskTitle").value.trim();if(!title){$("createMsg").textContent="请填写任务名称";return}try{const payload=collectTaskPayload();await api("/api/v1/tasks",{method:"POST",body:JSON.stringify({title,task_type:$("taskType").value,payload})});$("taskTitle").value="";$("createMsg").textContent="任务已登记并等待人工审批；审批后由 Worker 领取执行。";refresh()}catch(e){$("createMsg").textContent=e.message}};
 $("refreshBtn").onclick=refresh;
 if(auth){$("token").value=auth;showApp()}
 $("fbnCheck").onclick=async()=>{const id=Number($("fbnSku").value),quantity=Number($("fbnQty").value),box=$("fbnReadiness");if(!Number.isInteger(id)||id<1||!Number.isInteger(quantity)||quantity<1){box.textContent="请选择 SKU 并输入正整数入仓数量";return}box.textContent="正在检查本地商品资料与采购库存…";try{const result=await api("/api/v1/fbn/asn-readiness",{method:"POST",body:JSON.stringify({items:[{product_id:id,quantity}]})});box.replaceChildren();const summary=document.createElement("strong");summary.textContent=result.ready?"预检通过：可进入人工 ASN 准备":"预检未通过：请先处理以下问题";box.append(summary);for(const item of result.items){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(item.partner_sku||"商品不存在")+" · 计划 "+item.quantity+" 件 · 本地库存 "+(item.local_on_hand??"未知");row.append(label);box.append(row);for(const message of [...(item.errors||[]),...(item.warnings||[])]){const note=document.createElement("div");note.className="small muted";note.textContent="• "+message;box.append(note)}}const note=document.createElement("div");note.className="notice small";note.textContent="此预检仅核对本地资料和库存，不会创建、封存、预约或提交 Noon ASN。正式 ASN 仍须在 Seller Lab 的 Fulfilled by noon 页面操作。";box.append(note)}catch(e){box.textContent="预检失败："+e.message}};
