@@ -2194,3 +2194,54 @@ def test_grn_completion_requires_planned_quantity_to_match_inbound_plan_per_sku(
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+def test_fbn_cross_snapshot_exception_queue_filters_review_state_and_market(client):
+    product = make_product(client, "FBN-CROSS-QUEUE-SKU")
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "CROSS-QUEUE-SA-001", "country": "sa",
+        "as_of": "2026-12-25T10:00:00+03:00", "source_ref": "seller-lab-queue-001",
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 20,
+                   "reserved_quantity": 2, "damaged_quantity": 1, "inbound_quantity": 0}]
+    })
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "CROSS-QUEUE-SA-002", "country": "sa",
+        "as_of": "2026-12-26T10:00:00+03:00", "source_ref": "seller-lab-queue-002",
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 15,
+                   "reserved_quantity": 4, "damaged_quantity": 3, "inbound_quantity": 0}]
+    })
+    assert second.status_code == 201, second.text
+    snapshot_id = second.json()["id"]
+    review = client.post(
+        f"/api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions",
+        headers=headers(), json={
+            "product_id": product["id"], "exception_type": "on_hand_decreased",
+            "resolution_ref": "CROSS-QUEUE-REVIEW-001", "outcome": "investigating",
+            "notes": "Reconcile against the source export.",
+            "evidence_ref": "seller-lab://queue/002"
+        })
+    assert review.status_code == 201, review.text
+
+    endpoint = "/api/v1/fbn/warehouse-snapshot-exceptions"
+    open_queue = client.get(endpoint, headers=headers())
+    assert open_queue.status_code == 200, open_queue.text
+    open_items = open_queue.json()["items"]
+    assert all(item["review_status"] == "unreviewed" for item in open_items)
+    assert {item["exception_type"] for item in open_items} == {
+        "reserved_quantity_increased", "damaged_quantity_increased"
+    }
+    assert open_queue.json()["summary"]["unreviewed"] == 2
+
+    reviewed = client.get(endpoint + "?review_status=reviewed&country=sa", headers=headers())
+    assert reviewed.status_code == 200, reviewed.text
+    assert len(reviewed.json()["items"]) == 1
+    assert reviewed.json()["items"][0]["exception_type"] == "on_hand_decreased"
+    assert reviewed.json()["items"][0]["latest_outcome"] == "investigating"
+    assert reviewed.json()["items"][0]["evidence_ref"] == "seller-lab://queue/002"
+
+    all_items = client.get(endpoint + "?review_status=all", headers=headers()).json()["items"]
+    assert len(all_items) == 3
+    assert client.get(endpoint + "?review_status=invalid", headers=headers()).status_code == 422
+    assert client.get(endpoint + "?country=xx", headers=headers()).status_code == 422
+    assert client.get(endpoint).status_code in (401, 403)
