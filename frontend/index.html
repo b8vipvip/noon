@@ -376,7 +376,7 @@ async function loadAdvanced(){
 const countStatus=status=>plans.filter(plan=>plan.status===status).length;
 const openCount=plans.filter(plan=>!["grn_completed","cancelled"].includes(plan.status)).length;
 renderMiniMetrics($("fbnStatusSummary"),[
-  {label:"入仓计划总数",value:plans.length,hint:"本地登记记录"},
+  {label:"入仓计划总数",value:plans.length,hint:"本地登记 · 进行中 "+openCount},
   {label:"待建立 ASN",value:countStatus("ready_for_seller_lab"),hint:"需要 Seller Lab 人工操作"},
   {label:"履约处理中",value:plans.filter(plan=>["seller_lab_created","handed_over","receiving"].includes(plan.status)).length,hint:"ASN 已登记至仓库接收"},
   {label:"GRN 已完成",value:countStatus("grn_completed"),hint:"已完成收货对账"}
