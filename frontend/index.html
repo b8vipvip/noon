@@ -54,6 +54,23 @@ button{cursor:pointer;background:var(--green);border-color:var(--green);color:#f
 .small{font-size:12px}.danger{color:#a34c3e}footer.sub{padding:24px 2px;color:#898a81}textarea{width:100%;min-height:86px}
 @media(max-width:960px){#app{grid-template-columns:1fr}.sidebar{position:relative;height:auto;padding:14px 16px}.brand-lockup{padding:0 6px 12px}.nav-label{padding:14px 6px 7px}.sidebar nav{display:flex;overflow-x:auto;padding-bottom:3px}.sidebar nav a{white-space:nowrap;flex:none}.sidebar-foot{display:none}.main-content{padding:20px 16px}.hero{padding:24px}}
 @media(max-width:700px){.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}.hero{min-height:0}.hero:before,.hero:after{right:-80px}.section-head{align-items:flex-start;flex-wrap:wrap}.row input{min-width:140px}}
+
+/* Guided operations hub: turn dense admin forms into a clear sequence of work */
+.quick-hub{display:grid;grid-template-columns:minmax(220px,.9fr) minmax(0,2.1fr);gap:18px;margin:0 0 22px;padding:20px;background:#fffdf8;border:1px solid var(--line);border-radius:17px;box-shadow:0 5px 20px #2d241008}
+.quick-intro{display:flex;flex-direction:column;justify-content:center;padding:5px 10px 5px 4px}
+.quick-eyebrow{font-size:10px;letter-spacing:1.7px;text-transform:uppercase;color:#a27a3c;margin-bottom:7px}
+.quick-intro h3{font:600 19px/1.25 Georgia,serif;margin:0 0 7px;color:var(--green)}
+.quick-intro p{margin:0;color:var(--muted);font-size:12px}
+.quick-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.quick-action{display:flex;flex-direction:column;justify-content:space-between;gap:18px;min-height:116px;padding:14px;border:1px solid #e9e1d4;border-radius:13px;background:#fbf8f1;text-decoration:none;color:var(--text);transition:transform .16s,border-color .16s,background .16s}
+.quick-action:hover{transform:translateY(-2px);border-color:#c6a66c;background:#fffaf0}
+.quick-action .quick-icon{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#e9efe8;color:#245747;font:600 15px Georgia,serif}
+.quick-action strong{display:block;font-size:12px;color:var(--green);font-weight:650}
+.quick-action small{display:block;margin-top:3px;color:var(--muted);font-size:10px;line-height:1.35}
+.sidebar nav a[aria-current="location"]{background:#ffffff20;color:#f1d49a}
+section[id]{scroll-margin-top:22px}
+@media(max-width:1120px){.quick-hub{grid-template-columns:1fr}.quick-intro{padding:0}.quick-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:700px){.quick-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.quick-action{min-height:100px}}
 </style>
 </head>
 <body>
@@ -79,6 +96,14 @@ button{cursor:pointer;background:var(--green);border-color:var(--green);color:#f
 </aside><div class="main-content">
 <header class="top"><div><h1>Royal Ghutrah · AI 运营中心</h1><div class="sub">品牌经营工作空间 <span style="padding:0 6px;color:#b28a4a">/</span> Noon Commerce</div></div><span class="pill">运营工作区 · KSA</span></header>
 <div class="hero"><div class="hero-kicker">Royal Ghutrah · Brand Operations</div><h2>让每一次经营决策，<br>都更从容、更有依据。</h2><p>从商品、供应链到利润与 FBN 履约，在一个清晰的工作空间里管理品牌增长。</p><div class="hero-meta"><span>SAUDI ARABIA · PRIMARY MARKET</span><span>UAE · NEXT MARKET</span><span>PREMIUM GHUTRAH</span></div></div>
+<section class="quick-hub" aria-label="快速开始">
+<div class="quick-intro"><div class="quick-eyebrow">Your next move</div><h3>今天，先推进哪一步？</h3><p>把日常经营拆成清晰的小步骤。选择一个入口，直接进入对应工作区。</p></div>
+<div class="quick-actions">
+<a class="quick-action" href="#taskSection"><span class="quick-icon">✦</span><span><strong>创建运营任务</strong><small>把想法整理成待办</small></span></a>
+<a class="quick-action" href="#supplySection"><span class="quick-icon">◇</span><span><strong>管理商品资料</strong><small>供应商与 SKU 信息</small></span></a>
+<a class="quick-action" href="#profitWorkbench"><span class="quick-icon">↗</span><span><strong>测算商品利润</strong><small>先看清单件经济模型</small></span></a>
+<a class="quick-action" href="#fbnInboundWorkbench"><span class="quick-icon">▤</span><span><strong>规划 FBN 入仓</strong><small>备货与仓库进度</small></span></a>
+</div></section>
 <section class="card" id="accountSection">
 <div class="section-head"><h2>Noon Service Account 安全连接</h2><span id="noonStatus" class="pill">尚未检测</span></div>
 <div class="notice">请从 Noon Partners 下载 Service Account 的 JSON 凭证文件（包含 key_id、project_code、private_key），在此选择并安全提交。文件内容通过 HTTPS 发送到本服务器，服务器加密保存；页面和 API 均不会再次显示私钥。不要把文件上传到 GitHub 或发送到聊天。</div>
@@ -216,9 +241,38 @@ button{cursor:pointer;background:var(--green);border-color:var(--green);color:#f
 </div>
 </main>
 <script>
-const $=id=>document.getElementById(id);let auth=sessionStorage.getItem("noon_admin_token")||"";
+const $=id=>document.getElementById(id);
+function initWorkspaceNavigation(){
+  const links=[...document.querySelectorAll(".sidebar nav a[href^='#']")];
+  const targets=links.map(link=>document.querySelector(link.getAttribute("href"))).filter(Boolean);
+  function activate(id){
+    for(const link of links){
+      const active=link.getAttribute("href")==="#"+id;
+      link.classList.toggle("active",active);
+      if(active)link.setAttribute("aria-current","location");else link.removeAttribute("aria-current");
+    }
+  }
+  for(const link of links){
+    link.addEventListener("click",event=>{
+      const target=document.querySelector(link.getAttribute("href"));
+      if(!target)return;
+      event.preventDefault();
+      activate(target.id);
+      target.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
+      history.replaceState(null,"","#"+target.id);
+    });
+  }
+  if("IntersectionObserver" in window){
+    const observer=new IntersectionObserver(entries=>{
+      const visible=entries.filter(entry=>entry.isIntersecting).sort((a,b)=>b.intersectionRatio-a.intersectionRatio)[0];
+      if(visible)activate(visible.target.id);
+    },{rootMargin:"-18% 0px -68% 0px",threshold:[0,.1,.25,.5]});
+    targets.forEach(target=>observer.observe(target));
+  }
+}
+let auth=sessionStorage.getItem("noon_admin_token")||"";
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{"Authorization":"Bearer "+auth,"Content-Type":"application/json",...(options.headers||{})}});if(r.status===401)throw Error("令牌无效或已失效");if(!r.ok)throw Error("请求失败："+r.status+" "+(await r.text()));return r.json()}
-function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden");refresh();refreshNoonStatus()}
+function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden");initWorkspaceNavigation();refresh();refreshNoonStatus()}
 async function refreshNoonStatus(){try{const s=await api("/api/v1/noon/credentials");$("noonStatus").textContent=s.configured?"凭证已加密保存":"尚未配置";$("noonCredentialMsg").textContent=s.configured?("已配置 · Key ID "+s.key_id_hint+" · Project "+s.project_code):"尚未录入 Noon Service Account JSON 凭证"}catch(e){$("noonCredentialMsg").textContent=e.message}}
 $("noonSave").onclick=async()=>{const file=$("noonCredentialFile").files[0];if(!file){$("noonCredentialMsg").textContent="请先选择 Noon 下载的 JSON 凭证文件";return}if(file.size>32768){$("noonCredentialMsg").textContent="凭证文件超过 32 KB，已拒绝";return}try{const raw=JSON.parse(await file.text());for(const k of ["key_id","project_code","private_key"]){if(typeof raw[k]!=="string"||!raw[k].trim())throw Error("凭证文件缺少有效字段："+k)}$("noonCredentialMsg").textContent="正在通过 HTTPS 加密保存…";const saved=await api("/api/v1/noon/credentials",{method:"PUT",body:JSON.stringify({key_id:raw.key_id,project_code:raw.project_code,private_key:raw.private_key})});$("noonCredentialFile").value="";for(const k of Object.keys(raw))raw[k]="";$("noonStatus").textContent="凭证已加密保存";$("noonCredentialMsg").textContent="保存成功 · Key ID "+saved.key_id_hint+" · Project "+saved.project_code+"。私钥未返回页面。"}catch(e){$("noonCredentialMsg").textContent="保存失败："+e.message}}
 $("noonTest").onclick=async()=>{try{$("noonCredentialMsg").textContent="正在向 Noon 发起认证…";const r=await api("/api/v1/noon/test-connection",{method:"POST"});$("noonStatus").textContent="认证成功";$("noonCredentialMsg").textContent="Noon API 认证成功 · Project "+r.project_code+" · 身份信息已验证"}catch(e){$("noonStatus").textContent="认证未通过";$("noonCredentialMsg").textContent="认证失败："+e.message}}
