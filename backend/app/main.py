@@ -2734,6 +2734,12 @@ def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
     rows = db.scalars(select(FbnGrnReconciliationLine).where(
         FbnGrnReconciliationLine.plan_id == plan_id).order_by(FbnGrnReconciliationLine.id)).all()
+    resolution_rows = db.scalars(select(FbnGrnUnidentifiedResolution).where(
+        FbnGrnUnidentifiedResolution.plan_id == plan_id
+    ).order_by(FbnGrnUnidentifiedResolution.created_at, FbnGrnUnidentifiedResolution.id)).all()
+    resolutions_by_product: dict[int, list[FbnGrnUnidentifiedResolution]] = {}
+    for resolution in resolution_rows:
+        resolutions_by_product.setdefault(resolution.product_id, []).append(resolution)
     return {
         "plan_id": plan_id, "plan_no": plan.plan_no, "status": plan.status,
         "complete": bool(rows) and len(rows) == len(db.scalars(select(FbnInboundPlanLine).where(
@@ -2743,11 +2749,21 @@ def get_fbn_grn_reconciliation(plan_id: int, db: Session = Depends(get_db)):
             "accepted": sum(row.accepted_quantity for row in rows),
             "rejected": sum(row.rejected_quantity for row in rows),
             "unidentified": sum(row.unidentified_quantity for row in rows),
+            "identified_accepted": sum(item.quantity for item in resolution_rows
+                                       if item.outcome == "identified_accepted"),
+            "identified_rejected": sum(item.quantity for item in resolution_rows
+                                       if item.outcome == "identified_rejected"),
+            "resolution_count": len(resolution_rows),
         },
+        "resolution_history_is_append_only": True,
         "lines": [{
             "product_id": row.product_id, "planned_quantity": row.planned_quantity,
             "accepted_quantity": row.accepted_quantity, "rejected_quantity": row.rejected_quantity,
-            "unidentified_quantity": row.unidentified_quantity, "notes": row.notes
+            "unidentified_quantity": row.unidentified_quantity, "notes": row.notes,
+            "resolutions": [{
+                "resolution_ref": item.resolution_ref, "outcome": item.outcome,
+                "quantity": item.quantity, "notes": item.notes, "created_at": item.created_at
+            } for item in resolutions_by_product.get(row.product_id, [])]
         } for row in rows]
     }
 
