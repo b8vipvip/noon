@@ -936,13 +936,16 @@ def test_fbn_unidentified_resolution_is_idempotent_and_rejects_over_resolution(c
             "rejected_quantity": 0, "unidentified_quantity": 2
         }]})
     payload = {"resolution_ref": "RESOLVE-IDEMPOTENT-001", "product_id": product["id"],
-               "outcome": "identified_accepted", "quantity": 1}
+               "outcome": "identified_accepted", "quantity": 1, "notes": "Counted against carton label"}
     first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
         headers=headers(), json=payload)
     assert first.status_code == 200
     retry = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
         headers=headers(), json=payload)
     assert retry.status_code == 200 and retry.json()["already_recorded"] is True
+    changed_notes = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
+        headers=headers(), json={**payload, "notes": "Different evidence note"})
+    assert changed_notes.status_code == 409
     conflict = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
         headers=headers(), json={**payload, "outcome": "identified_rejected"})
     assert conflict.status_code == 409
