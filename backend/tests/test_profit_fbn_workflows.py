@@ -2222,6 +2222,15 @@ def test_fbn_cross_snapshot_exception_queue_filters_review_state_and_market(clie
             "evidence_ref": "seller-lab://queue/002"
         })
     assert review.status_code == 201, review.text
+    follow_up = client.post(
+        f"/api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions",
+        headers=headers(), json={
+            "product_id": product["id"], "exception_type": "on_hand_decreased",
+            "resolution_ref": "CROSS-QUEUE-REVIEW-002", "outcome": "corrected_at_source",
+            "notes": "Supplier source export corrected and reconciled.",
+            "evidence_ref": "seller-lab://queue/002-correction"
+        })
+    assert follow_up.status_code == 201, follow_up.text
 
     endpoint = "/api/v1/fbn/warehouse-snapshot-exceptions"
     open_queue = client.get(endpoint, headers=headers())
@@ -2237,8 +2246,13 @@ def test_fbn_cross_snapshot_exception_queue_filters_review_state_and_market(clie
     assert reviewed.status_code == 200, reviewed.text
     assert len(reviewed.json()["items"]) == 1
     assert reviewed.json()["items"][0]["exception_type"] == "on_hand_decreased"
-    assert reviewed.json()["items"][0]["latest_outcome"] == "investigating"
-    assert reviewed.json()["items"][0]["evidence_ref"] == "seller-lab://queue/002"
+    assert reviewed.json()["items"][0]["latest_outcome"] == "corrected_at_source"
+    assert reviewed.json()["items"][0]["evidence_ref"] == "seller-lab://queue/002-correction"
+    assert reviewed.json()["items"][0]["review_event_count"] == 2
+    assert [event["resolution_ref"] for event in reviewed.json()["items"][0]["review_history"]] == [
+        "CROSS-QUEUE-REVIEW-001", "CROSS-QUEUE-REVIEW-002"
+    ]
+    assert reviewed.json()["items"][0]["review_history"][0]["outcome"] == "investigating"
 
     all_items = client.get(endpoint + "?review_status=all", headers=headers()).json()["items"]
     assert len(all_items) == 3

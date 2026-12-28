@@ -883,10 +883,17 @@ async function loadFbnSnapshotExceptionQueue(reset=true){
         row.append(details);
         if(item.review_status==="reviewed"){
           const history=document.createElement("div");history.className="small muted";
-          history.textContent="处理结论："+(snapshotOutcomeLabels[item.latest_outcome]||item.latest_outcome||"已记录")+
-            " · 引用："+(item.resolution_ref||"未提供")+
-            (item.evidence_ref?" · 证据："+item.evidence_ref:"")+(item.notes?" · "+item.notes:"");
+          history.textContent="最新结论："+(snapshotOutcomeLabels[item.latest_outcome]||item.latest_outcome||"已记录")+
+            " · 处理事件："+(item.review_event_count||0)+" 条";
           row.append(history);
+          for(const event of (item.review_history||[])){
+            const eventLine=document.createElement("div");eventLine.className="small muted";
+            eventLine.textContent=(event.created_at?new Date(event.created_at).toLocaleString():"")+
+              " · "+(snapshotOutcomeLabels[event.outcome]||event.outcome)+
+              " · "+event.resolution_ref+(event.evidence_ref?" · 证据："+event.evidence_ref:"")+
+              (event.notes?" · "+event.notes:"");
+            row.append(eventLine);
+          }
         }else{
           const hint=document.createElement("div");hint.className="small muted";
           hint.textContent="请在上方选择对应快照，查看差异并追加异常处理记录。";row.append(hint);
