@@ -313,6 +313,10 @@ def test_fbn_grn_reconciliation_requires_exact_quantity_and_all_skus(client):
                            headers=headers(), json=changed_payload)
     assert conflict.status_code == 409
     assert conflict.json()["detail"]["code"] == "FBN_GRN_SUBMISSION_CONFLICT"
+    blocked_unresolved = client.post("/api/v1/fbn/inbound-plans/" + str(plan["id"]) + "/transition",
+        headers=headers(), json={"status": "grn_completed"})
+    assert blocked_unresolved.status_code == 409
+    assert blocked_unresolved.json()["detail"]["code"] == "FBN_GRN_UNIDENTIFIED_REMAINS"
     resolved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-unidentified-resolutions",
         headers=headers(), json={"resolution_ref": "GRN-RESOLVE-REPLAY-01",
         "product_id": product_b["id"], "outcome": "identified_accepted", "quantity": 1})
