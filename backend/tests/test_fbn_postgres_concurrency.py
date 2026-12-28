@@ -14,13 +14,13 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
 from app.main import (
-    FbnInboundPlanTransition, FbnProcurementSourceCreate,
-    create_fbn_procurement_sources, export_fbn_procurement_traceability_csv,
-    transition_fbn_inbound_plan,
+    FbnInboundPlanTransition, FbnProcurementSourceCreate, FbnWarehouseSnapshotCreate,
+    create_fbn_procurement_sources, create_fbn_warehouse_snapshot,
+    export_fbn_procurement_traceability_csv, transition_fbn_inbound_plan,
 )
 from app.models import (
     FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine,
-    FbnInboundPlanProcurementSource, InventoryMovement, Product,
+    FbnInboundPlanProcurementSource, FbnWarehouseSnapshot, InventoryMovement, Product,
     PurchaseOrder, PurchaseOrderLine, Supplier,
 )
 
@@ -212,3 +212,72 @@ def test_procurement_traceability_reports_grn_once_per_plan_line(postgres_db, se
     assert all(row["grn_accepted_quantity"] == "" for row in sources)
     assert all(row["grn_rejected_quantity"] == "" for row in sources)
     assert sum(int(row["mapped_source_quantity"]) for row in sources) == 4
+
+def test_concurrent_warehouse_snapshots_serialize_latest_timestamp_per_market(postgres_db, seed):
+    from datetime import datetime, timezone
+    from fastapi import Response
+
+    _, sessions = postgres_db
+    with sessions() as db:
+        product_id = db.scalar(select(Product.id).where(Product.sku == "RACE-SKU"))
+    bodies = [
+        FbnWarehouseSnapshotCreate(
+            snapshot_ref="RACE-SNAPSHOT-OLDER", country="sa",
+            as_of=datetime(2026, 12, 27, 10, tzinfo=timezone.utc),
+            source_ref="seller-lab-export-older",
+            lines=[{"product_id": product_id, "on_hand_quantity": 10}]
+        ),
+        FbnWarehouseSnapshotCreate(
+            snapshot_ref="RACE-SNAPSHOT-NEWER", country="sa",
+            as_of=datetime(2026, 12, 28, 10, tzinfo=timezone.utc),
+            source_ref="seller-lab-export-newer",
+            lines=[{"product_id": product_id, "on_hand_quantity": 9}]
+        ),
+    ]
+    barrier = Barrier(2, timeout=10)
+    mutex = Lock()
+    arrivals = []
+
+    def before_execute(conn, cursor, statement, parameters, context, executemany):
+        if "PG_ADVISORY_XACT_LOCK" in statement.upper():
+            with mutex:
+                arrivals.append(statement)
+            barrier.wait()
+
+    def run(body):
+        with sessions() as db:
+            response = Response(status_code=201)
+            try:
+                result = create_fbn_warehouse_snapshot(body, response, db)
+                return response.status_code, result
+            except HTTPException as exc:
+                db.rollback()
+                return exc.status_code, exc.detail
+
+    engine, _ = postgres_db
+    event.listen(engine, "before_cursor_execute", before_execute)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(run, bodies))
+        assert len(arrivals) == 2, "both imports must serialize through the market advisory lock"
+    finally:
+        event.remove(engine, "before_cursor_execute", before_execute)
+
+    statuses = sorted(status for status, _ in results)
+    assert statuses in ([201, 201], [201, 409])
+    if 409 in statuses:
+        conflict = next(body for status, body in results if status == 409)
+        assert conflict["code"] == "FBN_SNAPSHOT_MUST_BE_NEWER"
+
+    with sessions() as db:
+        snapshots = list(db.scalars(select(FbnWarehouseSnapshot).where(
+            FbnWarehouseSnapshot.country == "sa",
+            FbnWarehouseSnapshot.snapshot_ref.in_([
+                "RACE-SNAPSHOT-OLDER", "RACE-SNAPSHOT-NEWER"
+            ])
+        ).order_by(FbnWarehouseSnapshot.as_of, FbnWarehouseSnapshot.id)))
+        assert snapshots
+        if len(snapshots) == 2:
+            assert snapshots[0].snapshot_ref == "RACE-SNAPSHOT-OLDER"
+            assert snapshots[1].snapshot_ref == "RACE-SNAPSHOT-NEWER"
+            assert snapshots[0].created_at <= snapshots[1].created_at

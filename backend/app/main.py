@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, inspect, select, update
+from sqlalchemy import func, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -2135,12 +2135,28 @@ def _fbn_snapshot_replay_response(db: Session, snapshot: FbnWarehouseSnapshot) -
     result["already_recorded"] = True
     return result
 
+
+def _lock_fbn_snapshot_market(db: Session, country: str) -> None:
+    """Serialize snapshot timestamp checks per market on PostgreSQL."""
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    lock_keys = {"sa": 0x46424E530001, "ae": 0x46424E530002}
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_key)"),
+        {"lock_key": lock_keys[country]}
+    )
+
+
 @app.post("/api/v1/fbn/warehouse-snapshots", status_code=201, dependencies=[Depends(require_admin)])
 def create_fbn_warehouse_snapshot(body: FbnWarehouseSnapshotCreate, response: Response, db: Session = Depends(get_db)):
     snapshot_ref = body.snapshot_ref.strip()
     source_ref = body.source_ref.strip()
     if not snapshot_ref or not source_ref:
         raise HTTPException(status_code=422, detail="快照编号和来源引用不能为空")
+    # Lock before both idempotency lookup and latest-as-of validation. The
+    # transaction lock remains held through commit, so concurrent imports
+    # cannot both pass a stale latest-snapshot check for the same market.
+    _lock_fbn_snapshot_market(db, body.country)
     as_of = body.as_of.astimezone(timezone.utc)
     existing_snapshot = db.scalar(select(FbnWarehouseSnapshot).where(FbnWarehouseSnapshot.snapshot_ref == snapshot_ref))
     if existing_snapshot is not None:
