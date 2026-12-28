@@ -588,7 +588,40 @@ renderMiniMetrics($("fbnStatusSummary"),[
           catch(e){alert("状态更新失败："+e.message)}
         };actions.append(btn);
       }
-      row.append(left,actions);planBox.append(row);
+      const traceBtn=document.createElement("button");traceBtn.className="secondary";traceBtn.textContent="采购 → GRN 追溯";
+      const tracePanel=document.createElement("div");tracePanel.className="small";tracePanel.hidden=true;
+      tracePanel.style.cssText="grid-column:1/-1;margin:10px 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft)";
+      traceBtn.onclick=async()=>{
+        tracePanel.hidden=false;tracePanel.textContent="正在读取采购、收货、成本分摊与 GRN 追溯…";traceBtn.disabled=true;
+        try{
+          const trace=await api("/api/v1/fbn/inbound-plans/"+p.id+"/procurement-grn-trace");
+          tracePanel.replaceChildren();
+          const heading=document.createElement("strong");heading.textContent="SKU 采购 → FBN → GRN 数量追溯 · "+trace.plan_no+" · "+trace.country.toUpperCase();
+          const note=document.createElement("div");note.className="muted";note.textContent="只读汇总；采购映射不等于实际收货，GRN 当前余额与原始提交及后续处理记录分开显示。";
+          tracePanel.append(heading,note);
+          const totals=document.createElement("div");totals.className="grn-summary-grid";
+          const totalLabels=[["计划入仓", "planned_quantity"],["采购映射","procurement_mapped_quantity"],["采购已收货","purchase_order_received_quantity"],["已分摊入仓成本","landed_costed_quantity"],["GRN 有效接收","grn_accepted_quantity"],["GRN 有效拒收","grn_rejected_quantity"],["当前未识别","grn_unidentified_quantity"]];
+          for(const [label,key] of totalLabels){const cell=document.createElement("div");cell.className="grn-summary-cell";const small=document.createElement("small");small.textContent=label;const strong=document.createElement("strong");strong.textContent=String(trace.totals?.[key]??0);cell.append(small,strong);totals.append(cell)}
+          tracePanel.append(totals);
+          for(const item of trace.lines||[]){
+            const detail=document.createElement("div");detail.className="task";detail.style.marginTop="8px";
+            const body=document.createElement("div");
+            const title=document.createElement("strong");title.textContent=(item.sku||("SKU #"+item.product_id))+" · 计划 "+item.planned_quantity+" 件";
+            const facts=document.createElement("div");facts.className="small muted";
+            facts.textContent="采购映射 "+item.procurement_mapped_quantity+"（未映射 "+item.procurement_unmapped_quantity+"） · PO 收货 "+item.purchase_order_received_quantity+" · 已分摊成本 "+item.landed_costed_quantity+"（已收货未分摊 "+item.received_not_landed_costed_quantity+"）";
+            const grnLine=document.createElement("div");grnLine.className="small muted";
+            grnLine.textContent="GRN 原始提交：接收 "+item.grn_submitted_accepted_quantity+" / 拒收 "+item.grn_submitted_rejected_quantity+" / 未识别 "+item.grn_submitted_unidentified_quantity+"；当前有效：接收 "+item.grn_accepted_quantity+" / 拒收 "+item.grn_rejected_quantity+" / 未识别 "+item.grn_unidentified_quantity+"；拒收已退回 "+item.grn_rejected_returned_quantity+"，待退回 "+item.grn_rejected_quantity_not_yet_returned;
+            body.append(title,facts,grnLine);
+            for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 分配 "+source.quantity+" · 收货 "+(source.received_quantity||0)+" · 成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
+            const refs=document.createElement("div");refs.className="small muted";refs.textContent="GRN 处理引用："+(item.grn_resolution_refs||[]).join("、")+" · 拒收退回："+(item.grn_rejected_return_refs||[]).join("、");
+            body.append(refs);detail.append(body);tracePanel.append(detail);
+          }
+          if(!trace.lines?.length){tracePanel.textContent="该入仓计划暂无 SKU 追溯明细。"}
+        }catch(e){tracePanel.textContent="追溯读取失败："+e.message}
+        finally{traceBtn.disabled=false}
+      };
+      actions.append(traceBtn);
+      row.append(left,actions);planBox.append(row,tracePanel);
     }
     await loadSnapshotReviewSnapshots();
     if(summary&&summary.modules){
