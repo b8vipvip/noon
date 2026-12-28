@@ -9,9 +9,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -95,6 +96,45 @@ def sqlite_file_path(url: str) -> Path:
     if parsed.get_backend_name() != "sqlite" or parsed.database in (None, "", ":memory:"):
         raise ValueError("SOURCE_DATABASE_URL must point to a file-backed SQLite database")
     return Path(parsed.database).expanduser().resolve()
+
+
+def sha256_file(path: Path, batch_size: int = 1024 * 1024) -> str:
+    """Hash a file incrementally without loading the backup into memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while True:
+            chunk = stream.read(batch_size)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def validate_report_path(path: Path) -> Path:
+    """Reserve a new report destination without allowing accidental overwrite."""
+    resolved = path.expanduser().resolve()
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    if resolved.exists():
+        raise FileExistsError(f"Report file already exists; refusing to overwrite: {resolved}")
+    probe = resolved.parent / (resolved.name + ".write-test")
+    descriptor = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(descriptor)
+    probe.unlink()
+    return resolved
+
+
+def write_report(path: Path, report: dict[str, Any]) -> None:
+    """Create an owner-readable audit manifest once; never replace an existing report."""
+    payload = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def make_backup(source: Path, backup_dir: Path) -> Path:
@@ -261,6 +301,7 @@ def main() -> int:
     parser.add_argument("--target", required=True, help="PostgreSQL SQLAlchemy URL")
     parser.add_argument("--backup-dir", default="./backups")
     parser.add_argument("--batch-size", type=int, default=500)
+    parser.add_argument("--report-file", help="Write a private, create-only JSON audit manifest (never overwrites an existing file)")
     parser.add_argument("--dry-run", action="store_true", help="Create and verify a backup/report without writing to PostgreSQL")
     parser.add_argument("--confirm-target-write", action="store_true",
                         help="Explicitly authorize writes to the empty PostgreSQL target")
@@ -278,6 +319,8 @@ def main() -> int:
         )
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
+
+    report_path = validate_report_path(Path(args.report_file)) if args.report_file else None
 
     source_path = sqlite_file_path(args.source)
     if not source_path.is_file():
@@ -302,6 +345,9 @@ def main() -> int:
             "source": "sqlite",
             "target": "postgresql",
             "backup": str(backup),
+            "backup_bytes": backup.stat().st_size,
+            "backup_sha256": sha256_file(backup),
+            "created_at_utc": datetime.now(timezone.utc).isoformat(),
             "dry_run": args.dry_run,
             "change_reference": change_reference,
             "tables": build_source_report(tables, source_engine, args.batch_size),
@@ -314,11 +360,15 @@ def main() -> int:
 
         if args.dry_run:
             report["result"] = "preflight_ok_no_target_writes"
+            if report_path is not None:
+                write_report(report_path, report)
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
 
         copy_and_verify(tables, source_engine, target_engine, args.batch_size, report)
         report["result"] = "copied_and_verified_source_preserved"
+        if report_path is not None:
+            write_report(report_path, report)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     finally:
