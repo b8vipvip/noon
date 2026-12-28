@@ -172,3 +172,31 @@ def test_streamed_checksum_requires_primary_key(tmp_path):
     with pytest.raises(RuntimeError, match="no primary key"):
         build_source_report([table], source_engine, batch_size=1)
     source_engine.dispose()
+
+
+
+def test_audit_manifest_is_private_create_only_and_never_overwritten(tmp_path):
+    import json
+    import stat
+    from scripts.migrate_sqlite_to_postgres import validate_report_path, write_report
+
+    path = validate_report_path(tmp_path / "nested" / "audit.json")
+    write_report(path, {"result": "preflight_ok_no_target_writes", "market": "KSA"})
+    assert json.loads(path.read_text(encoding="utf-8"))["market"] == "KSA"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    original = path.read_bytes()
+    with pytest.raises(FileExistsError, match="refusing to overwrite"):
+        validate_report_path(path)
+    with pytest.raises(FileExistsError):
+        write_report(path, {"result": "different"})
+    assert path.read_bytes() == original
+
+
+def test_backup_sha256_is_streamed_and_matches_file_contents(tmp_path):
+    import hashlib
+    from scripts.migrate_sqlite_to_postgres import sha256_file
+
+    path = tmp_path / "backup.sqlite3"
+    payload = b"noon-migration-backup" * 8192
+    path.write_bytes(payload)
+    assert sha256_file(path, batch_size=97) == hashlib.sha256(payload).hexdigest()
