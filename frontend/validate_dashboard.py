@@ -16,6 +16,7 @@ class DashboardParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.ids: list[str] = []
+        self.anchor_targets: list[str] = []
         self.inline_scripts: list[str] = []
         self._in_script = False
         self._script_parts: list[str] = []
@@ -24,6 +25,8 @@ class DashboardParser(HTMLParser):
         values = dict(attrs)
         if "id" in values:
             self.ids.append(values["id"])
+        if tag.lower() == "a" and values.get("href", "").startswith("#"):
+            self.anchor_targets.append(values["href"][1:])
         if tag.lower() == "script" and not values.get("src"):
             self._in_script = True
             self._script_parts = []
@@ -68,6 +71,22 @@ def main() -> int:
     ):
         if required_behavior not in source:
             raise SystemExit("Snapshot import workbench is missing validation: " + required_behavior)
+    required_workspace_ids = {
+        "overviewMetrics", "accountSection", "taskSection", "supplySection",
+        "profitWorkbench", "fbnInboundWorkbench", "reportWorkbench", "activitySection"
+    }
+    missing_workspace_ids = sorted(required_workspace_ids - set(parser.ids))
+    if missing_workspace_ids:
+        raise SystemExit("Workspace navigation targets are missing: " + ", ".join(missing_workspace_ids))
+    missing_navigation_targets = sorted(set(parser.anchor_targets) - set(parser.ids))
+    if missing_navigation_targets:
+        raise SystemExit("Workspace navigation links have no matching section: " + ", ".join(missing_navigation_targets))
+    for required_visual in (
+        "AI Commerce Studio", "Royal Ghutrah · Brand Operations",
+        "--green:#173d32", "grid-template-columns:252px minmax(0,1fr)"
+    ):
+        if required_visual not in source:
+            raise SystemExit("Royal Ghutrah premium workspace styling is missing: " + required_visual)
     missing_snapshot_review_ids = sorted(required_snapshot_review_ids - set(parser.ids))
     if missing_snapshot_review_ids:
         raise SystemExit(
