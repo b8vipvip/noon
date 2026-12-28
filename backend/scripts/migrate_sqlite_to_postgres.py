@@ -164,6 +164,13 @@ def assert_empty_target(target_engine) -> None:
             # Some SQLAlchemy dialects expose the inspector method but do not
             # implement materialized views (for example SQLite).
             pass
+    get_sequences = getattr(inspector, "get_sequence_names", None)
+    if callable(get_sequences):
+        try:
+            existing.update(get_sequences())
+        except NotImplementedError:
+            # Sequence inspection is not implemented by every dialect.
+            pass
     if existing:
         raise RuntimeError(
             "Target database is not empty; refusing to overwrite: "
