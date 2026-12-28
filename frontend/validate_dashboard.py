@@ -52,6 +52,22 @@ def main() -> int:
         "snapshotReviewCountry", "snapshotReviewSelect", "snapshotReviewRefresh",
         "snapshotReviewMsg", "snapshotReviewList"
     }
+    required_snapshot_import_ids = {
+        "snapshotImportRef", "snapshotImportCountry", "snapshotImportAsOf",
+        "snapshotImportSource", "snapshotImportLines", "snapshotImportNotes",
+        "snapshotImportSubmit", "snapshotImportExample", "snapshotImportMsg"
+    }
+    missing_snapshot_import_ids = sorted(required_snapshot_import_ids - set(parser.ids))
+    if missing_snapshot_import_ids:
+        raise SystemExit(
+            "Snapshot import workbench is missing controls: " + ", ".join(missing_snapshot_import_ids)
+        )
+    for required_behavior in (
+        "SKU 未登记", "同一快照每个 SKU 只能出现一次",
+        "报表时间必须是有效的 ISO 8601 时间", "不可变历史记录"
+    ):
+        if required_behavior not in source:
+            raise SystemExit("Snapshot import workbench is missing validation: " + required_behavior)
     missing_snapshot_review_ids = sorted(required_snapshot_review_ids - set(parser.ids))
     if missing_snapshot_review_ids:
         raise SystemExit(
