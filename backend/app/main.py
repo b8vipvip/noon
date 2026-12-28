@@ -3759,13 +3759,19 @@ def refresh_noon_report_export(export_code: str, db: Session = Depends(get_db)):
 @app.get("/api/v1/fbn/warehouse-snapshot-exceptions", dependencies=[Depends(require_admin)])
 def list_fbn_warehouse_snapshot_exception_queue(
     country: str | None = None, review_status: str = "unreviewed",
-    limit: int = 100, db: Session = Depends(get_db)
+    exception_type_filter: str | None = None, limit: int = 100, db: Session = Depends(get_db)
 ):
     """Return a cross-snapshot exception work queue without mutating source snapshots."""
     if country is not None and country not in ("sa", "ae"):
         raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
     if review_status not in ("unreviewed", "reviewed", "all"):
         raise HTTPException(status_code=422, detail="review_status 仅支持 unreviewed、reviewed 或 all")
+    valid_exception_types = {
+        "reserved_plus_damaged_exceeds_on_hand", "on_hand_decreased",
+        "damaged_quantity_increased", "reserved_quantity_increased"
+    }
+    if exception_type_filter is not None and exception_type_filter not in valid_exception_types:
+        raise HTTPException(status_code=422, detail="不支持的 FBN 库存异常类型")
     query = select(FbnWarehouseSnapshot)
     if country is not None:
         query = query.where(FbnWarehouseSnapshot.country == country)
@@ -3790,6 +3796,8 @@ def list_fbn_warehouse_snapshot_exception_queue(
         for product_id, exception_types in sorted(flags.items()):
             product = db.get(Product, product_id)
             for exception_type in exception_types:
+                if exception_type_filter is not None and exception_type_filter != exception_type:
+                    continue
                 latest = latest_by_key.get((product_id, exception_type))
                 state = "reviewed" if latest is not None else "unreviewed"
                 if review_status != "all" and state != review_status:

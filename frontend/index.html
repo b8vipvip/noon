@@ -307,6 +307,8 @@ section[id]{scroll-margin-top:22px}
 <select id="fbnQueueCountry"><option value="">全部市场</option><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select>
 <label class="small muted" for="fbnQueueStatus">处理状态</label>
 <select id="fbnQueueStatus"><option value="unreviewed">待处理</option><option value="reviewed">已审阅</option><option value="all">全部异常</option></select>
+<label class="small muted" for="fbnQueueType">异常类型</label>
+<select id="fbnQueueType"><option value="">全部类型</option><option value="on_hand_decreased">现有库存下降</option><option value="reserved_quantity_increased">预留数量增加</option><option value="damaged_quantity_increased">残损数量增加</option><option value="reserved_plus_damaged_exceeds_on_hand">预留与残损超出现有库存</option></select>
 <button class="secondary" id="fbnQueueRefresh">刷新异常队列</button>
 </div>
 <div id="fbnQueueSummary" class="mini-metrics" style="margin-top:10px" aria-live="polite"></div>
@@ -841,9 +843,10 @@ const fbnQueueExceptionLabels={
 };
 async function loadFbnSnapshotExceptionQueue(){
   const box=$("fbnQueueItems"),msg=$("fbnQueueMsg"),country=$("fbnQueueCountry").value,
-    state=$("fbnQueueStatus").value,summary=$("fbnQueueSummary"),button=$("fbnQueueRefresh");
+    state=$("fbnQueueStatus").value,type=$("fbnQueueType").value,summary=$("fbnQueueSummary"),button=$("fbnQueueRefresh");
   const params=new URLSearchParams({review_status:state,limit:"200"});
   if(country)params.set("country",country);
+  if(type)params.set("exception_type",type);
   msg.textContent="正在汇总历史快照异常…";button.disabled=true;
   try{
     const result=await api("/api/v1/fbn/warehouse-snapshot-exceptions?"+params.toString());
@@ -893,6 +896,7 @@ async function loadFbnSnapshotExceptionQueue(){
 $("fbnQueueRefresh").onclick=loadFbnSnapshotExceptionQueue;
 $("fbnQueueCountry").onchange=loadFbnSnapshotExceptionQueue;
 $("fbnQueueStatus").onchange=loadFbnSnapshotExceptionQueue;
+$("fbnQueueType").onchange=loadFbnSnapshotExceptionQueue;
 
 function profitPayload(){
   const value=id=>$(id).value.trim();
