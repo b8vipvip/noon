@@ -246,7 +246,7 @@ def test_concurrent_warehouse_snapshots_serialize_latest_timestamp_per_market(po
 
     def run(body):
         with sessions() as db:
-            response = Response()
+            response = Response(status_code=201)
             try:
                 result = create_fbn_warehouse_snapshot(body, response, db)
                 return response.status_code, result
