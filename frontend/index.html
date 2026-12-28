@@ -16,6 +16,44 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 .status{font-size:12px;color:#9bdcc9}.notice{padding:12px;border-radius:10px;background:#182a3e;color:#b7c8dc;margin:12px 0}
 #login{max-width:520px;margin:12vh auto}.hidden{display:none}.small{font-size:12px}.danger{color:#ffb5a8}
 @media(max-width:700px){.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
+
+:root{color-scheme:light;--bg:#f3f0e8;--panel:#fffdf8;--line:#e6dfd1;--muted:#7d8179;--text:#1c2924;--accent:#b28a4a;--green:#173d32;--green2:#245747}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 78% 2%,#e9e1d1 0,transparent 26rem),var(--bg);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+#login{max-width:480px;margin:12vh auto;padding:34px;background:var(--panel);border:1px solid var(--line);border-radius:22px;box-shadow:0 24px 70px #392d1718}
+#login:before{content:"RG";display:grid;place-items:center;width:52px;height:52px;margin-bottom:20px;border-radius:16px;background:var(--green);color:#e6c78c;font:600 19px Georgia,serif}
+#login h1,.top h1{font:600 25px/1.2 Georgia,"Times New Roman",serif;color:var(--green)}
+#app{display:grid;grid-template-columns:252px minmax(0,1fr);align-items:start;max-width:none;margin:0;padding:0;min-height:100vh}
+.sidebar{position:sticky;top:0;height:100vh;padding:26px 16px;background:linear-gradient(165deg,#173d32,#102d26 72%,#0d251f);color:#f7f2e7;display:flex;flex-direction:column;z-index:5}
+.brand-lockup{display:flex;align-items:center;gap:12px;padding:0 10px 28px;border-bottom:1px solid #ffffff20}
+.brand-mark{width:42px;height:42px;display:grid;place-items:center;border:1px solid #c7a66b;border-radius:13px;color:#e8cb91;font:600 15px Georgia,serif}
+.brand-name{font:600 16px/1.15 Georgia,serif}.brand-caption{font-size:10px;color:#c8b994;letter-spacing:1.5px;text-transform:uppercase;margin-top:5px}
+.nav-label{font-size:10px;letter-spacing:1.8px;text-transform:uppercase;color:#91aa9e;padding:24px 12px 9px}
+.sidebar nav{display:grid;gap:5px}.sidebar nav a{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;text-decoration:none;color:#d6e0d7;font-size:13px}
+.sidebar nav a:hover,.sidebar nav a.active{background:#ffffff16;color:#f1d49a}.nav-dot{width:7px;height:7px;border:1px solid #c9aa70;border-radius:50%;flex:none}
+.sidebar-foot{margin-top:auto;padding:16px 10px 0;border-top:1px solid #ffffff20;color:#9fb4a8;font-size:11px}
+.main-content{min-width:0;padding:30px clamp(18px,3vw,48px) 24px;max-width:1600px;width:100%;margin:auto}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:0 0 24px;padding:0 0 18px;border-bottom:1px solid var(--line)}
+.top h1{font-size:24px;margin:0}.sub,.muted{color:var(--muted)}.sub{font-size:12px}
+.pill{border:1px solid #d8c69f;color:#6d572e;background:#f7efdf;padding:6px 11px;border-radius:999px;font-size:11px}
+.hero{position:relative;overflow:hidden;min-height:182px;margin:0 0 22px;padding:28px 32px;border-radius:20px;background:linear-gradient(112deg,#173d32,#205343 62%,#2c6550);color:#f8f4e9;box-shadow:0 16px 38px #173d3220}
+.hero:before,.hero:after{content:"";position:absolute;pointer-events:none;border:1px solid #d5bb8050;border-radius:50%;width:260px;height:260px;right:9%;top:-150px}.hero:after{width:190px;height:190px;right:12%;top:-116px}
+.hero-kicker{font-size:10px;letter-spacing:2.2px;text-transform:uppercase;color:#e4c88e;margin-bottom:12px}
+.hero h2{font:500 clamp(24px,3vw,34px)/1.15 Georgia,serif;color:#fffaf0;max-width:650px;letter-spacing:-.4px}
+.hero p{color:#d7e2d8;max-width:620px;margin:10px 0 0;font-size:13px}.hero-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.hero-meta span{padding:5px 10px;border:1px solid #ffffff30;border-radius:99px;color:#f2e6c9;font-size:11px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 5px 20px #2d241008}
+.metric{font:600 30px/1.1 Georgia,serif;margin-top:9px;color:var(--green)}
+section{margin-top:16px}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+h2{font:600 17px/1.3 Georgia,serif;color:var(--green);margin:0}h3{font:600 14px/1.35 Georgia,serif;color:var(--green);margin:0 0 10px}
+input,select,textarea,button{font:inherit;border-radius:9px;padding:10px 12px;border:1px solid #ded7ca;background:#fffefa;color:var(--text);max-width:100%}
+input:focus,select:focus,textarea:focus{outline:2px solid #c7a66b55;border-color:#b28a4a}
+button{cursor:pointer;background:var(--green);border-color:var(--green);color:#fffaf0;font-weight:600}button:hover{background:var(--green2)}button.secondary{background:#f4efe5;border-color:#e1d7c4;color:#42564b}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row input{flex:1;min-width:180px}
+.task{display:grid;grid-template-columns:1fr auto;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.task:last-child{border:0}
+.status{font-size:12px;color:#3f7961}.notice{padding:12px 14px;border:1px solid #eadfc9;border-left:3px solid var(--accent);border-radius:10px;background:#fbf6eb;color:#6e685c;margin:12px 0}
+.small{font-size:12px}.danger{color:#a34c3e}footer.sub{padding:24px 2px;color:#898a81}textarea{width:100%;min-height:86px}
+@media(max-width:960px){#app{grid-template-columns:1fr}.sidebar{position:relative;height:auto;padding:14px 16px}.brand-lockup{padding:0 6px 12px}.nav-label{padding:14px 6px 7px}.sidebar nav{display:flex;overflow-x:auto;padding-bottom:3px}.sidebar nav a{white-space:nowrap;flex:none}.sidebar-foot{display:none}.main-content{padding:20px 16px}.hero{padding:24px}}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}.hero{min-height:0}.hero:before,.hero:after{right:-80px}.section-head{align-items:flex-start;flex-wrap:wrap}.row input{min-width:140px}}
 </style>
 </head>
 <body>
@@ -25,8 +63,23 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <p id="loginMsg" class="small muted">请使用服务器部署时生成的管理员令牌。不要通过聊天发送令牌。</p>
 </div>
 <main id="app" class="wrap hidden">
-<header class="top"><div><h1>Royal Ghutrah · AI 运营中心</h1><div class="sub">Noon 沙特站 · 运营控制台基础版</div></div><span class="pill">API 在线</span></header>
-<section class="card">
+<aside class="sidebar">
+<div class="brand-lockup"><div class="brand-mark">RG</div><div><div class="brand-name">Royal Ghutrah</div><div class="brand-caption">AI Commerce Studio</div></div></div>
+<div class="nav-label">Workspace</div>
+<nav aria-label="主导航">
+<a href="#overviewMetrics" class="active"><span class="nav-dot"></span>经营总览</a>
+<a href="#accountSection"><span class="nav-dot"></span>Noon 账号连接</a>
+<a href="#taskSection"><span class="nav-dot"></span>运营任务</a>
+<a href="#supplySection"><span class="nav-dot"></span>供应链与商品</a>
+<a href="#profitWorkbench"><span class="nav-dot"></span>利润与定价</a>
+<a href="#fbnInboundWorkbench"><span class="nav-dot"></span>FBN 履约中心</a>
+<a href="#reportWorkbench"><span class="nav-dot"></span>报表与分析</a>
+<a href="#activitySection"><span class="nav-dot"></span>活动记录</a>
+</nav><div class="sidebar-foot">KSA FIRST · UAE NEXT<br>Premium modest essentials</div>
+</aside><div class="main-content">
+<header class="top"><div><h1>Royal Ghutrah · AI 运营中心</h1><div class="sub">品牌经营工作空间 <span style="padding:0 6px;color:#b28a4a">/</span> Noon Commerce</div></div><span class="pill">运营工作区 · KSA</span></header>
+<div class="hero"><div class="hero-kicker">Royal Ghutrah · Brand Operations</div><h2>让每一次经营决策，<br>都更从容、更有依据。</h2><p>从商品、供应链到利润与 FBN 履约，在一个清晰的工作空间里管理品牌增长。</p><div class="hero-meta"><span>SAUDI ARABIA · PRIMARY MARKET</span><span>UAE · NEXT MARKET</span><span>PREMIUM GHUTRAH</span></div></div>
+<section class="card" id="accountSection">
 <div class="section-head"><h2>Noon Service Account 安全连接</h2><span id="noonStatus" class="pill">尚未检测</span></div>
 <div class="notice">请从 Noon Partners 下载 Service Account 的 JSON 凭证文件（包含 key_id、project_code、private_key），在此选择并安全提交。文件内容通过 HTTPS 发送到本服务器，服务器加密保存；页面和 API 均不会再次显示私钥。不要把文件上传到 GitHub 或发送到聊天。</div>
 <div class="row"><input id="noonCredentialFile" type="file" accept=".json,application/json"><button id="noonSave">安全保存凭证</button><button id="noonTest" class="secondary">测试 Noon API 连接</button></div>
@@ -53,14 +106,14 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <div id="contentProductMsg" class="small muted" style="margin-top:10px"></div>
 <div id="contentCategoryAttrs" class="small muted" style="margin-top:8px"></div>
 </section>
-<div class="grid">
+<div class="grid" id="overviewMetrics">
 <div class="card"><div class="muted">系统状态</div><div class="metric" id="health">检查中</div><div class="small muted">noon.numbot.cn</div></div>
 <div class="card"><div class="muted">任务总数</div><div class="metric" id="count">—</div><div class="small muted">本地运营任务数据库</div></div>
 <div class="card"><div class="muted">待处理任务</div><div class="metric" id="pending">—</div><div class="small muted">当前仅支持任务登记和查询</div></div>
 </div>
-<section class="card"><div class="section-head"><h2>创建运营任务</h2><span class="small muted">任务先登记，不会自动执行店铺写操作</span></div>
+<section class="card" id="taskSection"><div class="section-head"><h2>创建运营任务</h2><span class="small muted">任务先登记，不会自动执行店铺写操作</span></div>
 <div class="row"><input id="taskTitle" placeholder="任务名称，例如：整理首批头巾商品资料"><select id="taskType"><option value="research">选品研究</option><option value="product_draft">商品资料草稿</option><option value="pricing_analysis">定价分析</option><option value="inventory_check">库存检查</option><option value="system_check">系统巡检</option></select><button id="createBtn">创建任务</button></div><div id="createMsg" class="small muted" style="margin-top:8px"></div></section>
-<section class="card"><div class="section-head"><h2>供应链工作台</h2><span class="small muted">供应商 · SKU · 采购 · 库存</span></div>
+<section class="card" id="supplySection"><div class="section-head"><h2>供应链工作台</h2><span class="small muted">供应商 · SKU · 采购 · 库存</span></div>
 <div class="grid">
 <div><h3>新增供应商</h3><input id="supplierName" placeholder="供应商企业名称"><input id="supplierCountry" value="China" placeholder="国家"><input id="supplierWebsite" placeholder="网站（可选）"><button id="supplierCreate">保存供应商</button><div id="supplierMsg" class="small muted"></div></div>
 <div><h3>新增商品 SKU</h3><input id="productSku" placeholder="SKU，例如 SHEMAGH-RED-55"><input id="productName" placeholder="商品名称"><input id="productMaterial" placeholder="材质"><input id="productSize" placeholder="尺寸"><input id="productColor" placeholder="颜色/图案"><input id="productBarcode" placeholder="PBarcode（如已分配）"><div class="row"><input id="productLength" type="number" min="0.01" step="0.01" placeholder="长 cm"><input id="productWidth" type="number" min="0.01" step="0.01" placeholder="宽 cm"><input id="productHeight" type="number" min="0.01" step="0.01" placeholder="高 cm"><input id="productWeight" type="number" min="0.001" step="0.001" placeholder="重量 kg"></div><button id="productCreate">保存商品</button><select id="productDimensionTarget"><option value="">选择已有 SKU 更新入仓尺寸</option></select><button id="productDimensionsSave" class="secondary">更新所选 SKU 的尺寸资料</button><div id="productMsg" class="small muted"></div></div>
@@ -158,8 +211,9 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 <div class="row" style="margin-top:8px"><button id="createNoonReport">创建 Noon 报表导出任务</button><button class="secondary" id="refreshNoonExports">刷新导出任务列表</button></div>
 <div id="noonExports" style="margin-top:10px">尚未加载 Noon 导出任务。</div>
 </section>
-<section class="card"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
+<section class="card" id="activitySection"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
 <footer class="sub" style="padding:22px 2px">安全边界：商品目录提交是独立的真实 Noon 写操作；价格、库存、订单和正式 FBN ASN 写操作仍未开放。采购与库存只在本地登记并保留审批/审计记录。</footer>
+</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);let auth=sessionStorage.getItem("noon_admin_token")||"";
