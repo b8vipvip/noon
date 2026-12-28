@@ -105,6 +105,17 @@ def main() -> int:
     ):
         if required_behavior not in source:
             raise SystemExit("Worker task payload mapping is missing: " + required_behavior)
+    required_grn_ids = {"grnPlanSelect", "grnLoad", "grnPlanSummary", "grnReconciliationForm", "grnSubmit", "grnMsg", "grnReconciliationResult"}
+    missing_grn_ids = sorted(required_grn_ids - set(parser.ids))
+    if missing_grn_ids:
+        raise SystemExit("FBN GRN reconciliation controls are missing: " + ", ".join(missing_grn_ids))
+    for required_behavior in (
+        "loadGrnReconciliation", "/grn-reconciliation", "/grn-unidentified-resolutions",
+        "每个 SKU 的接收、拒收、未识别数量之和必须等于计划数量",
+        "原始提交只读", "不会自动更新 Noon 库存"
+    ):
+        if required_behavior not in source:
+            raise SystemExit("FBN GRN reconciliation workflow is missing: " + required_behavior)
     required_workspace_ids = {
         "overviewMetrics", "accountSection", "taskSection", "supplySection",
         "profitWorkbench", "fbnInboundWorkbench", "reportWorkbench", "activitySection"
