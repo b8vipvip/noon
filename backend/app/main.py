@@ -3032,9 +3032,32 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
             "grn_quantity_matches_plan": grn is not None and grn.planned_quantity == plan_line.quantity,
             "procurement_sources": sources,
         })
+    procurement_counts = {
+        "complete_lines": sum(1 for row in trace_lines if row["procurement_mapping_status"] == "complete"),
+        "partial_lines": sum(1 for row in trace_lines if row["procurement_mapped_quantity"] > 0
+                             and row["procurement_mapping_status"] == "incomplete"),
+        "unmapped_lines": sum(1 for row in trace_lines if row["procurement_mapped_quantity"] == 0),
+        "over_mapped_lines": sum(1 for row in trace_lines if row["procurement_mapping_status"] == "over_mapped"),
+    }
+    procurement_unmapped = sum(row["procurement_unmapped_quantity"] for row in trace_lines)
+    procurement_summary = {
+        "line_count": len(trace_lines),
+        **procurement_counts,
+        "planned_quantity": totals["planned_quantity"],
+        "mapped_quantity": totals["procurement_mapped_quantity"],
+        "unmapped_quantity": procurement_unmapped,
+        "status": (
+            "not_applicable" if not trace_lines else
+            "blocked" if procurement_counts["over_mapped_lines"] else
+            "incomplete" if procurement_unmapped else "complete"
+        ),
+        "scope": "inbound_plan_lines",
+        "boundary": "Internal PO-to-FBN traceability only; not proof of supplier payment, export clearance, carrier handover, or Noon warehouse receipt."
+    }
     return {
         "plan_id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
         "status": plan.status, "lines": trace_lines, "totals": totals,
+        "procurement_summary": procurement_summary,
         "reconciliation_summary": {
             "line_count": len(trace_lines),
             "awaiting_grn": reconciliation_counts["awaiting_grn"],
