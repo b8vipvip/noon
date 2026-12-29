@@ -3547,6 +3547,13 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
             raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
         if not (body.seller_lab_asn_evidence_ref or "").strip():
             raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写外部凭证引用（文件编号/截图存档引用）")
+        asn_owner = db.scalar(select(FbnSellerLabAsnEvidence).where(
+            FbnSellerLabAsnEvidence.seller_lab_asn_ref == body.seller_lab_asn_ref.strip()))
+        if asn_owner is not None and asn_owner.plan_id != plan_id:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_SELLER_LAB_ASN_REF_CONFLICT",
+                "message": "该 Seller Lab ASN 编号已关联其他入仓计划"
+            })
     if body.status == "grn_completed":
         coverage = _fbn_grn_sku_coverage(db, plan_id)
         if not coverage["has_rows"] or not coverage["expected_product_ids"]:
@@ -3660,7 +3667,14 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
         "plan_id": plan.id, "plan_no": plan.plan_no,
         "seller_lab_asn_ref": plan.seller_lab_asn_ref
     })
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_TRANSITION_LEDGER_CONFLICT",
+            "message": "入仓状态或凭证记录发生并发冲突，请刷新后核对原始记录"
+        })
     db.refresh(plan)
     return _fbn_plan_dict(db, plan)
 
