@@ -350,3 +350,35 @@ def test_content_product_submission_claims_expose_unknown_outcome_for_reconcilia
     assert claim["status"] == "unknown"
     assert claim["sku_parent"] is None
     assert claim["last_error"] == "response lost"
+
+
+def test_content_product_explicit_noon_rejection_releases_claim_for_correction(client, monkeypatch):
+    from app import main
+    calls = []
+    def reject_then_accept(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            raise main.NoonApiError("CONTENT_SUBMISSION_REJECTED", "Noon rejected required content")
+        return {
+            "sku_parent": "PARENT-AFTER-REJECTION",
+            "variants": [],
+            "status": {"status_id": 0, "status_code": "OK"},
+        }
+    monkeypatch.setattr(main, "upsert_content_product", reject_then_accept)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-REJECT-001"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/rejected.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [
+            {"value": "Shemagh", "language": "LANGUAGE_EN"}
+        ]}},
+    }
+    first = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert first.status_code == 502
+    assert first.json()["detail"]["submission_state"] == "rejected"
+    assert first.json()["detail"]["retry_safe"] is True
+    second = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert second.status_code == 200
+    assert second.json()["sku_parent"] == "PARENT-AFTER-REJECTION"
+    assert len(calls) == 2
