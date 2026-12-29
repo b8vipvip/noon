@@ -924,10 +924,19 @@ async function loadGrnReconciliation(){
               }
             }
             const returnQuantity=document.createElement("input");returnQuantity.type="number";returnQuantity.min="1";returnQuantity.max=String(returnRemaining);returnQuantity.placeholder="实际退回数量";
+            if(returnBatchSelect)returnBatchSelect.addEventListener("change",()=>{
+              const selectedBatch=batchStatus.batches.find(batch=>batch.batch_ref===returnBatchSelect.value);
+              const selectedLine=selectedBatch?.lines.find(item=>item.product_id===line.product_id);
+              const already=returnBatches.filter(batch=>batch.grn_batch_ref===returnBatchSelect.value)
+                .flatMap(batch=>batch.lines).filter(item=>item.product_id===line.product_id)
+                .reduce((sum,item)=>sum+item.quantity,0);
+              returnQuantity.max=String(Math.max(0,Math.min(returnRemaining,(selectedLine?.rejected_quantity||0)-already)));
+            });
             const returnButton=document.createElement("button");returnButton.className="secondary";returnButton.textContent="登记实际退回";
             returnButton.onclick=async()=>{
               const ref=returnRef.value.trim(),qty=Number(returnQuantity.value),grnBatchRef=returnBatchSelect?returnBatchSelect.value:null;
-              if(!/^[A-Za-z0-9._-]{3,96}$/.test(ref)||!Number.isInteger(qty)||qty<1||qty>returnRemaining){msg.textContent="请填写有效退回单号及不超过剩余拒收数量的正整数。";return}
+              const allowed=Number(returnQuantity.max)||0;
+              if(!/^[A-Za-z0-9._-]{3,96}$/.test(ref)||!Number.isInteger(qty)||qty<1||qty>allowed){msg.textContent="请填写有效退回单号及不超过当前 GRN 批次剩余拒收数量的正整数。";return}
               if(returnBatchSelect&&!grnBatchRef){msg.textContent="请选择实际退回商品对应的 GRN 批次。";return}
               if(!confirm("请确认该拒收商品已实际退回本地库存。只有实物已退回后才能登记，系统将增加本地库存流水。"))return;
               try{
