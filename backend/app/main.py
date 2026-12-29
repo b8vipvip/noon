@@ -1089,6 +1089,41 @@ def upsert_product_localized_content(
     return localized_content_dict(item)
 
 
+@app.post(
+    "/api/v1/products/{product_id}/localized-content/{content_id}/review",
+    dependencies=[Depends(require_admin)],
+)
+def review_product_localized_content(
+    product_id: int, content_id: int, db: Session = Depends(get_db)
+):
+    """Record explicit human review of one locale draft; never submits to Noon."""
+    if product_id < 1 or content_id < 1:
+        raise HTTPException(status_code=422, detail="商品和本地化内容 ID 必须为正整数")
+    item = db.scalar(select(ProductLocalizedContent).where(
+        ProductLocalizedContent.id == content_id,
+        ProductLocalizedContent.product_id == product_id,
+    ))
+    if item is None:
+        raise HTTPException(status_code=404, detail="商品本地化内容不存在")
+    bullets = json.loads(item.bullet_points_json)
+    if not item.title.strip() or not item.description.strip():
+        raise HTTPException(status_code=422, detail="标题和描述必须完整后才能标记人工审核")
+    if any(not isinstance(value, str) or not value.strip() for value in bullets):
+        raise HTTPException(status_code=422, detail="商品卖点存在空内容，不能标记人工审核")
+    if item.status != "reviewed":
+        before = item.status
+        item.status = "reviewed"
+        audit(db, None, "product.localized_content.reviewed", before, item.status, {
+            "product_id": product_id, "content_id": content_id,
+            "country": item.country, "language": item.language,
+            "revision": item.revision,
+            "review_scope": "internal_human_review_only",
+        })
+        db.commit()
+        db.refresh(item)
+    return localized_content_dict(item)
+
+
 @app.get("/api/v1/products/listing-readiness", dependencies=[Depends(require_admin)])
 def list_product_listing_readiness(
     product_id: int | None = None, country: str = "sa",
