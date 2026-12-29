@@ -852,13 +852,24 @@ async function loadGrnReconciliation(){
   if(!Number.isInteger(id)||id<1){summary.textContent="请选择一个入仓批次。";return}
   summary.textContent="正在读取入仓计划与 GRN 批次记录…";
   try{
-    const [plan,grn,batchStatus,dispatchStatus]=await Promise.all([
+    const [plan,grn,batchStatus,dispatchStatus,returnBatches]=await Promise.all([
       api("/api/v1/fbn/inbound-plans/"+id),
       api("/api/v1/fbn/inbound-plans/"+id+"/grn-reconciliation"),
       api("/api/v1/fbn/inbound-plans/"+id+"/grn-batches"),
-      api("/api/v1/fbn/inbound-plans/"+id+"/dispatch-batches")
+      api("/api/v1/fbn/inbound-plans/"+id+"/dispatch-batches"),
+      api("/api/v1/fbn/inbound-plans/"+id+"/rejected-returns")
     ]);
     summary.textContent=plan.plan_no+" · "+plan.country.toUpperCase()+" · "+plan.status+" · ASN "+(plan.seller_lab_asn_ref||"未登记");
+    if(returnBatches.length){
+      const returnHistory=document.createElement("div");returnHistory.className="small muted";
+      const returnTitle=document.createElement("strong");returnTitle.textContent="拒收商品实际退回历史（"+returnBatches.length+" 单）";returnHistory.append(returnTitle);
+      for(const batch of returnBatches){
+        const entry=document.createElement("div");
+        entry.textContent=batch.return_ref+(batch.grn_batch_ref?" · GRN "+batch.grn_batch_ref:" · 旧版整计划退回")+" · "+batch.lines.map(line=>line.sku+" × "+line.quantity).join("；");
+        returnHistory.append(entry);
+      }
+      result.append(returnHistory);
+    }
     const renderBatchHistory=()=>{
       if(!batchStatus.batches.length)return;
       const history=document.createElement("div");history.className="small muted";
@@ -891,6 +902,56 @@ async function loadGrnReconciliation(){
         const label=document.createElement("strong");label.textContent=(plan.lines.find(item=>item.product_id===line.product_id)?.sku||("商品 #"+line.product_id))+" · 计划 "+line.planned_quantity;
         const value=document.createElement("span");value.className="small muted";value.textContent="接收 "+line.accepted_quantity+" · 拒收 "+line.rejected_quantity+" · 未识别 "+line.unidentified_quantity;
         row.append(label,value);result.append(row);
+        if(line.rejected_quantity>0&&["receiving","grn_completed"].includes(plan.status)){
+          const priorPlanReturned=returnBatches.flatMap(batch=>batch.lines.map(item=>({product_id:item.product_id,quantity:item.quantity})))
+            .filter(item=>item.product_id===line.product_id).reduce((sum,item)=>sum+item.quantity,0);
+          const returnRemaining=Math.max(0,line.rejected_quantity-priorPlanReturned);
+          if(returnRemaining>0){
+            const returnForm=document.createElement("div");returnForm.className="grn-resolution";
+            const returnRef=document.createElement("input");returnRef.placeholder="实际退回单号（必填）";returnRef.maxLength=96;
+            let returnBatchSelect=null;
+            const returnableBatches=batchStatus.batches.filter(batch=>batch.lines.some(item=>item.product_id===line.product_id&&item.rejected_quantity>0));
+            if(batchStatus.batches.length){
+              returnBatchSelect=document.createElement("select");
+              returnBatchSelect.add(new Option("选择对应 GRN 收货批次（必选）",""));
+              for(const batch of returnableBatches){
+                const item=batch.lines.find(row=>row.product_id===line.product_id);
+                const already=returnBatches.filter(record=>record.grn_batch_ref===batch.batch_ref)
+                  .flatMap(record=>record.lines).filter(row=>row.product_id===line.product_id)
+                  .reduce((sum,row)=>sum+row.quantity,0);
+                const remaining=Math.max(0,item.rejected_quantity-already);
+                if(remaining>0)returnBatchSelect.add(new Option(batch.batch_ref+" · 剩余可退 "+remaining,batch.batch_ref));
+              }
+            }
+            const returnQuantity=document.createElement("input");returnQuantity.type="number";returnQuantity.min="1";returnQuantity.max=String(returnRemaining);returnQuantity.placeholder="实际退回数量";
+            if(returnBatchSelect)returnBatchSelect.addEventListener("change",()=>{
+              const selectedBatch=batchStatus.batches.find(batch=>batch.batch_ref===returnBatchSelect.value);
+              const selectedLine=selectedBatch?.lines.find(item=>item.product_id===line.product_id);
+              const already=returnBatches.filter(batch=>batch.grn_batch_ref===returnBatchSelect.value)
+                .flatMap(batch=>batch.lines).filter(item=>item.product_id===line.product_id)
+                .reduce((sum,item)=>sum+item.quantity,0);
+              returnQuantity.max=String(Math.max(0,Math.min(returnRemaining,(selectedLine?.rejected_quantity||0)-already)));
+            });
+            const returnButton=document.createElement("button");returnButton.className="secondary";returnButton.textContent="登记实际退回";
+            returnButton.onclick=async()=>{
+              const ref=returnRef.value.trim(),qty=Number(returnQuantity.value),grnBatchRef=returnBatchSelect?returnBatchSelect.value:null;
+              const allowed=Number(returnQuantity.max)||0;
+              if(!/^[A-Za-z0-9._-]{3,96}$/.test(ref)||!Number.isInteger(qty)||qty<1||qty>allowed){msg.textContent="请填写有效退回单号及不超过当前 GRN 批次剩余拒收数量的正整数。";return}
+              if(returnBatchSelect&&!grnBatchRef){msg.textContent="请选择实际退回商品对应的 GRN 批次。";return}
+              if(!confirm("请确认该拒收商品已实际退回本地库存。只有实物已退回后才能登记，系统将增加本地库存流水。"))return;
+              try{
+                const result=await api("/api/v1/fbn/inbound-plans/"+id+"/rejected-returns",{method:"POST",body:JSON.stringify({
+                  return_ref:ref,grn_batch_ref:grnBatchRef,
+                  lines:[{product_id:line.product_id,quantity:qty}]
+                })});
+                msg.textContent="拒收退回已登记："+result.return_ref+"；本地库存已按实物退回数量入账。";
+                await loadGrnReconciliation();await loadAdvanced();
+              }catch(e){msg.textContent="退回登记失败："+e.message}
+            };
+            returnForm.append(returnRef);if(returnBatchSelect)returnForm.append(returnBatchSelect);
+            returnForm.append(returnQuantity,returnButton);result.append(returnForm);
+          }
+        }
         const resolutions=line.resolutions||[];
         if(resolutions.length){
           const history=document.createElement("div");history.className="small muted";

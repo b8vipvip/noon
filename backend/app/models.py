@@ -389,6 +389,7 @@ class FbnRejectedReturnSubmission(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, index=True)
     return_ref: Mapped[str] = mapped_column(String(96), nullable=False)
+    grn_batch_ref: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
     payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (UniqueConstraint("plan_id", "return_ref", name="uq_fbn_rejected_return_batch"),)

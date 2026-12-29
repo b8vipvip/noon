@@ -11,8 +11,10 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
 from app.main import (FbnInboundPlanTransition, app, ensure_dispatch_batch_ref_column,
-                      ensure_grn_dispatch_batch_ref_column, get_fbn_grn_reconciliation,
-                      get_fbn_procurement_grn_trace, transition_fbn_inbound_plan)
+                      ensure_grn_dispatch_batch_ref_column,
+                      ensure_rejected_return_grn_batch_ref_column,
+                      get_fbn_grn_reconciliation, get_fbn_procurement_grn_trace,
+                      transition_fbn_inbound_plan)
 from app.models import FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, Product
 
 
@@ -3371,3 +3373,124 @@ def test_fbn_dispatch_reconciliation_reports_partial_and_per_batch_grn_variances
     assert by_batch["DISPATCH-RECON-002"]["lines"][0]["grn_vs_expected_delta"] == 0
     assert by_batch["DISPATCH-RECON-002"]["lines"][0]["status"] == "matched"
     assert reconciled.json()["unallocated_exception_event_count"] == 0
+
+
+
+def test_fbn_rejected_returns_link_to_grn_batches_and_enforce_batch_limits(client):
+    product = make_product(client, "FBN-RETURN-GRN-BATCH-SKU")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-RETURN-GRN-BATCH-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-RETURN-GRN-BATCH-001",
+        "lines": [{"product_id": product["id"], "quantity": 5}],
+    }).json()
+    for status, extra in [
+        ("ready_for_seller_lab", {}),
+        ("seller_lab_created", {
+            "seller_lab_asn_ref": "ASN-RETURN-GRN-BATCH-001",
+            "seller_lab_asn_evidence_ref": "seller-lab/ASN-RETURN-GRN-BATCH-001.png",
+        }),
+    ]:
+        moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert moved.status_code == 200, moved.text
+
+    for dispatch_ref, quantity in [("DISPATCH-RETURN-GRN-001", 2), ("DISPATCH-RETURN-GRN-002", 3)]:
+        dispatch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+            headers=headers(), json={
+                "batch_ref": dispatch_ref, "carrier_name": "Carrier",
+                "tracking_number": "TRACK-" + dispatch_ref,
+                "handed_over_at": "2026-12-29T10:00:00+08:00",
+                "evidence_ref": "proofs/" + dispatch_ref + ".png",
+                "lines": [{"product_id": product["id"], "quantity": quantity}],
+            })
+        assert dispatch.status_code == 201, dispatch.text
+    for status in ("handed_over", "receiving"):
+        moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status})
+        assert moved.status_code == 200, moved.text
+
+    for grn_ref, dispatch_ref, rejected in [
+        ("GRN-RETURN-BATCH-001", "DISPATCH-RETURN-GRN-001", 2),
+        ("GRN-RETURN-BATCH-002", "DISPATCH-RETURN-GRN-002", 3),
+    ]:
+        grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+            headers=headers(), json={
+                "batch_ref": grn_ref, "dispatch_batch_ref": dispatch_ref,
+                "lines": [{"product_id": product["id"], "accepted_quantity": 0,
+                           "rejected_quantity": rejected, "unidentified_quantity": 0}],
+            })
+        assert grn.status_code == 201, grn.text
+
+    first_payload = {
+        "return_ref": "RETURN-GRN-BATCH-001",
+        "grn_batch_ref": "GRN-RETURN-BATCH-001",
+        "lines": [{"product_id": product["id"], "quantity": 1}],
+    }
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=first_payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["grn_batch_ref"] == "GRN-RETURN-BATCH-001"
+    replay = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json=first_payload)
+    assert replay.status_code == 200
+    assert replay.json()["already_recorded"] is True
+
+    over_batch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={
+            "return_ref": "RETURN-GRN-BATCH-OVER",
+            "grn_batch_ref": "GRN-RETURN-BATCH-001",
+            "lines": [{"product_id": product["id"], "quantity": 2}],
+        })
+    assert over_batch.status_code == 409
+    no_link = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={
+            "return_ref": "RETURN-GRN-BATCH-NOLINK",
+            "lines": [{"product_id": product["id"], "quantity": 1}],
+        })
+    assert no_link.status_code == 409
+    missing_batch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={
+            "return_ref": "RETURN-GRN-BATCH-MISSING",
+            "grn_batch_ref": "NO-SUCH-GRN-BATCH",
+            "lines": [{"product_id": product["id"], "quantity": 1}],
+        })
+    assert missing_batch.status_code == 409
+
+    second = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers(), json={
+            "return_ref": "RETURN-GRN-BATCH-002",
+            "grn_batch_ref": "GRN-RETURN-BATCH-002",
+            "lines": [{"product_id": product["id"], "quantity": 2}],
+        })
+    assert second.status_code == 200, second.text
+    rows = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/rejected-returns",
+        headers=headers()).json()
+    assert {row["grn_batch_ref"] for row in rows} == {
+        "GRN-RETURN-BATCH-001", "GRN-RETURN-BATCH-002"
+    }
+    csv_response = client.get(f"/api/v1/reports/fbn-rejected-returns.csv?plan_id={plan['id']}",
+        headers=headers())
+    assert csv_response.status_code == 200
+    assert "grn_batch_ref" in csv_response.text
+    assert "GRN-RETURN-BATCH-001" in csv_response.text
+    movements = client.get("/api/v1/inventory/movements", headers=headers(),
+        params={"product_id": product["id"]}).json()["items"]
+    returned = [row for row in movements if row["movement_type"] == "fbn_rejected_return"]
+    assert sum(row["quantity_delta"] for row in returned) == 3
+
+
+def test_rejected_return_grn_batch_reference_migration_adds_column_to_existing_table():
+    from sqlalchemy import inspect as sa_inspect
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE fbn_rejected_return_submissions (id INTEGER PRIMARY KEY, return_ref VARCHAR(96))"
+        )
+        ensure_rejected_return_grn_batch_ref_column(connection)
+        columns = {row["name"] for row in sa_inspect(connection).get_columns(
+            "fbn_rejected_return_submissions")}
+        indexes = {row["name"] for row in sa_inspect(connection).get_indexes(
+            "fbn_rejected_return_submissions")}
+        assert "grn_batch_ref" in columns
+        assert "ix_fbn_rejected_return_submissions_grn_batch_ref" in indexes
+    engine.dispose()

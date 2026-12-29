@@ -393,3 +393,12 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - Damage remains visible but is not subtracted from expected delivery; only short shipment and loss reduce expected delivery. Delay events are counted separately.
 - Exception events without a `dispatch_batch_ref` remain visible as unallocated plan-level events and are not silently assigned to a batch.
 - The comparison is read-only and does not alter inventory or GRN; mismatches require operator evidence review.
+
+
+### GRN-batch-linked rejected-goods returns
+- `POST /api/v1/fbn/inbound-plans/{plan_id}/rejected-returns` accepts optional `grn_batch_ref`. When a plan uses incremental GRN batches, every new return batch must reference the actual GRN receipt batch; legacy plans without GRN batch records continue using the original unlinked workflow.
+- Returned SKUs must exist in the selected GRN batch. Cumulative returned quantity per SKU cannot exceed that batch's rejected quantity and remains bounded by the plan-wide GRN rejected quantity.
+- A plan with historical unlinked return submissions cannot silently mix them with GRN-batch-linked returns because their batch attribution cannot be inferred; the API returns a conflict requiring manual reconciliation.
+- Rejected-return readback and CSV export include `grn_batch_ref`. Existing historical canonical payloads and idempotent replay remain compatible.
+- Existing `fbn_rejected_return_submissions` tables receive an additive startup migration for the nullable GRN batch reference and index.
+- The operation is permitted only after the rejected goods have physically returned; successful registration creates the local inventory return movement. The UI asks for explicit confirmation before recording it.
