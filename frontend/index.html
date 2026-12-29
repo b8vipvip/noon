@@ -828,7 +828,7 @@ async function loadGrnReconciliation(){
         cell.append(small,strong);grid.append(cell);
       }
       result.append(grid);
-      const title=document.createElement("div");title.className="small muted";title.textContent=grn.complete?"GRN 汇总已完成（原始批次与汇总只读）":"GRN 明细记录不完整，请人工核查后再继续";result.append(title);
+      const title=document.createElement("div");title.className="small muted";title.textContent=grn.complete?"GRN 明细已登记（原始提交只读；分批记录不可覆盖）":"GRN 明细记录不完整，请人工核查后再继续";result.append(title);
       renderBatchHistory();
       for(const line of grn.lines){
         const row=document.createElement("div");row.className="task";
