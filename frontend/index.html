@@ -697,7 +697,25 @@ renderMiniMetrics($("fbnStatusSummary"),[
             const risks=document.createElement("div");risks.className="small muted";
             risks.textContent=(item.risk_flags||[]).map(flag=>riskLabels[flag]||flag).join("；")||"当前未发现对账风险";
             body.append(title,facts,grnLine,state,risks);
-            for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 来源批次 "+(source.source_ref||"未编号")+" · 供应商 "+(source.supplier_name||"未知")+" · 分配 "+source.quantity+" · PO 状态 "+(source.purchase_order_status||"未知")+" · PO 累计收货 "+(source.received_quantity||0)+" · PO 累计成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
+            for(const source of item.procurement_sources||[]){
+            const line=document.createElement("div");line.className="small muted";
+            line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 来源批次 "+(source.source_ref||"未编号")+" · 供应商 "+(source.supplier_name||"未知")+" · 分配 "+source.quantity+" · PO 状态 "+(source.purchase_order_status||"未知")+" · PO 累计收货 "+(source.received_quantity||0)+" · PO 累计成本分摊 "+(source.landed_costed_quantity||0);
+            body.append(line);
+            for(const allocation of source.landed_cost_allocations||[]){
+              const cost=document.createElement("div");cost.className="small muted";
+              cost.textContent="PO 行到岸成本凭证 "+allocation.allocation_ref+" · "+allocation.currency+
+                " · 分摊 "+allocation.quantity+" 件 · 采购成本/件 "+allocation.purchase_unit_cost+
+                " · 运费 "+allocation.allocated_shipping+" · 关税 "+allocation.allocated_customs+
+                " · 操作费 "+allocation.allocated_handling+" · 到岸总额 "+allocation.landed_total+
+                " · 到岸单价 "+allocation.landed_unit_cost;
+              body.append(cost);
+            }
+            if((source.landed_cost_allocations||[]).length){
+              const scope=document.createElement("div");scope.className="small muted";
+              scope.textContent="成本归属范围：采购单明细行；同一 PO 行可供多个 FBN 计划使用，上述凭证不代表成本已按本 FBN 批次单独分摊。";
+              body.append(scope);
+            }
+          }
             const refs=document.createElement("div");refs.className="small muted";refs.textContent="GRN 处理引用："+(item.grn_resolution_refs||[]).join("、")+" · 拒收退回："+(item.grn_rejected_return_refs||[]).join("、");
             body.append(refs);detail.append(body);tracePanel.append(detail);
           }
