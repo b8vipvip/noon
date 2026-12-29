@@ -320,3 +320,5 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - `INVALID_*` 和 `NOT_CONFIGURED` 属于确定未创建的本地预检/配置失败，会释放预占，允许修正后重试。
 - `UPSTREAM_UNAVAILABLE`、其他上游错误及进程中断可能发生在 Noon 已创建商品之后；此时预占保留为 `unknown`，相同 SKU 后续请求返回 409，禁止盲目重复创建。必须先在 Noon 卖家后台或 Content API 按 SKU 对账，再由管理员执行明确的恢复流程。
 - 预占在外部请求前独立提交；即使外部创建成功后本地审计提交失败，预占仍存在，可防止重复创建。此机制是本地防重复保护，不代表 Noon API 提供了原生幂等键。
+
+- `GET /api/v1/noon/content/products/submission-claims`（管理员）列出 SKU 预占状态、Noon `sku_parent`、请求摘要和最近错误，供超时后的人工对账使用；该接口不提供自动释放未知预占的操作。
