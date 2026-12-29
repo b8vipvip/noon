@@ -2612,3 +2612,69 @@ def test_fbn_procurement_trace_exposes_po_landed_cost_allocation_evidence(client
         "landed_total": "28.00",
         "landed_unit_cost": "14.0000",
     }]
+
+
+def test_fbn_procurement_traceability_csv_exports_cost_allocation_details_once(client):
+    product = make_product(client, "FBN-COST-CSV-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "FBN CSV cost supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "FBN-COST-CSV-PO", "supplier_id": supplier["id"],
+        "currency": "CNY",
+        "lines": [{"product_id": product["id"], "quantity": 4, "unit_cost": "8.00"}],
+    }).json()
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
+        headers=headers()).status_code == 200
+    po_line_id = order["lines"][0]["id"]
+    received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "FBN-COST-CSV-RECEIPT"},
+        json={"lines": [{"purchase_order_line_id": po_line_id, "quantity": 4}]})
+    assert received.status_code == 200, received.text
+    allocation = client.post(
+        f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={
+            "allocation_ref": "FBN-COST-CSV-ALLOC",
+            "allocation_basis": "quantity",
+            "shipping_cost": "4.00", "customs_cost": "0.00", "handling_cost": "0.00",
+            "lines": [{"purchase_order_line_id": po_line_id, "quantity": 2}],
+        })
+    assert allocation.status_code == 201, allocation.text
+    plans = []
+    for suffix in ("A", "B"):
+        plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+            "plan_no": f"FBN-COST-CSV-PLAN-{suffix}",
+            "lines": [{"product_id": product["id"], "quantity": 1}],
+        }).json()
+        mapped = client.post(
+            f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-sources",
+            headers=headers(), json={"source_ref": f"FBN-COST-CSV-BATCH-{suffix}", "lines": [{
+                "inbound_plan_line_id": plan["lines"][0]["id"],
+                "purchase_order_line_id": po_line_id, "quantity": 1,
+            }]})
+        assert mapped.status_code == 200, mapped.text
+        plans.append(plan)
+    exported = client.get("/api/v1/reports/fbn-procurement-traceability.csv",
+        headers=headers())
+    assert exported.status_code == 200, exported.text
+    rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    source_rows = [row for row in rows if row["row_type"] == "procurement_source"
+                   and row["purchase_order_no"] == "FBN-COST-CSV-PO"]
+    assert len(source_rows) == 2
+    metric_rows = [row for row in source_rows if row["purchase_order_line_metrics_row"] == "True"]
+    assert len(metric_rows) == 1
+    details = json.loads(metric_rows[0]["landed_cost_allocations_json"])
+    assert details == [{
+        "allocation_ref": "FBN-COST-CSV-ALLOC",
+        "currency": "CNY",
+        "allocation_basis": "quantity",
+        "quantity": 2,
+        "purchase_unit_cost": "8.0000",
+        "allocated_shipping": "4.00",
+        "allocated_customs": "0.00",
+        "allocated_handling": "0.00",
+        "landed_total": "20.00",
+        "landed_unit_cost": "10.0000",
+    }]
+    assert all(not row["landed_cost_allocations_json"] for row in source_rows
+               if row["purchase_order_line_metrics_row"] != "True")
