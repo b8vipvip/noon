@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1941,6 +1941,19 @@ class FbnGrnReconciliationCreate(BaseModel):
     lines: list[FbnGrnLineInput] = Field(min_length=1, max_length=100)
 
 
+class FbnGrnBatchLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    accepted_quantity: int = Field(ge=0, le=100000)
+    rejected_quantity: int = Field(ge=0, le=100000)
+    unidentified_quantity: int = Field(ge=0, le=100000)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class FbnGrnBatchCreate(BaseModel):
+    batch_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    lines: list[FbnGrnBatchLineInput] = Field(min_length=1, max_length=100)
+
+
 class FbnGrnUnidentifiedResolutionInput(BaseModel):
     resolution_ref: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]+$")
     product_id: int = Field(gt=0)
@@ -2817,6 +2830,170 @@ def get_fbn_inbound_plan(plan_id: int, db: Session = Depends(get_db)):
     return _fbn_plan_dict(db, plan)
 
 
+def _fbn_grn_batch_summary(db: Session, plan_id: int):
+    plan = db.get(FbnInboundPlan, plan_id)
+    plan_lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id).order_by(FbnInboundPlanLine.product_id)).all()
+    expected = {line.product_id: line.quantity for line in plan_lines}
+    batches = db.scalars(select(FbnGrnBatch).where(
+        FbnGrnBatch.plan_id == plan_id).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
+    totals = {product_id: {"accepted_quantity": 0, "rejected_quantity": 0,
+                           "unidentified_quantity": 0} for product_id in expected}
+    batch_items = []
+    for batch in batches:
+        payload = json.loads(batch.payload_json)
+        batch_items.append({
+            "batch_ref": batch.batch_ref, "lines": payload["lines"],
+            "created_at": batch.created_at,
+        })
+        for item in payload["lines"]:
+            product_id = int(item["product_id"])
+            if product_id in totals:
+                for key in ("accepted_quantity", "rejected_quantity", "unidentified_quantity"):
+                    totals[product_id][key] += int(item[key])
+    lines = []
+    for product_id, planned in expected.items():
+        row = totals[product_id]
+        accounted = row["accepted_quantity"] + row["rejected_quantity"] + row["unidentified_quantity"]
+        product = db.get(Product, product_id)
+        lines.append({
+            "product_id": product_id, "sku": product.sku if product else str(product_id),
+            "planned_quantity": planned, **row, "accounted_quantity": accounted,
+            "remaining_quantity": planned - accounted, "complete": accounted == planned,
+        })
+    complete = bool(expected) and all(line["complete"] for line in lines)
+    return {
+        "plan_id": plan_id, "plan_no": plan.plan_no if plan else None,
+        "status": plan.status if plan else None, "complete": complete,
+        "append_only": True, "inventory_mutated": False,
+        "totals": {
+            "planned": sum(expected.values()),
+            "accounted": sum(line["accounted_quantity"] for line in lines),
+            "remaining": sum(line["remaining_quantity"] for line in lines),
+            "accepted": sum(line["accepted_quantity"] for line in lines),
+            "rejected": sum(line["rejected_quantity"] for line in lines),
+            "unidentified": sum(line["unidentified_quantity"] for line in lines),
+        },
+        "lines": lines, "batches": batch_items,
+        "data_boundary": "Operator-entered incremental GRN records; not a live Noon warehouse confirmation"
+    }
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/grn-batches", dependencies=[Depends(require_admin)])
+def get_fbn_grn_batches(plan_id: int, db: Session = Depends(get_db)):
+    if db.get(FbnInboundPlan, plan_id) is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    return _fbn_grn_batch_summary(db, plan_id)
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/grn-batches", status_code=201,
+          dependencies=[Depends(require_admin)])
+def create_fbn_grn_batch(plan_id: int, body: FbnGrnBatchCreate,
+                         response: Response, db: Session = Depends(get_db)):
+    plan = db.scalar(select(FbnInboundPlan).where(
+        FbnInboundPlan.id == plan_id).with_for_update())
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    submitted_ids = [line.product_id for line in body.lines]
+    if len(set(submitted_ids)) != len(submitted_ids):
+        raise HTTPException(status_code=422, detail="同一 GRN 批次中 SKU 不允许重复")
+    payload_lines = sorted([{
+        "product_id": line.product_id,
+        "accepted_quantity": line.accepted_quantity,
+        "rejected_quantity": line.rejected_quantity,
+        "unidentified_quantity": line.unidentified_quantity,
+        "notes": line.notes,
+    } for line in body.lines], key=lambda item: item["product_id"])
+    if any(item["accepted_quantity"] + item["rejected_quantity"] + item["unidentified_quantity"] <= 0
+           for item in payload_lines):
+        raise HTTPException(status_code=422, detail="GRN 批次每个 SKU 至少登记一个正数量")
+    canonical = json.dumps({"lines": payload_lines}, ensure_ascii=False,
+                           sort_keys=True, separators=(",", ":"))
+    existing = db.scalar(select(FbnGrnBatch).where(
+        FbnGrnBatch.plan_id == plan_id, FbnGrnBatch.batch_ref == body.batch_ref))
+    if existing is not None:
+        if existing.payload_json != canonical:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_GRN_BATCH_CONFLICT",
+                "message": "GRN 批次编号已用于不同内容；原始批次不可覆盖"
+            })
+        response.status_code = 200
+        return {**_fbn_grn_batch_summary(db, plan_id), "already_recorded": True}
+    if plan.status != "receiving":
+        raise HTTPException(status_code=409, detail="只有 receiving 状态的入仓计划可以追加 GRN 批次")
+    if db.scalar(select(FbnGrnSubmission.id).where(FbnGrnSubmission.plan_id == plan_id)):
+        raise HTTPException(status_code=409, detail="该计划已使用一次性 GRN 提交，不能混用分批 GRN")
+    plan_lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id)).all()
+    expected = {line.product_id: line.quantity for line in plan_lines}
+    if not expected or not set(submitted_ids).issubset(expected):
+        raise HTTPException(status_code=422, detail="GRN 批次只能包含入仓计划中的 SKU")
+    prior = db.scalars(select(FbnGrnBatch).where(
+        FbnGrnBatch.plan_id == plan_id).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
+    cumulative = {product_id: {"accepted_quantity": 0, "rejected_quantity": 0,
+                               "unidentified_quantity": 0} for product_id in expected}
+    for batch in prior:
+        for item in json.loads(batch.payload_json)["lines"]:
+            product_id = int(item["product_id"])
+            for key in cumulative[product_id]:
+                cumulative[product_id][key] += int(item[key])
+    for item in payload_lines:
+        product_id = int(item["product_id"])
+        current_total = sum(cumulative[product_id].values())
+        requested_total = item["accepted_quantity"] + item["rejected_quantity"] + item["unidentified_quantity"]
+        if current_total + requested_total > expected[product_id]:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_GRN_BATCH_QUANTITY_EXCEEDED",
+                "product_id": product_id, "planned_quantity": expected[product_id],
+                "already_accounted": current_total, "requested": requested_total,
+                "message": "该 SKU 的累计 GRN 数量不能超过入仓计划数量"
+            })
+        for key in cumulative[product_id]:
+            cumulative[product_id][key] += int(item[key])
+    record = FbnGrnBatch(plan_id=plan_id, batch_ref=body.batch_ref, payload_json=canonical)
+    db.add(record)
+    audit(db, None, "fbn.grn_batch.recorded", plan.status, plan.status, {
+        "plan_id": plan_id, "plan_no": plan.plan_no, "batch_ref": body.batch_ref,
+        "line_count": len(payload_lines),
+        "accounted_units": sum(item["accepted_quantity"] + item["rejected_quantity"] + item["unidentified_quantity"]
+                               for item in payload_lines)
+    })
+    complete = all(sum(cumulative[product_id].values()) == expected[product_id]
+                   for product_id in expected)
+    if complete:
+        aggregate_lines = []
+        final_payload_lines = []
+        for product_id in sorted(expected):
+            row = cumulative[product_id]
+            final_payload_lines.append({
+                "product_id": product_id, **row, "notes": "Aggregated from immutable GRN batches"
+            })
+            aggregate_lines.append(FbnGrnReconciliationLine(
+                plan_id=plan_id, product_id=product_id, planned_quantity=expected[product_id],
+                accepted_quantity=row["accepted_quantity"], rejected_quantity=row["rejected_quantity"],
+                unidentified_quantity=row["unidentified_quantity"],
+                notes="Aggregated from immutable GRN batches"
+            ))
+        aggregate_payload = json.dumps({"lines": final_payload_lines}, ensure_ascii=False,
+                                       sort_keys=True, separators=(",", ":"))
+        db.add(FbnGrnSubmission(plan_id=plan_id, payload_json=aggregate_payload))
+        db.add_all(aggregate_lines)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = db.scalar(select(FbnGrnBatch).where(
+            FbnGrnBatch.plan_id == plan_id, FbnGrnBatch.batch_ref == body.batch_ref))
+        if winner is not None and winner.payload_json == canonical:
+            response.status_code = 200
+            return {**_fbn_grn_batch_summary(db, plan_id), "already_recorded": True}
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_GRN_BATCH_CONFLICT",
+            "message": "GRN 批次并发写入冲突；请刷新批次记录后重试"
+        })
+    return {**_fbn_grn_batch_summary(db, plan_id), "already_recorded": False}
+
+
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/grn-reconciliation", status_code=201, dependencies=[Depends(require_admin)])
 def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate, response: Response, db: Session = Depends(get_db)):
     plan = db.get(FbnInboundPlan, plan_id)
@@ -2844,6 +3021,8 @@ def create_fbn_grn_reconciliation(plan_id: int, body: FbnGrnReconciliationCreate
         return result
     if plan.status != "receiving":
         raise HTTPException(status_code=409, detail="只有 receiving 状态的入仓计划可以登记 GRN 对账")
+    if db.scalar(select(FbnGrnBatch.id).where(FbnGrnBatch.plan_id == plan_id)):
+        raise HTTPException(status_code=409, detail="该计划已使用分批 GRN，不能再提交一次性 GRN")
     if db.scalar(select(FbnGrnReconciliationLine.id).where(FbnGrnReconciliationLine.plan_id == plan_id)):
         raise HTTPException(status_code=409, detail="GRN 对账明细已存在但缺少原始提交记录，请先人工核查")
     plan_lines = db.scalars(select(FbnInboundPlanLine).where(
