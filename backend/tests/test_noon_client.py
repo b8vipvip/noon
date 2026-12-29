@@ -107,6 +107,10 @@ def test_content_upsert_uses_documented_endpoint_and_project_header(monkeypatch)
     monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
     def fake_request(session, method, path, payload=None, headers=None):
         calls.append((method, path, payload, headers))
+        if path == "/content/v1/categories/attributes/list":
+            return 200, {"attributes": [
+                {"attribute_code": "product_title", "is_mandatory": True}
+            ]}
         return 200, {"sku_parent": "PARENT-1", "variants": [], "status": {"status_id": 0, "status_code": "OK"}}
     monkeypatch.setattr(noon_client, "_request", fake_request)
     payload = {
@@ -118,9 +122,12 @@ def test_content_upsert_uses_documented_endpoint_and_project_header(monkeypatch)
     }
     result = noon_client.upsert_content_product(payload)
     assert result["sku_parent"] == "PARENT-1"
-    assert calls[0][0:2] == ("POST", "/content/v1/product/upsert")
-    assert calls[0][2] == payload
+    assert calls[0][0:2] == ("POST", "/content/v1/categories/attributes/list")
+    assert calls[0][2] == {"category_code": "apparel-traditional_wear-shemagh"}
     assert calls[0][3] == {"X-Project": "PRJ688067"}
+    assert calls[1][0:2] == ("POST", "/content/v1/product/upsert")
+    assert calls[1][2] == payload
+    assert calls[1][3] == {"X-Project": "PRJ688067"}
 
 
 def test_content_upsert_rejects_duplicate_skus_and_missing_original_image(monkeypatch):
@@ -200,3 +207,68 @@ def test_noon_reports_status_uses_documented_export_code(monkeypatch):
     result = noon_client.get_export_status("EXP-001")
     assert result["export_status"] == "COMPLETED"
     assert calls == [("session", "POST", "/impex/v1/export/status", {"export_code": "EXP-001"}, None)]
+
+
+def test_content_upsert_rejects_missing_official_mandatory_attributes_before_create(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((method, path, payload, headers))
+        if path == "/content/v1/categories/attributes/list":
+            return 200, {"attributes": [
+                {"attribute_code": "product_title", "is_mandatory": True},
+                {"attribute_code": "material", "is_mandatory": True},
+            ]}
+        raise AssertionError("product create must not be dispatched when a required attribute is missing")
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-ATTR-001"}],
+        "brand": "Brand", "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/item.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [{"value": "Shemagh"}]}},
+    }
+    with pytest.raises(noon_client.NoonApiError, match="material") as error:
+        noon_client.upsert_content_product(payload)
+    assert error.value.code == "INVALID_PRODUCT"
+    assert len(calls) == 1
+    assert calls[0][1] == "/content/v1/categories/attributes/list"
+
+
+def test_content_upsert_rejects_empty_mandatory_attribute_values(monkeypatch):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    calls = []
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append(path)
+        return 200, {"attributes": [
+            {"attribute_code": "product_title", "is_mandatory": "true"}
+        ]}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-ATTR-002"}],
+        "brand": "Brand", "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/item.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [{"value": "   ", "language": "LANGUAGE_EN"}]}},
+    }
+    with pytest.raises(noon_client.NoonApiError, match="product_title") as error:
+        noon_client.upsert_content_product(payload)
+    assert error.value.code == "INVALID_PRODUCT"
+    assert calls == ["/content/v1/categories/attributes/list"]
+
+
+def test_content_upsert_fails_closed_when_category_preflight_unavailable(monkeypatch):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    calls = []
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append(path)
+        raise noon_client.NoonApiError("UPSTREAM_UNAVAILABLE", "schema endpoint unavailable")
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-ATTR-003"}],
+        "brand": "Brand", "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/item.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [{"value": "Shemagh"}]}},
+    }
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.upsert_content_product(payload)
+    assert error.value.code == "PRE_SUBMISSION_CHECK_FAILED"
+    assert calls == ["/content/v1/categories/attributes/list"]
