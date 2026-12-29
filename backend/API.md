@@ -423,3 +423,12 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - `local_data_status=complete` means only that these local fields are populated. It is not Noon listing approval or platform compliance certification.
 - The current product master does not track image assets, official category IDs, or market-specific attribute schemas. The endpoint explicitly returns those as untracked/manual-confirmation/not-verified rather than inferring compliance.
 - The endpoint is authenticated and read-only; it creates no draft listing and performs no Noon API write.
+
+
+### Localized product copy drafts
+- `GET /api/v1/products/{product_id}/localized-content` lists locally maintained market/language copy for a product.
+- `PUT /api/v1/products/{product_id}/localized-content` creates or revises a draft for KSA/UAE and English/Arabic. Each locale pair is unique per SKU; updates increment a revision and return to `draft`.
+- Title, description and up to five distinct bullet points are stored separately from the canonical product master. Writes are admin-authenticated and recorded in the audit log.
+- Listing-readiness now reports English/Arabic locale coverage for the requested market.
+- These records are local content drafts only. They are not translated or approved automatically, do not prove Arabic linguistic quality or platform compliance, and are never submitted to Noon by these endpoints.
+- The table is additive and is created by the existing SQLAlchemy metadata initialization; no existing product rows are rewritten.
