@@ -52,6 +52,20 @@ def ensure_task_claimed_at_column(connection) -> None:
     )
 
 
+def ensure_dispatch_batch_ref_column(connection) -> None:
+    """Add the optional dispatch batch reference to existing exception ledgers."""
+    columns = {column["name"] for column in inspect(connection).get_columns(
+        "fbn_dispatch_exception_events")}
+    if "dispatch_batch_ref" not in columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE fbn_dispatch_exception_events ADD COLUMN dispatch_batch_ref VARCHAR(96)"
+        )
+    connection.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS ix_fbn_dispatch_exception_events_dispatch_batch_ref "
+        "ON fbn_dispatch_exception_events (dispatch_batch_ref)"
+    )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if settings.environment == "test":
@@ -76,6 +90,7 @@ async def lifespan(_: FastAPI):
         if "claim_token" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claim_token VARCHAR(32)")
         ensure_task_claim_token_index(conn)
+        ensure_dispatch_batch_ref_column(conn)
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_status_claimed_at ON tasks (status, claimed_at)")
