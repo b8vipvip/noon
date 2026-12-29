@@ -10,8 +10,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
-from app.main import (FbnInboundPlanTransition, app, get_fbn_grn_reconciliation,
-                      get_fbn_procurement_grn_trace, transition_fbn_inbound_plan)
+from app.main import (FbnInboundPlanTransition, app, ensure_dispatch_batch_ref_column,
+                      get_fbn_grn_reconciliation, get_fbn_procurement_grn_trace,
+                      transition_fbn_inbound_plan)
 from app.models import FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, Product
 
 
@@ -3090,3 +3091,93 @@ def test_fbn_incremental_dispatch_batches_are_append_only_and_deduct_stock_once(
             "evidence_ref": "proofs/legacy.png"
         })
     assert legacy_mix.status_code == 409
+
+
+
+def test_dispatch_exception_may_be_linked_to_partial_dispatch_batch_and_is_bounded(client):
+    product = make_product(client, "FBN-EXCEPTION-BATCH-SKU")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-EXCEPTION-BATCH-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-EXCEPTION-BATCH-001",
+        "lines": [{"product_id": product["id"], "quantity": 5}],
+    }).json()
+    for status, extra in [
+        ("ready_for_seller_lab", {}),
+        ("seller_lab_created", {
+            "seller_lab_asn_ref": "ASN-EXCEPTION-BATCH-001",
+            "seller_lab_asn_evidence_ref": "seller-lab/ASN-EXCEPTION-BATCH-001.png",
+        }),
+    ]:
+        moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert moved.status_code == 200, moved.text
+
+    batch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json={
+            "batch_ref": "DISPATCH-EXCEPTION-BATCH-001",
+            "carrier_name": "Carrier A", "tracking_number": "TRACK-EXC-A",
+            "handed_over_at": "2026-12-29T10:00:00+08:00",
+            "evidence_ref": "proofs/dispatch-exc-a.png",
+            "lines": [{"product_id": product["id"], "quantity": 2}],
+        })
+    assert batch.status_code == 201, batch.text
+    assert batch.json()["complete"] is False
+
+    no_batch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={
+            "exception_ref": "EXC-NO-BATCH-001", "product_id": product["id"],
+            "exception_type": "short_shipment", "quantity": 1,
+            "occurred_at": "2026-12-29T10:30:00+08:00",
+            "evidence_ref": "proofs/no-batch.png",
+        })
+    assert no_batch.status_code == 409
+
+    payload = {
+        "exception_ref": "EXC-BATCH-SHORT-001", "product_id": product["id"],
+        "dispatch_batch_ref": "DISPATCH-EXCEPTION-BATCH-001",
+        "exception_type": "short_shipment", "quantity": 1,
+        "occurred_at": "2026-12-29T10:30:00+08:00",
+        "evidence_ref": "proofs/short-batch-a.png",
+    }
+    created = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json=payload)
+    assert created.status_code == 201, created.text
+    assert created.json()["dispatch_batch_ref"] == "DISPATCH-EXCEPTION-BATCH-001"
+    replay = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json=payload)
+    assert replay.status_code == 200
+    assert replay.json()["already_recorded"] is True
+
+    conflict = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={**payload, "quantity": 2})
+    assert conflict.status_code == 409
+    batch_over = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={**payload, "exception_ref": "EXC-BATCH-OVER-001", "quantity": 2})
+    assert batch_over.status_code == 409
+    wrong_batch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={**payload, "exception_ref": "EXC-BATCH-MISSING-001",
+                                  "dispatch_batch_ref": "NO-SUCH-BATCH"})
+    assert wrong_batch.status_code == 409
+
+    listing = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers())
+    assert listing.status_code == 200
+    assert listing.json()["unit_exception_quantity"] == 1
+    assert listing.json()["items"][0]["dispatch_batch_ref"] == "DISPATCH-EXCEPTION-BATCH-001"
+
+
+def test_dispatch_exception_batch_reference_migration_adds_column_to_existing_table():
+    from sqlalchemy import inspect as sa_inspect
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE fbn_dispatch_exception_events (id INTEGER PRIMARY KEY, exception_ref VARCHAR(96))"
+        )
+        ensure_dispatch_batch_ref_column(connection)
+        columns = {row["name"] for row in sa_inspect(connection).get_columns(
+            "fbn_dispatch_exception_events")}
+        indexes = {row["name"] for row in sa_inspect(connection).get_indexes(
+            "fbn_dispatch_exception_events")}
+        assert "dispatch_batch_ref" in columns
+        assert "ix_fbn_dispatch_exception_events_dispatch_batch_ref" in indexes
+    engine.dispose()
