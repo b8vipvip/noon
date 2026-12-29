@@ -1,6 +1,7 @@
 import sys
 sys.path.insert(0, "/var/lib/noon-ops/python-packages")
 import csv
+import hashlib
 import io
 import json
 import os
@@ -21,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1301,30 +1302,59 @@ def noon_content_category_attributes(body: NoonCategoryAttributesQuery):
 
 @app.post("/api/v1/noon/content/products/upsert", dependencies=[Depends(require_admin)])
 def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_db)):
-    requested_skus = {
+    sku_values = sorted({
         str(item.get("partner_sku")).strip()
         for item in body.get("skus", []) if isinstance(item, dict) and item.get("partner_sku")
-    } if isinstance(body, dict) else set()
+    } if isinstance(body, dict) else set())
+    if not sku_values:
+        raise HTTPException(status_code=422, detail={
+            "code": "INVALID_PRODUCT", "message": "商品必须包含有效 Partner SKU"
+        })
+
+    # Keep the legacy audit guard for products submitted before durable claims existed.
     previous_submissions = db.scalars(select(AuditEvent).where(
         AuditEvent.action == "noon.content_product.submitted"
     )).all()
     for previous in previous_submissions:
         previous_skus = set(json.loads(previous.detail_json).get("partner_skus", []))
-        if requested_skus & previous_skus:
+        if set(sku_values) & previous_skus:
             raise HTTPException(status_code=409, detail={
                 "code": "PARTNER_SKU_ALREADY_SUBMITTED",
-                "message": "该 Partner SKU 已通过本系统提交过；为避免将新建误操作为更新，已阻止重复提交。"
+                "message": "该 Partner SKU 已提交过；为避免重复创建，已阻止再次提交。"
             })
+
+    payload_sha256 = hashlib.sha256(
+        json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    claims = [NoonContentSubmissionClaim(
+        partner_sku=sku, payload_sha256=payload_sha256, status="pending"
+    ) for sku in sku_values]
+    try:
+        db.add_all(claims)
+        # Persist the reservation BEFORE calling Noon. If the process or network
+        # fails after Noon accepted the request, a retry must not create it again.
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail={
+            "code": "PARTNER_SKU_SUBMISSION_IN_PROGRESS_OR_UNKNOWN",
+            "message": "该 Partner SKU 已有提交预占或历史提交记录。请先查询 Noon 商品状态并完成对账，不要直接重试创建。"
+        }) from None
+
     try:
         result = upsert_content_product(body)
-        sku_values = [str(item.get("partner_sku")) for item in body.get("skus", []) if isinstance(item, dict)]
         status_info = result.get("status") or {}
+        for claim in claims:
+            claim.status = "submitted"
+            claim.sku_parent = result.get("sku_parent")
+            claim.last_error = None
         audit(db, None, "noon.content_product.submitted", None, None, {
             "sku_parent": result.get("sku_parent"),
             "partner_skus": sku_values,
             "category": body.get("category"),
             "status_id": status_info.get("status_id"),
             "status_code": status_info.get("status_code"),
+            "payload_sha256": payload_sha256,
         })
         db.commit()
         return {
@@ -1335,9 +1365,25 @@ def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_
             "stored_with_content_issues": status_info.get("status_id") == 3,
         }
     except NoonApiError as exc:
-        db.rollback()
+        # Local validation/configuration failures are known not to have created
+        # a Noon product, so release only those claims for a corrected retry.
+        # Transport/upstream failures remain pending: their outcome is unknown.
+        if exc.code.startswith("INVALID_") or exc.code == "NOT_CONFIGURED":
+            for claim in claims:
+                claim.status = "rejected"
+                claim.last_error = exc.message[:500]
+        else:
+            for claim in claims:
+                claim.status = "unknown"
+                claim.last_error = exc.message[:500]
+        db.commit()
         status = 422 if exc.code.startswith("INVALID_") else (503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502)
-        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
+        raise HTTPException(status_code=status, detail={
+            "code": exc.code,
+            "message": exc.message,
+            "submission_state": "rejected" if exc.code.startswith("INVALID_") or exc.code == "NOT_CONFIGURED" else "unknown",
+            "retry_safe": exc.code.startswith("INVALID_") or exc.code == "NOT_CONFIGURED",
+        }) from None
 
 
 @app.post("/api/v1/noon/content/products/status", dependencies=[Depends(require_admin)])
