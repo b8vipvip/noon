@@ -2112,10 +2112,30 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
         FbnGrnBatch.plan_id == plan_id).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
     prior_return_submissions = db.scalars(select(FbnRejectedReturnSubmission).where(
         FbnRejectedReturnSubmission.plan_id == plan_id)).all()
-    if grn_batches and any(row.grn_batch_ref is None for row in prior_return_submissions):
+    prior_return_movements = db.scalars(select(InventoryMovement).where(
+        InventoryMovement.reference_type == "fbn_inbound_plan",
+        InventoryMovement.reference_id == plan_id,
+        InventoryMovement.movement_type == "fbn_rejected_return"
+    )).all()
+    known_return_refs = {row.return_ref for row in prior_return_submissions}
+    legacy_movement_without_batch_header = False
+    prefix = f"fbn-rejected-return:{plan_id}:"
+    for movement in prior_return_movements:
+        key = movement.idempotency_key or ""
+        if not key.startswith(prefix):
+            legacy_movement_without_batch_header = True
+            break
+        return_ref = key[len(prefix):].rsplit(":", 1)[0]
+        if return_ref not in known_return_refs:
+            legacy_movement_without_batch_header = True
+            break
+    if grn_batches and (
+        any(row.grn_batch_ref is None for row in prior_return_submissions)
+        or legacy_movement_without_batch_header
+    ):
         raise HTTPException(status_code=409, detail={
             "code": "FBN_REJECTED_RETURN_LEGACY_LINKAGE_AMBIGUOUS",
-            "message": "该计划存在未关联 GRN 批次的历史退回记录，无法安全推断其所属批次；请先人工核对"
+            "message": "该计划存在未关联 GRN 批次的历史退回流水，无法安全推断其所属批次；请先人工核对"
         })
     if grn_batches and not body.grn_batch_ref:
         raise HTTPException(status_code=409, detail="该计划使用分批 GRN；拒收退回必须关联实际 GRN 批次")
