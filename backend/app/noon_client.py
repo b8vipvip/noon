@@ -153,21 +153,31 @@ def test_connection() -> dict:
     return {"authenticated": True, "project_code": project_code, "identity": identity}
 
 
-def list_warehouses(fulfillment_system_code: str | None = None) -> dict:
+def list_warehouses(
+    fulfillment_system_code: str | None = None, next_token: str | None = None
+) -> dict:
     opener, _ = authenticated_session()
-    payload = {"next_token": "", "filters": {}}
+    payload = {"next_token": next_token or "", "filters": {}}
     if fulfillment_system_code:
         payload["filters"]["fulfillment_system_code"] = fulfillment_system_code
-    warehouses, next_token, pages = [], "", 0
+    warehouses, cursor, pages = [], payload["next_token"], 0
     while pages < 10:
-        payload["next_token"] = next_token
+        payload["next_token"] = cursor
         _, result = _request(opener, "POST", "/warehouse-platform/v1/warehouses/list", payload)
-        warehouses.extend(result.get("warehouses", []))
-        next_token = result.get("next_token") or ""
+        page = result.get("warehouses", [])
+        if not isinstance(page, list) or any(not isinstance(item, dict) for item in page):
+            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Warehouse API 未返回有效仓库列表")
+        warehouses.extend(page)
+        cursor = result.get("next_token") or ""
+        if not isinstance(cursor, str):
+            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Warehouse API 返回了无效分页游标")
         pages += 1
-        if not next_token:
+        if not cursor:
             break
-    return {"warehouses": warehouses, "pages": pages, "has_more": bool(next_token)}
+    return {
+        "warehouses": warehouses, "pages": pages,
+        "has_more": bool(cursor), "next_token": cursor or None,
+    }
 
 
 def batch_get_pricing(items: list[dict]) -> dict:

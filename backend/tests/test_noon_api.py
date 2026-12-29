@@ -382,3 +382,23 @@ def test_content_product_explicit_noon_rejection_releases_claim_for_correction(c
     assert second.status_code == 200
     assert second.json()["sku_parent"] == "PARENT-AFTER-REJECTION"
     assert len(calls) == 2
+
+
+def test_noon_warehouse_list_passes_cursor_and_requires_admin(client, monkeypatch):
+    from app import main
+    calls = []
+    monkeypatch.setattr(main, "list_warehouses", lambda system, cursor: calls.append(
+        (system, cursor)) or {
+            "warehouses": [{"warehouse_code": "KSA-FBN-01"}],
+            "pages": 1, "has_more": True, "next_token": "CURSOR-NEXT",
+        })
+    payload = {"fulfillment_system_code": "FBN", "next_token": "CURSOR-CURRENT"}
+    assert client.post("/api/v1/noon/warehouses/list", json=payload).status_code == 401
+    response = client.post("/api/v1/noon/warehouses/list",
+        headers=admin_headers(), json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["next_token"] == "CURSOR-NEXT"
+    assert calls == [("FBN", "CURSOR-CURRENT")]
+    invalid = client.post("/api/v1/noon/warehouses/list",
+        headers=admin_headers(), json={"next_token": "x" * 4097})
+    assert invalid.status_code == 422

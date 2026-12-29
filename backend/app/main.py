@@ -1509,6 +1509,7 @@ def receive_purchase_order(order_id: int, body: PurchaseReceipt,
 # Noon service-account credentials are encrypted at rest and never returned by API.
 class NoonWarehouseQuery(BaseModel):
     fulfillment_system_code: str | None = Field(default=None, max_length=128)
+    next_token: str | None = Field(default=None, max_length=4096)
 
 
 @app.get("/api/v1/noon/credentials", dependencies=[Depends(require_admin)])
@@ -1542,7 +1543,7 @@ def noon_test_connection():
 @app.post("/api/v1/noon/warehouses/list", dependencies=[Depends(require_admin)])
 def noon_list_warehouses(body: NoonWarehouseQuery):
     try:
-        return list_warehouses(body.fulfillment_system_code)
+        return list_warehouses(body.fulfillment_system_code, body.next_token)
     except NoonApiError as exc:
         status = 503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from None
