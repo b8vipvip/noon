@@ -4679,6 +4679,91 @@ def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db))
     }
 
 
+@app.get("/api/v1/reports/fbn-dispatch-grn-reconciliation.csv",
+          dependencies=[Depends(require_admin)])
+def export_fbn_dispatch_grn_reconciliation_csv(
+    plan_id: int | None = None, country: str | None = None,
+    product_id: int | None = None, db: Session = Depends(get_db)
+):
+    """Export one row per dispatch-batch/SKU reconciliation without mutating source ledgers."""
+    for value, name in ((plan_id, "plan_id"), (product_id, "product_id")):
+        if value is not None and value < 1:
+            raise HTTPException(status_code=422, detail=f"{name} 必须为正整数")
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if plan_id is not None:
+        selected = db.get(FbnInboundPlan, plan_id)
+        if selected is None:
+            raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+        if country is not None and selected.country != country:
+            raise HTTPException(status_code=422, detail="plan_id 与 country 不匹配")
+    query = select(FbnInboundPlan)
+    if plan_id is not None:
+        query = query.where(FbnInboundPlan.id == plan_id)
+    if country is not None:
+        query = query.where(FbnInboundPlan.country == country)
+    plans = db.scalars(query.order_by(
+        FbnInboundPlan.created_at.desc(), FbnInboundPlan.id.desc()
+    )).all()
+    rows = []
+    columns = [
+        "row_type", "plan_id", "plan_no", "country", "plan_status",
+        "dispatch_batch_ref", "carrier_name", "tracking_number", "handed_over_at",
+        "evidence_ref", "product_id", "sku", "dispatched_quantity",
+        "short_shipment_quantity", "lost_in_transit_quantity",
+        "damaged_in_transit_quantity", "delivery_delay_events",
+        "expected_delivery_quantity", "grn_accepted_quantity",
+        "grn_rejected_quantity", "grn_unidentified_quantity",
+        "grn_accounted_quantity", "grn_vs_expected_delta", "reconciliation_status",
+        "unallocated_exception_event_count", "unallocated_exception_quantity",
+    ]
+    for plan in plans:
+        report = get_fbn_dispatch_reconciliation(plan.id, db)
+        if report.get("recorded") is False:
+            continue
+        for batch in report.get("batch_reconciliation", []):
+            for line in batch.get("lines", []):
+                if product_id is not None and product_id != line["product_id"]:
+                    continue
+                rows.append([
+                    "dispatch_batch_sku", plan.id, plan.plan_no, plan.country, plan.status,
+                    batch["batch_ref"], batch["carrier_name"], batch["tracking_number"],
+                    batch["handed_over_at"], batch["evidence_ref"],
+                    line["product_id"], line["sku"], line["dispatched_quantity"],
+                    line["short_shipment_quantity"], line["lost_in_transit_quantity"],
+                    line["damaged_in_transit_quantity"], line["delivery_delay_events"],
+                    line["expected_delivery_quantity"], line["grn_accepted_quantity"],
+                    line["grn_rejected_quantity"], line["grn_unidentified_quantity"],
+                    line["grn_accounted_quantity"], line["grn_vs_expected_delta"],
+                    line["status"], "", "",
+                ])
+        # Legacy one-time handovers have no batch ledger; export their plan/SKU grain once.
+        if not report.get("batch_reconciliation"):
+            for line in report.get("lines", []):
+                if product_id is not None and product_id != line["product_id"]:
+                    continue
+                rows.append([
+                    "single_handover_sku", plan.id, plan.plan_no, plan.country, plan.status,
+                    report.get("handover_ref", ""), report.get("carrier_name", ""),
+                    report.get("tracking_number", ""), "", "",
+                    line["product_id"], line.get("sku", ""), line["handover_quantity"],
+                    "", "", line["reported_damaged_quantity"], "",
+                    line["expected_delivery_after_exceptions"], "", "", "",
+                    line["grn_accounted_quantity"], line["grn_vs_expected_delivery_delta"],
+                    line["status"], "", "",
+                ])
+        unallocated_count = int(report.get("unallocated_exception_event_count", 0))
+        unallocated_quantity = int(report.get("unallocated_exception_quantity", 0))
+        if unallocated_count:
+            rows.append([
+                "unallocated_exception_summary", plan.id, plan.plan_no, plan.country,
+                plan.status, "", "", "", "", "", "", "", "", "", "", "", "", "",
+                "", "", "", "", "", "requires_manual_batch_linkage",
+                unallocated_count, unallocated_quantity,
+            ])
+    return _csv_download("noon-fbn-dispatch-grn-reconciliation.csv", columns, rows)
+
+
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/transition", dependencies=[Depends(require_admin)])
 def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db: Session = Depends(get_db)):
     plan = db.get(FbnInboundPlan, plan_id)
