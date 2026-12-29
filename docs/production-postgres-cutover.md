@@ -16,7 +16,7 @@
 
 `backend/scripts/migrate_sqlite_to_postgres.py`：
 
-1. 对在线 SQLite 使用 SQLite backup API 创建独立、一致性备份；不直接从持续写入的源文件复制表。
+1. 对在线 SQLite 使用 SQLite backup API 创建独立、一致性备份；不直接从持续写入的源文件复制表。备份目录权限收紧为 0700，备份文件固定为 0600，不继承源数据库可能过宽的权限。
 2. 备份执行 `PRAGMA quick_check`，并在复制前检查外键、拒绝未迁移的 SQLite view/trigger。
 3. 按外键依赖顺序创建表和复制数据，使用有界批次流式处理。
 4. 按主键顺序对每张表计算 SHA-256，目标复制后逐表比对行数和摘要；不匹配时事务回滚。
