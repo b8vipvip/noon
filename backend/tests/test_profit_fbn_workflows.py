@@ -3286,3 +3286,88 @@ def test_grn_dispatch_batch_reference_migration_adds_column_to_existing_table():
         assert "dispatch_batch_ref" in columns
         assert "ix_fbn_grn_batches_dispatch_batch_ref" in indexes
     engine.dispose()
+
+
+def test_fbn_dispatch_reconciliation_reports_partial_and_per_batch_grn_variances(client):
+    product = make_product(client, "FBN-BATCH-RECONCILIATION-SKU")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-BATCH-RECONCILIATION-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-BATCH-RECONCILIATION-001",
+        "lines": [{"product_id": product["id"], "quantity": 5}],
+    }).json()
+    for status, extra in [
+        ("ready_for_seller_lab", {}),
+        ("seller_lab_created", {
+            "seller_lab_asn_ref": "ASN-BATCH-RECONCILIATION-001",
+            "seller_lab_asn_evidence_ref": "seller-lab/ASN-BATCH-RECONCILIATION-001.png",
+        }),
+    ]:
+        moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert moved.status_code == 200, moved.text
+
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json={
+            "batch_ref": "DISPATCH-RECON-001", "carrier_name": "Carrier A",
+            "tracking_number": "TRACK-RECON-A",
+            "handed_over_at": "2026-12-29T10:00:00+08:00",
+            "evidence_ref": "proofs/dispatch-recon-a.png",
+            "lines": [{"product_id": product["id"], "quantity": 2}],
+        })
+    assert first.status_code == 201, first.text
+    exception = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={
+            "exception_ref": "EXC-RECON-SHORT-001", "product_id": product["id"],
+            "dispatch_batch_ref": "DISPATCH-RECON-001",
+            "exception_type": "short_shipment", "quantity": 1,
+            "occurred_at": "2026-12-29T10:30:00+08:00",
+            "evidence_ref": "proofs/short-recon-a.png",
+        })
+    assert exception.status_code == 201, exception.text
+
+    partial = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-reconciliation",
+        headers=headers())
+    assert partial.status_code == 200
+    assert partial.json()["handover_complete"] is False
+    first_line = partial.json()["batch_reconciliation"][0]["lines"][0]
+    assert first_line["dispatched_quantity"] == 2
+    assert first_line["expected_delivery_quantity"] == 1
+    assert first_line["grn_accounted_quantity"] is None
+    assert first_line["status"] == "awaiting_grn"
+
+    second = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json={
+            "batch_ref": "DISPATCH-RECON-002", "carrier_name": "Carrier B",
+            "tracking_number": "TRACK-RECON-B",
+            "handed_over_at": "2026-12-29T11:00:00+08:00",
+            "evidence_ref": "proofs/dispatch-recon-b.png",
+            "lines": [{"product_id": product["id"], "quantity": 3}],
+        })
+    assert second.status_code == 201, second.text
+    assert second.json()["complete"] is True
+    for status in ("handed_over", "receiving"):
+        moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status})
+        assert moved.status_code == 200, moved.text
+
+    for grn_ref, dispatch_ref, quantity in [
+        ("GRN-RECON-001", "DISPATCH-RECON-001", 1),
+        ("GRN-RECON-002", "DISPATCH-RECON-002", 3),
+    ]:
+        receipt = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+            headers=headers(), json={
+                "batch_ref": grn_ref, "dispatch_batch_ref": dispatch_ref,
+                "lines": [{"product_id": product["id"], "accepted_quantity": quantity,
+                           "rejected_quantity": 0, "unidentified_quantity": 0}],
+            })
+        assert receipt.status_code == 201, receipt.text
+
+    reconciled = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-reconciliation",
+        headers=headers())
+    assert reconciled.status_code == 200
+    by_batch = {row["batch_ref"]: row for row in reconciled.json()["batch_reconciliation"]}
+    assert by_batch["DISPATCH-RECON-001"]["lines"][0]["grn_vs_expected_delta"] == 0
+    assert by_batch["DISPATCH-RECON-001"]["lines"][0]["status"] == "matched"
+    assert by_batch["DISPATCH-RECON-002"]["lines"][0]["grn_vs_expected_delta"] == 0
+    assert by_batch["DISPATCH-RECON-002"]["lines"][0]["status"] == "matched"
+    assert reconciled.json()["unallocated_exception_event_count"] == 0
