@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1883,6 +1883,7 @@ class FbnProcurementSourceCreate(BaseModel):
 class FbnInboundPlanTransition(BaseModel):
     status: str = Field(pattern=r"^(ready_for_seller_lab|seller_lab_created|handed_over|receiving|grn_completed|cancelled)$")
     seller_lab_asn_ref: str | None = Field(default=None, max_length=128)
+    seller_lab_asn_evidence_ref: str | None = Field(default=None, min_length=3, max_length=500)
     notes: str | None = Field(default=None, max_length=1000)
 
 class FbnDispatchHandoverCreate(BaseModel):
@@ -3227,6 +3228,26 @@ def _fbn_dispatch_handover_dict(db: Session, record: FbnDispatchHandover) -> dic
     }
 
 
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/seller-lab-asn", dependencies=[Depends(require_admin)])
+def get_fbn_seller_lab_asn_evidence(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    record = db.scalar(select(FbnSellerLabAsnEvidence).where(
+        FbnSellerLabAsnEvidence.plan_id == plan_id))
+    if record is None:
+        return {"plan_id": plan_id, "recorded": False,
+                "data_boundary": "No local Seller Lab ASN evidence reference has been recorded"}
+    return {
+        "plan_id": plan_id, "plan_no": plan.plan_no,
+        "seller_lab_asn_ref": record.seller_lab_asn_ref,
+        "evidence_ref": record.evidence_ref,
+        "manifest": json.loads(record.manifest_json),
+        "created_at": record.created_at,
+        "data_boundary": "Operator-entered Seller Lab ASN and external evidence reference; not independently verified against Noon"
+    }
+
+
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-handover", status_code=201,
           dependencies=[Depends(require_admin)])
 def create_fbn_dispatch_handover(plan_id: int, body: FbnDispatchHandoverCreate,
@@ -3521,8 +3542,18 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
                 "code": "FBN_PLAN_NOT_READY", "message": "入仓计划未通过本地预检",
                 "issues": readiness["issues"]
             })
-    if body.status == "seller_lab_created" and not (body.seller_lab_asn_ref or "").strip():
-        raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
+    if body.status == "seller_lab_created":
+        if not (body.seller_lab_asn_ref or "").strip():
+            raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写真实 ASN 编号")
+        if not (body.seller_lab_asn_evidence_ref or "").strip():
+            raise HTTPException(status_code=422, detail="登记 Seller Lab ASN 时必须填写外部凭证引用（文件编号/截图存档引用）")
+        asn_owner = db.scalar(select(FbnSellerLabAsnEvidence).where(
+            FbnSellerLabAsnEvidence.seller_lab_asn_ref == body.seller_lab_asn_ref.strip()))
+        if asn_owner is not None and asn_owner.plan_id != plan_id:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_SELLER_LAB_ASN_REF_CONFLICT",
+                "message": "该 Seller Lab ASN 编号已关联其他入仓计划"
+            })
     if body.status == "grn_completed":
         coverage = _fbn_grn_sku_coverage(db, plan_id)
         if not coverage["has_rows"] or not coverage["expected_product_ids"]:
@@ -3580,6 +3611,37 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
                     "reserved_by_other_plans": int(reserved_elsewhere),
                     "available": available, "required": line.quantity
                 })
+    if body.status == "seller_lab_created":
+        asn_lines = db.scalars(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan_id).order_by(FbnInboundPlanLine.product_id)).all()
+        if not asn_lines:
+            raise HTTPException(status_code=409, detail="空入仓计划不能登记 Seller Lab ASN")
+        manifest = []
+        for line in asn_lines:
+            product = db.get(Product, line.product_id)
+            manifest.append({
+                "product_id": line.product_id,
+                "sku": product.sku if product else str(line.product_id),
+                "planned_quantity": line.quantity,
+            })
+        asn_payload = {
+            "seller_lab_asn_ref": body.seller_lab_asn_ref.strip(),
+            "evidence_ref": body.seller_lab_asn_evidence_ref.strip(),
+        }
+        asn_canonical = json.dumps(asn_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        db.add(FbnSellerLabAsnEvidence(
+            plan_id=plan_id, seller_lab_asn_ref=body.seller_lab_asn_ref.strip(),
+            evidence_ref=body.seller_lab_asn_evidence_ref.strip(),
+            manifest_json=json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            payload_json=asn_canonical,
+        ))
+        audit(db, None, "fbn.seller_lab_asn.evidence_recorded", before, before, {
+            "plan_id": plan_id, "plan_no": plan.plan_no,
+            "seller_lab_asn_ref": body.seller_lab_asn_ref.strip(),
+            "evidence_ref": body.seller_lab_asn_evidence_ref.strip(),
+            "sku_count": len(manifest),
+            "total_units": sum(row["planned_quantity"] for row in manifest),
+        })
     changed = db.execute(update(FbnInboundPlan).where(
         FbnInboundPlan.id == plan_id, FbnInboundPlan.status == before
     ).values(status=body.status,
@@ -3605,7 +3667,14 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
         "plan_id": plan.id, "plan_no": plan.plan_no,
         "seller_lab_asn_ref": plan.seller_lab_asn_ref
     })
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_TRANSITION_LEDGER_CONFLICT",
+            "message": "入仓状态或凭证记录发生并发冲突，请刷新后核对原始记录"
+        })
     db.refresh(plan)
     return _fbn_plan_dict(db, plan)
 
