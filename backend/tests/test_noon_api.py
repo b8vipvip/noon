@@ -265,3 +265,120 @@ def test_noon_product_image_upload_enforces_size_limit(client, monkeypatch, tmp_
     response = client.post("/api/v1/noon/product-images", headers=admin_headers(),
                            files={"file": ("large.png", oversized, "image/png")})
     assert response.status_code == 413
+
+
+def test_content_product_timeout_keeps_durable_claim_and_blocks_duplicate_create(client, monkeypatch):
+    from app import main
+    calls = []
+    def timeout_after_dispatch(payload):
+        calls.append(payload)
+        raise main.NoonApiError("UPSTREAM_UNAVAILABLE", "Noon request timed out; outcome unknown")
+    monkeypatch.setattr(main, "upsert_content_product", timeout_after_dispatch)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-TIMEOUT-001"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/timeout.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [
+            {"value": "Shemagh", "language": "LANGUAGE_EN"}
+        ]}},
+    }
+    first = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert first.status_code == 503
+    assert first.json()["detail"]["submission_state"] == "unknown"
+    assert first.json()["detail"]["retry_safe"] is False
+
+    second = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert second.status_code == 409
+    assert second.json()["detail"]["code"] == "PARTNER_SKU_SUBMISSION_IN_PROGRESS_OR_UNKNOWN"
+    assert len(calls) == 1
+
+
+def test_content_product_local_validation_failure_releases_claim_for_corrected_retry(client, monkeypatch):
+    from app import main
+    calls = []
+    def reject_then_accept(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            raise main.NoonApiError("INVALID_PRODUCT", "商品主图资料无效")
+        return {
+            "sku_parent": "PARENT-CORRECTED",
+            "variants": [],
+            "status": {"status_id": 0, "status_code": "OK"},
+        }
+    monkeypatch.setattr(main, "upsert_content_product", reject_then_accept)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-RETRY-001"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/retry.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [
+            {"value": "Shemagh", "language": "LANGUAGE_EN"}
+        ]}},
+    }
+    first = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert first.status_code == 422
+    assert first.json()["detail"]["submission_state"] == "rejected"
+    assert first.json()["detail"]["retry_safe"] is True
+
+    second = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert second.status_code == 200
+    assert second.json()["sku_parent"] == "PARENT-CORRECTED"
+    assert len(calls) == 2
+
+
+def test_content_product_submission_claims_expose_unknown_outcome_for_reconciliation(client, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "upsert_content_product", lambda payload: (
+        (_ for _ in ()).throw(main.NoonApiError("UPSTREAM_UNAVAILABLE", "response lost"))
+    ))
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-CLAIM-QUEUE"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/claim.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [
+            {"value": "Shemagh", "language": "LANGUAGE_EN"}
+        ]}},
+    }
+    response = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert response.status_code == 503
+    queue = client.get("/api/v1/noon/content/products/submission-claims", headers=admin_headers())
+    assert queue.status_code == 200
+    claim = next(row for row in queue.json()["claims"]
+                 if row["partner_sku"] == "NB-SHEMAGH-CLAIM-QUEUE")
+    assert claim["status"] == "unknown"
+    assert claim["sku_parent"] is None
+    assert claim["last_error"] == "response lost"
+
+
+def test_content_product_explicit_noon_rejection_releases_claim_for_correction(client, monkeypatch):
+    from app import main
+    calls = []
+    def reject_then_accept(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            raise main.NoonApiError("CONTENT_SUBMISSION_REJECTED", "Noon rejected required content")
+        return {
+            "sku_parent": "PARENT-AFTER-REJECTION",
+            "variants": [],
+            "status": {"status_id": 0, "status_code": "OK"},
+        }
+    monkeypatch.setattr(main, "upsert_content_product", reject_then_accept)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-REJECT-001"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/rejected.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [
+            {"value": "Shemagh", "language": "LANGUAGE_EN"}
+        ]}},
+    }
+    first = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert first.status_code == 502
+    assert first.json()["detail"]["submission_state"] == "rejected"
+    assert first.json()["detail"]["retry_safe"] is True
+    second = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert second.status_code == 200
+    assert second.json()["sku_parent"] == "PARENT-AFTER-REJECTION"
+    assert len(calls) == 2

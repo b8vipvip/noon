@@ -39,6 +39,18 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class NoonContentSubmissionClaim(Base):
+    """Durable per-SKU claim preventing duplicate Noon product creation after timeouts."""
+    __tablename__ = "noon_content_submission_claims"
+    partner_sku: Mapped[str] = mapped_column(String(128), primary_key=True)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending", index=True)
+    sku_parent: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
 class TaskLog(Base):
     __tablename__ = "task_logs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
