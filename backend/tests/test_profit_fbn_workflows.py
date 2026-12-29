@@ -2553,3 +2553,62 @@ def test_fbn_procurement_trace_summary_reports_partial_source_coverage(client):
     assert summary["planned_quantity"] == 10
     assert summary["mapped_quantity"] == 6
     assert summary["unmapped_quantity"] == 4
+
+
+def test_fbn_procurement_trace_exposes_po_landed_cost_allocation_evidence(client):
+    product = make_product(client, "FBN-COST-EVIDENCE-SKU")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "FBN cost evidence supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "FBN-COST-EVIDENCE-PO", "supplier_id": supplier["id"],
+        "currency": "CNY",
+        "lines": [{"product_id": product["id"], "quantity": 5, "unit_cost": "10.00"}],
+    }).json()
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
+        headers=headers()).status_code == 200
+    po_line_id = order["lines"][0]["id"]
+    received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "FBN-COST-EVIDENCE-RECEIPT"},
+        json={"lines": [{"purchase_order_line_id": po_line_id, "quantity": 4}]})
+    assert received.status_code == 200, received.text
+    allocation = client.post(
+        f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
+        headers=headers(), json={
+            "allocation_ref": "FBN-COST-EVIDENCE-ALLOC",
+            "allocation_basis": "quantity",
+            "shipping_cost": "4.00", "customs_cost": "2.00", "handling_cost": "2.00",
+            "lines": [{"purchase_order_line_id": po_line_id, "quantity": 2}],
+        })
+    assert allocation.status_code == 201, allocation.text
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-COST-EVIDENCE-PLAN",
+        "lines": [{"product_id": product["id"], "quantity": 3}],
+    }).json()
+    mapped = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-sources",
+        headers=headers(), json={"source_ref": "FBN-COST-EVIDENCE-BATCH", "lines": [{
+            "inbound_plan_line_id": plan["lines"][0]["id"],
+            "purchase_order_line_id": po_line_id, "quantity": 3,
+        }]})
+    assert mapped.status_code == 200, mapped.text
+    trace = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-grn-trace",
+        headers=headers())
+    assert trace.status_code == 200, trace.text
+    source = trace.json()["lines"][0]["procurement_sources"][0]
+    assert source["landed_cost_allocation_scope"] == "purchase_order_line"
+    assert source["landed_costed_quantity"] == 2
+    assert source["unlanded_received_quantity"] == 2
+    assert source["landed_cost_allocations"] == [{
+        "allocation_ref": "FBN-COST-EVIDENCE-ALLOC",
+        "currency": "CNY",
+        "allocation_basis": "quantity",
+        "quantity": 2,
+        "purchase_unit_cost": "10.0000",
+        "allocated_shipping": "4.00",
+        "allocated_customs": "2.00",
+        "allocated_handling": "2.00",
+        "landed_total": "28.00",
+        "landed_unit_cost": "14.0000",
+    }]
