@@ -3145,7 +3145,13 @@ def export_fbn_warehouse_snapshot_exception_reviews_csv(
     if product_id is not None:
         query = query.where(FbnWarehouseSnapshotExceptionEvent.product_id == product_id)
     if sku is not None:
-        query = query.where(func.lower(Product.sku) == sku.lower())
+        sku_product_id = _resolve_fbn_sku_code_product_id(db, sku)
+        if sku_product_id is None:
+            query = query.where(Product.id == -1)
+        elif product_id is not None and product_id != sku_product_id:
+            raise HTTPException(status_code=422, detail="sku 与 product_id 不匹配")
+        else:
+            query = query.where(FbnWarehouseSnapshotExceptionEvent.product_id == sku_product_id)
     records = db.execute(query.order_by(
         FbnWarehouseSnapshot.country, FbnWarehouseSnapshot.as_of,
         FbnWarehouseSnapshot.id, FbnWarehouseSnapshotExceptionEvent.created_at,
@@ -4702,7 +4708,7 @@ def export_fbn_dispatch_grn_reconciliation_csv(
         sku = sku.strip()
         if not sku or len(sku) > 128:
             raise HTTPException(status_code=422, detail="sku 必须为 1–128 个字符")
-        sku_product_id = db.scalar(select(Product.id).where(func.lower(Product.sku) == sku.lower()))
+        sku_product_id = _resolve_fbn_sku_code_product_id(db, sku)
         if sku_product_id is None:
             product_id = -1
         elif product_id is not None and product_id != sku_product_id:
@@ -5820,6 +5826,18 @@ def refresh_noon_report_export(export_code: str, db: Session = Depends(get_db)):
     }
 
 
+def _resolve_fbn_sku_code_product_id(db: Session, sku: str) -> int | None:
+    matches = db.scalars(select(Product.id).where(
+        func.lower(Product.sku) == sku.lower()
+    ).order_by(Product.id).limit(2)).all()
+    if len(matches) > 1:
+        raise HTTPException(status_code=409, detail={
+            "code": "SKU_CODE_AMBIGUOUS",
+            "message": "存在大小写不同但折叠后相同的 SKU 编码，请使用商品 ID 处理或先修正 SKU 主档",
+        })
+    return matches[0] if matches else None
+
+
 @app.get("/api/v1/fbn/warehouse-snapshot-exceptions", dependencies=[Depends(require_admin)])
 def list_fbn_warehouse_snapshot_exception_queue(
     country: str | None = None, review_status: str = "unreviewed",
@@ -5839,7 +5857,7 @@ def list_fbn_warehouse_snapshot_exception_queue(
         sku = sku.strip()
         if not sku or len(sku) > 128:
             raise HTTPException(status_code=422, detail="sku 必须为 1–128 个字符")
-        sku_product_id = db.scalar(select(Product.id).where(func.lower(Product.sku) == sku.lower()))
+        sku_product_id = _resolve_fbn_sku_code_product_id(db, sku)
         if sku_product_id is None:
             product_id = -1
         elif product_id is not None and product_id != sku_product_id:
