@@ -417,21 +417,23 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - CSV stores the exception JSON only on the plan-line summary row, preserving the one-row-per-source grain and avoiding duplicated quantities in spreadsheet aggregates.
 
 
-### Product listing local-data readiness audit
-- `GET /api/v1/products/listing-readiness?country=sa|ae` returns read-only completeness checks for the current product master. Optional `product_id` and `limit` narrow the result.
+### Product listing-local-data and internal-review readiness
+- `GET /api/v1/products/listing-readiness?country=sa|ae` is an authenticated, read-only local readiness audit. Optional `product_id` and `limit` narrow the result.
 - Required local fields checked: category, material, size/specification, color/pattern, PBarcode, length, width, height and weight. The response includes missing field keys/labels and aggregate complete/incomplete counts.
 - `local_data_status=complete` means only that these local fields are populated. It is not Noon listing approval or platform compliance certification.
-- The current product master does not track image assets, official category IDs, or market-specific attribute schemas. The endpoint explicitly returns those as untracked/manual-confirmation/not-verified rather than inferring compliance.
-- The endpoint is authenticated and read-only; it creates no draft listing and performs no Noon API write.
+- `localized_content_coverage` separates `missing_languages` from `review_required_languages`, and returns `reviewed_languages`, `internal_review_complete`, and `platform_approval_status=not_verified`. Aggregate summary fields include locale-copy coverage, internal-review-complete products and products with pending internal review.
+- Image asset counts are reported separately; `image_assets_verified=false` remains explicit because the service does not fetch or inspect the actual image. Official category mapping and platform compliance remain manual/not verified.
+- The endpoint creates no draft listing and performs no Noon API write.
 
 
-### Localized product copy drafts
+### Localized product copy and manual-review workflow
 - `GET /api/v1/products/{product_id}/localized-content` lists locally maintained market/language copy for a product.
 - `PUT /api/v1/products/{product_id}/localized-content` creates or revises a draft for KSA/UAE and English/Arabic. Each locale pair is unique per SKU; updates increment a revision and return to `draft`.
-- Title, description and up to five distinct bullet points are stored separately from the canonical product master. Writes are admin-authenticated and recorded in the audit log.
-- Listing-readiness now reports English/Arabic locale coverage for the requested market.
-- These records are local content drafts only. They are not translated or approved automatically, do not prove Arabic linguistic quality or platform compliance, and are never submitted to Noon by these endpoints.
-- The table is additive and is created by the existing SQLAlchemy metadata initialization; no existing product rows are rewritten.
+- Request fields: `country` (`sa|ae`), `language` (`en|ar`), `title` (2–180 characters), `description` (10–5000 characters), and up to five distinct `bullet_points` (each 1–300 characters).
+- `POST /api/v1/products/{product_id}/localized-content/{content_id}/review` records an explicit admin-authenticated internal human review of the exact locale record belonging to that product. It is idempotent and append-audited; the response status becomes `reviewed`.
+- Any subsequent `PUT` update increments the revision and resets the locale to `draft`, requiring another human review.
+- The response field `platform_submission_status` remains `not_submitted`. Internal review is not Noon approval, compliance clearance, Arabic linguistic verification or listing publication. These endpoints never submit content to Noon.
+- The localized-content table is additive and is created by the existing SQLAlchemy metadata initialization; no existing product rows are rewritten.
 
 
 ### Product image asset registry
