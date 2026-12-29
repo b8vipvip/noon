@@ -2990,3 +2990,103 @@ def test_fbn_incremental_grn_batches_are_append_only_bounded_and_finalize_aggreg
         f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
         headers=headers(), json={"status": "grn_completed"})
     assert finalized.status_code == 200, finalized.text
+
+
+
+def test_fbn_incremental_dispatch_batches_are_append_only_and_deduct_stock_once(client):
+    product_a = make_product(client, "FBN-DISPATCH-BATCH-A")
+    product_b = make_product(client, "FBN-DISPATCH-BATCH-B")
+    _seed_fbn_inventory(client, product_a["id"], 5, "FBN-DISPATCH-BATCH-STOCK-A")
+    _seed_fbn_inventory(client, product_b["id"], 3, "FBN-DISPATCH-BATCH-STOCK-B")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-DISPATCH-BATCH-001",
+        "lines": [
+            {"product_id": product_a["id"], "quantity": 5},
+            {"product_id": product_b["id"], "quantity": 3},
+        ],
+    }).json()
+    for status, extra in [
+        ("ready_for_seller_lab", {}),
+        ("seller_lab_created", {
+            "seller_lab_asn_ref": "ASN-DISPATCH-BATCH-001",
+            "seller_lab_asn_evidence_ref": "seller-lab/ASN-DISPATCH-BATCH-001.png",
+        }),
+    ]:
+        moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert moved.status_code == 200, moved.text
+
+    first_payload = {
+        "batch_ref": "DISPATCH-BATCH-001", "carrier_name": "Carrier A",
+        "tracking_number": "TRACK-A", "handed_over_at": "2026-12-29T10:00:00+08:00",
+        "evidence_ref": "proofs/dispatch-a.png",
+        "lines": [{"product_id": product_a["id"], "quantity": 2},
+                  {"product_id": product_b["id"], "quantity": 1}],
+    }
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json=first_payload)
+    assert first.status_code == 201, first.text
+    assert first.json()["complete"] is False
+    assert first.json()["totals"] == {"planned": 8, "handed_over": 3, "remaining": 5}
+    replay = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json=first_payload)
+    assert replay.status_code == 200
+    assert replay.json()["already_recorded"] is True
+    conflict = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json={**first_payload, "lines": [
+            {"product_id": product_a["id"], "quantity": 1},
+            {"product_id": product_b["id"], "quantity": 2},
+        ]})
+    assert conflict.status_code == 409
+    exceeded = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json={
+            "batch_ref": "DISPATCH-BATCH-OVER", "carrier_name": "Carrier A",
+            "tracking_number": "TRACK-A", "handed_over_at": "2026-12-29T11:00:00+08:00",
+            "evidence_ref": "proofs/dispatch-over.png",
+            "lines": [{"product_id": product_a["id"], "quantity": 4}],
+        })
+    assert exceeded.status_code == 409
+    movements = client.get("/api/v1/inventory/movements", headers=headers(),
+        params={"product_id": product_a["id"]}).json()["items"]
+    assert not any(row["movement_type"] == "fbn_handover" for row in movements)
+
+    second_payload = {
+        "batch_ref": "DISPATCH-BATCH-002", "carrier_name": "Carrier B",
+        "tracking_number": "TRACK-B", "handed_over_at": "2026-12-29T11:00:00+08:00",
+        "evidence_ref": "proofs/dispatch-b.png",
+        "lines": [{"product_id": product_a["id"], "quantity": 3},
+                  {"product_id": product_b["id"], "quantity": 2}],
+    }
+    second = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json=second_payload)
+    assert second.status_code == 201, second.text
+    assert second.json()["complete"] is True
+    assert second.json()["totals"] == {"planned": 8, "handed_over": 8, "remaining": 0}
+    assert len(second.json()["batches"]) == 2
+    assert second.json()["inventory_mutated"] is False
+
+    handover = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-handover",
+        headers=headers())
+    assert handover.status_code == 200
+    assert handover.json()["handover_ref"] == f"BATCHED-{plan['id']}"
+    moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert moved.status_code == 200, moved.text
+    for product, expected_delta in [(product_a, -5), (product_b, -3)]:
+        rows = client.get("/api/v1/inventory/movements", headers=headers(),
+            params={"product_id": product["id"]}).json()["items"]
+        handovers = [row for row in rows if row["movement_type"] == "fbn_handover"]
+        assert len(handovers) == 1
+        assert handovers[0]["quantity_delta"] == expected_delta
+
+    readback = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers())
+    assert readback.status_code == 200
+    assert readback.json()["complete"] is True
+    legacy_mix = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-handover",
+        headers=headers(), json={
+            "handover_ref": "LEGACY-MIX", "carrier_name": "Carrier",
+            "tracking_number": "TRACK", "handed_over_at": "2026-12-29T12:00:00+08:00",
+            "evidence_ref": "proofs/legacy.png"
+        })
+    assert legacy_mix.status_code == 409
