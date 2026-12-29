@@ -4946,6 +4946,16 @@ def export_fbn_procurement_traceability_csv(
             for item in (json.loads(grn_submission.payload_json).get("lines", [])
                          if grn_submission else [])
         }
+        return_batches = db.scalars(select(FbnRejectedReturnSubmission).where(
+            FbnRejectedReturnSubmission.plan_id == plan.id
+        ).order_by(FbnRejectedReturnSubmission.created_at,
+                   FbnRejectedReturnSubmission.id)).all()
+        dispatch_batch_rows = db.scalars(select(FbnDispatchBatch).where(
+            FbnDispatchBatch.plan_id == plan.id
+        ).order_by(FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+        grn_batch_rows = db.scalars(select(FbnGrnBatch).where(
+            FbnGrnBatch.plan_id == plan.id
+        ).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
         for plan_line in plan_lines:
             product = db.get(Product, plan_line.product_id)
             source_query = select(FbnInboundPlanProcurementSource).where(
@@ -4969,21 +4979,11 @@ def export_fbn_procurement_traceability_csv(
                        FbnGrnUnidentifiedResolution.id)).all()
             returned_quantity = 0
             return_refs = []
-            return_batches = db.scalars(select(FbnRejectedReturnSubmission).where(
-                FbnRejectedReturnSubmission.plan_id == plan.id
-            ).order_by(FbnRejectedReturnSubmission.created_at,
-                       FbnRejectedReturnSubmission.id)).all()
             for batch in return_batches:
                 for returned_line in json.loads(batch.payload_json).get("lines", []):
                     if int(returned_line["product_id"]) == plan_line.product_id:
                         returned_quantity += int(returned_line["quantity"])
                         return_refs.append(batch.return_ref)
-            dispatch_batch_rows = db.scalars(select(FbnDispatchBatch).where(
-                FbnDispatchBatch.plan_id == plan.id
-            ).order_by(FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
-            grn_batch_rows = db.scalars(select(FbnGrnBatch).where(
-                FbnGrnBatch.plan_id == plan.id
-            ).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
             dispatch_trace = []
             for batch in dispatch_batch_rows:
                 payload = json.loads(batch.payload_json)
