@@ -309,7 +309,7 @@ section[id]{scroll-margin-top:22px}
 <label class="small muted" for="fbnQueueCountry">市场</label>
 <select id="fbnQueueCountry"><option value="">全部市场</option><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select>
 <label class="small muted" for="fbnQueueStatus">处理状态</label>
-<select id="fbnQueueStatus"><option value="unreviewed">待处理</option><option value="reviewed">已审阅</option><option value="all">全部异常</option></select>
+<select id="fbnQueueStatus"><option value="open">未解决（含调查中）</option><option value="resolved">已解决</option><option value="unreviewed">尚无处理记录</option><option value="reviewed">已有处理记录</option><option value="all">全部异常</option></select>
 <label class="small muted" for="fbnQueueType">异常类型</label>
 <select id="fbnQueueType"><option value="">全部类型</option><option value="on_hand_decreased">现有库存下降</option><option value="reserved_quantity_increased">预留数量增加</option><option value="damaged_quantity_increased">残损数量增加</option><option value="reserved_plus_damaged_exceeds_on_hand">预留与残损超出现有库存</option></select>
 <button class="secondary" id="fbnQueueRefresh">刷新异常队列</button>
@@ -941,9 +941,9 @@ async function loadFbnSnapshotExceptionQueue(reset=true){
     const stats=result.summary||{};
     if(reset)renderMiniMetrics(summary,[
       {label:"本页异常",value:stats.total??0,hint:"当前页筛选范围"},
-      {label:"待处理",value:stats.unreviewed??0,hint:"尚无处理记录"},
-      {label:"已审阅",value:stats.reviewed??0,hint:"已有追加式处理记录"},
-      {label:"市场数",value:Object.keys(stats.by_market||{}).length,hint:"KSA / UAE"}
+      {label:"未解决",value:stats.open??0,hint:"包含待处理、调查中及已确认"},
+      {label:"已解决",value:stats.resolved??0,hint:"已纠正、接受差异或误报"},
+      {label:"尚无处理记录",value:stats.unreviewed??0,hint:"未登记任何处理事件"}
     ]);
     if(!result.items?.length&&reset){
       const empty=document.createElement("div");empty.className="notice small";
@@ -955,14 +955,17 @@ async function loadFbnSnapshotExceptionQueue(reset=true){
         const title=document.createElement("strong");
         title.textContent=(item.sku||("商品 #"+item.product_id))+" · "+(fbnQueueExceptionLabels[item.exception_type]||item.exception_type);
         const status=document.createElement("span");status.className="status";
-        status.textContent=item.review_status==="reviewed"?"已审阅":"待处理";
+        status.textContent=item.work_status==="resolved"?"已解决":
+          item.review_status==="reviewed"?"未解决 · "+(snapshotOutcomeLabels[item.latest_outcome]||"已有处理记录"):
+          "待处理";
         head.append(title,status);row.append(head);
         const details=document.createElement("div");details.className="small muted";
         details.textContent=(item.country||"").toUpperCase()+" · "+(item.snapshot_ref||("快照 #"+item.snapshot_id))+" · "+new Date(item.snapshot_as_of).toLocaleString();
         row.append(details);
         if(item.review_status==="reviewed"){
           const history=document.createElement("div");history.className="small muted";
-          history.textContent="最新结论："+(snapshotOutcomeLabels[item.latest_outcome]||item.latest_outcome||"已记录")+
+          history.textContent=(item.work_status==="resolved"?"解决结论：":"当前仍未解决，最近处理：")+
+            (snapshotOutcomeLabels[item.latest_outcome]||item.latest_outcome||"已记录")+
             " · 处理事件："+(item.review_event_count||0)+" 条";
           row.append(history);
           for(const event of (item.review_history||[])){
