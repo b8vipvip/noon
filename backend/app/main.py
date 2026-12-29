@@ -987,6 +987,15 @@ def list_product_listing_readiness(
         ("height_cm", "高度(cm)"),
         ("weight_kg", "重量(kg)"),
     )
+    localized_rows = db.scalars(select(ProductLocalizedContent).where(
+        ProductLocalizedContent.product_id.in_([product.id for product in products])
+    )).all() if products else []
+    localized_index = {}
+    for localized in localized_rows:
+        localized_index.setdefault(localized.product_id, []).append({
+            "country": localized.country, "language": localized.language,
+            "status": localized.status, "revision": localized.revision,
+        })
     items = []
     for product in products:
         missing = [
@@ -1004,6 +1013,23 @@ def list_product_listing_readiness(
             "image_assets_status": "not_tracked_by_current_product_master",
             "official_category_mapping_status": "manual_confirmation_required",
             "platform_compliance_status": "not_verified",
+            "localized_content": localized_index.get(product.id, []),
+            "localized_content_coverage": {
+                "required_pairs": [
+                    {"country": country, "language": "en"},
+                    {"country": country, "language": "ar"},
+                ],
+                "present_pairs": [
+                    {"country": row["country"], "language": row["language"]}
+                    for row in localized_index.get(product.id, [])
+                    if row["country"] == country
+                ],
+                "missing_languages": [
+                    language for language in ("en", "ar")
+                    if not any(row["country"] == country and row["language"] == language
+                               for row in localized_index.get(product.id, []))
+                ],
+            },
         })
     complete = sum(1 for item in items if item["local_data_status"] == "complete")
     return {
