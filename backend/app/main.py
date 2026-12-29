@@ -3482,7 +3482,7 @@ def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db))
         "handover_ref": handover.handover_ref, "carrier_name": handover.carrier_name,
         "tracking_number": handover.tracking_number, "manifest": manifest,
         "exception_event_count": len(exceptions),
-        "reported_exception_quantity": sum(exception_by_product.values()),
+        "reported_exception_quantity": sum(short_or_lost_by_product.values()) + sum(damaged_by_product.values()),
         "lines": lines,
         "inventory_mutated": False,
         "data_boundary": "Comparison of locally recorded carrier exceptions against GRN; discrepancies require manual evidence review and do not automatically change stock or GRN"
