@@ -2067,6 +2067,7 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
                 "message": "退回单编号已用于不同 SKU 或数量；原始批次不可覆盖"
             })
         return {"plan_id": plan_id, "return_ref": body.return_ref,
+                "grn_batch_ref": existing_batch.grn_batch_ref,
                 "already_recorded": True, "lines": json.loads(existing_batch.payload_json)["lines"]}
     # Backward compatibility for per-SKU idempotency records created before batch headers existed.
     legacy_prefix = f"fbn-rejected-return:{plan_id}:{body.return_ref}:"
@@ -2109,6 +2110,13 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
     grn_by_product = {row.product_id: row for row in grn_rows}
     grn_batches = db.scalars(select(FbnGrnBatch).where(
         FbnGrnBatch.plan_id == plan_id).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
+    prior_return_submissions = db.scalars(select(FbnRejectedReturnSubmission).where(
+        FbnRejectedReturnSubmission.plan_id == plan_id)).all()
+    if grn_batches and any(row.grn_batch_ref is None for row in prior_return_submissions):
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_REJECTED_RETURN_LEGACY_LINKAGE_AMBIGUOUS",
+            "message": "该计划存在未关联 GRN 批次的历史退回记录，无法安全推断其所属批次；请先人工核对"
+        })
     if grn_batches and not body.grn_batch_ref:
         raise HTTPException(status_code=409, detail="该计划使用分批 GRN；拒收退回必须关联实际 GRN 批次")
     if body.grn_batch_ref and not grn_batches:
@@ -2145,6 +2153,7 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
         if existing_batch.payload_json != canonical_payload:
             raise HTTPException(status_code=409, detail="退回单编号已用于不同 SKU 或数量")
         return {"plan_id": plan_id, "return_ref": body.return_ref,
+                "grn_batch_ref": existing_batch.grn_batch_ref,
                 "already_recorded": True, "lines": json.loads(existing_batch.payload_json)["lines"]}
     prior_returns = db.execute(select(
         InventoryMovement.product_id, func.coalesce(func.sum(InventoryMovement.quantity_delta), 0)
