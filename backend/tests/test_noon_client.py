@@ -408,3 +408,35 @@ def test_list_warehouses_rejects_repeated_pagination_cursor(monkeypatch):
         noon_client.list_warehouses()
     assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
     assert calls == ["", "CURSOR-SAME"]
+
+
+def test_authenticated_session_uses_noon_service_account_jwt_claim_contract(monkeypatch):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("utf-8")
+    monkeypatch.setattr(noon_client, "_credentials", lambda: {
+        "key_id": "service-key-123", "project_code": "PRJ688067", "private_key": pem,
+    })
+    monkeypatch.setattr(noon_client, "build_opener", lambda *args: "session")
+    calls = []
+
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path, payload))
+        return 200, {}
+
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    session, project = noon_client.authenticated_session()
+    assert (session, project) == ("session", "PRJ688067")
+    assert len(calls) == 1
+    assert calls[0][1:3] == ("POST", "/identity/public/v1/api/login")
+    claims = noon_client.jwt.decode(
+        calls[0][3]["token"], options={"verify_signature": False})
+    now = int(noon_client.time.time())
+    assert claims["sub"] == "service-key-123"
+    assert abs(claims["iat"] - now) <= 1
+    assert noon_client.uuid.UUID(claims["jti"])
+    assert "exp" not in claims
+    assert calls[0][3]["default_project_code"] == "PRJ688067"
