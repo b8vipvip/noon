@@ -871,6 +871,66 @@ def list_products(limit: int = 100, db: Session = Depends(get_db)):
     return [product_dict(row) for row in rows]
 
 
+@app.get("/api/v1/products/listing-readiness", dependencies=[Depends(require_admin)])
+def list_product_listing_readiness(
+    product_id: int | None = None, country: str = "sa",
+    limit: int = 100, db: Session = Depends(get_db)
+):
+    """Read-only local-data completeness audit; not Noon category or listing approval."""
+    if country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if product_id is not None and product_id < 1:
+        raise HTTPException(status_code=422, detail="product_id 必须为正整数")
+    query = select(Product)
+    if product_id is not None:
+        query = query.where(Product.id == product_id)
+    products = db.scalars(query.order_by(Product.id.desc()).limit(max(1, min(limit, 500)))).all()
+    required_fields = (
+        ("category", "类目"),
+        ("material", "材质"),
+        ("size", "尺寸/规格"),
+        ("color_or_pattern", "颜色/花纹"),
+        ("pbarcode", "商品条码"),
+        ("length_cm", "长度(cm)"),
+        ("width_cm", "宽度(cm)"),
+        ("height_cm", "高度(cm)"),
+        ("weight_kg", "重量(kg)"),
+    )
+    items = []
+    for product in products:
+        missing = [
+            {"field": field, "label": label}
+            for field, label in required_fields
+            if getattr(product, field) is None
+            or (isinstance(getattr(product, field), str) and not getattr(product, field).strip())
+        ]
+        items.append({
+            "product_id": product.id, "sku": product.sku, "name": product.name,
+            "country": country, "missing_fields": missing,
+            "missing_field_count": len(missing),
+            "local_data_status": "incomplete" if missing else "complete",
+            "next_action": "complete_product_master_data" if missing else "manual_category_and_listing_review",
+            "image_assets_status": "not_tracked_by_current_product_master",
+            "official_category_mapping_status": "manual_confirmation_required",
+            "platform_compliance_status": "not_verified",
+        })
+    complete = sum(1 for item in items if item["local_data_status"] == "complete")
+    return {
+        "country": country, "items": items,
+        "summary": {
+            "product_count": len(items), "complete_local_data_count": complete,
+            "incomplete_local_data_count": len(items) - complete,
+        },
+        "scope": "local_product_master_completeness_only",
+        "limitations": [
+            "该结果不是 Noon 官方类目、属性或商品合规审核结论。",
+            "当前商品主档未管理图片资产，因此图片状态为未跟踪，不能据此判定图片缺失或合规。",
+            "官方类目映射、市场禁限售规则、图片质量及平台必填属性仍需人工或官方接口确认。",
+        ],
+        "source_is_read_only": True,
+    }
+
+
 @app.get("/api/v1/inventory", dependencies=[Depends(require_admin)])
 def list_inventory(db: Session = Depends(get_db)):
     products = db.scalars(select(Product).order_by(Product.id)).all()

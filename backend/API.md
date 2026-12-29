@@ -415,3 +415,11 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - The SKU-level procurement trace and its CSV export also include append-only carrier exception events, including exception reference, optional dispatch-batch link, type, quantity, occurrence time, evidence reference and notes.
 - Plan-level exception events without a dispatch-batch reference remain visible as unallocated events; they are not assigned to a carrier batch by inference.
 - CSV stores the exception JSON only on the plan-line summary row, preserving the one-row-per-source grain and avoiding duplicated quantities in spreadsheet aggregates.
+
+
+### Product listing local-data readiness audit
+- `GET /api/v1/products/listing-readiness?country=sa|ae` returns read-only completeness checks for the current product master. Optional `product_id` and `limit` narrow the result.
+- Required local fields checked: category, material, size/specification, color/pattern, PBarcode, length, width, height and weight. The response includes missing field keys/labels and aggregate complete/incomplete counts.
+- `local_data_status=complete` means only that these local fields are populated. It is not Noon listing approval or platform compliance certification.
+- The current product master does not track image assets, official category IDs, or market-specific attribute schemas. The endpoint explicitly returns those as untracked/manual-confirmation/not-verified rather than inferring compliance.
+- The endpoint is authenticated and read-only; it creates no draft listing and performs no Noon API write.

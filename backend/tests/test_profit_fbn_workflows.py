@@ -56,6 +56,54 @@ def make_product(client, sku="GHUTRAH-RED-55"):
     return response.json()
 
 
+def test_product_listing_readiness_reports_local_gaps_without_claiming_platform_compliance(client):
+    incomplete = make_product(client, "LISTING-READINESS-INCOMPLETE")
+    complete_response = client.post("/api/v1/products", headers=headers(), json={
+        "sku": "LISTING-READINESS-COMPLETE",
+        "name": "Cotton white ghutrah",
+        "category": "Ghutrah",
+        "material": "100% cotton",
+        "size": "55",
+        "color_or_pattern": "White",
+        "pbarcode": "BAR-LISTING-READY-001",
+        "length_cm": 140, "width_cm": 140, "height_cm": 2, "weight_kg": 0.18,
+    })
+    assert complete_response.status_code == 201, complete_response.text
+    complete = complete_response.json()
+
+    unauthorized = client.get("/api/v1/products/listing-readiness")
+    assert unauthorized.status_code == 401
+
+    response = client.get("/api/v1/products/listing-readiness",
+        headers=headers(), params={"country": "sa"})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["summary"] == {
+        "product_count": 2, "complete_local_data_count": 1,
+        "incomplete_local_data_count": 1,
+    }
+    rows = {row["product_id"]: row for row in payload["items"]}
+    missing = {row["field"] for row in rows[incomplete["id"]]["missing_fields"]}
+    assert {"material", "size", "color_or_pattern"} <= missing
+    assert rows[incomplete["id"]]["local_data_status"] == "incomplete"
+    assert rows[complete["id"]]["missing_fields"] == []
+    assert rows[complete["id"]]["local_data_status"] == "complete"
+    assert rows[complete["id"]]["official_category_mapping_status"] == "manual_confirmation_required"
+    assert rows[complete["id"]]["image_assets_status"] == "not_tracked_by_current_product_master"
+    assert rows[complete["id"]]["platform_compliance_status"] == "not_verified"
+    assert payload["source_is_read_only"] is True
+    assert payload["scope"] == "local_product_master_completeness_only"
+
+    filtered = client.get("/api/v1/products/listing-readiness",
+        headers=headers(), params={"product_id": complete["id"], "country": "ae"})
+    assert filtered.status_code == 200 and len(filtered.json()["items"]) == 1
+    assert filtered.json()["items"][0]["country"] == "ae"
+    assert client.get("/api/v1/products/listing-readiness",
+        headers=headers(), params={"country": "uk"}).status_code == 422
+    assert client.get("/api/v1/products/listing-readiness",
+        headers=headers(), params={"product_id": 0}).status_code == 422
+
+
 def test_profit_calculation_defaults_by_market_and_returns_break_even(client):
     sa = client.post("/api/v1/profit/calculate", headers=headers(), json={
         "name": "KSA test", "sku": "GHUTRAH-RED-55", "country": "sa",
