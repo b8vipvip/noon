@@ -655,6 +655,16 @@ renderMiniMetrics($("fbnStatusSummary"),[
           const totalLabels=[["计划入仓", "planned_quantity"],["采购映射","procurement_mapped_quantity"],["采购已收货","purchase_order_received_quantity"],["已分摊入仓成本","landed_costed_quantity"],["GRN 有效接收","grn_accepted_quantity"],["GRN 有效拒收","grn_rejected_quantity"],["当前未识别","grn_unidentified_quantity"]];
           for(const [label,key] of totalLabels){const cell=document.createElement("div");cell.className="grn-summary-cell";const small=document.createElement("small");small.textContent=label;const strong=document.createElement("strong");strong.textContent=String(trace.totals?.[key]??0);cell.append(small,strong);totals.append(cell)}
           tracePanel.append(totals);
+          const procurement=trace.procurement_summary||{};
+          const procurementNotice=document.createElement("div");
+          procurementNotice.className="notice small";
+          const procurementState={complete:"采购来源已全部映射",incomplete:"采购来源映射未完成",blocked:"采购来源数量超出入仓计划",not_applicable:"暂无入仓 SKU"};
+          procurementNotice.textContent="采购来源状态："+(procurementState[procurement.status]||"未知")+
+            " · 完整 SKU "+(procurement.complete_lines||0)+"/"+(procurement.line_count||0)+
+            " · 已映射 "+(procurement.mapped_quantity||0)+"/"+(procurement.planned_quantity||0)+" 件"+
+            " · 未映射 "+(procurement.unmapped_quantity||0)+" 件"+
+            " · 部分映射 "+(procurement.partial_lines||0)+" · 未映射 SKU "+(procurement.unmapped_lines||0);
+          tracePanel.append(procurementNotice);
           const reconciliation=trace.reconciliation_summary||{};
           const statusGrid=document.createElement("div");statusGrid.className="grn-summary-grid";
           for(const [label,key] of [["待 GRN","awaiting_grn"],["处理中","in_progress"],["需关注","attention"],["已阻断","blocked"],["已对平","reconciled"]]){
@@ -687,7 +697,7 @@ renderMiniMetrics($("fbnStatusSummary"),[
             const risks=document.createElement("div");risks.className="small muted";
             risks.textContent=(item.risk_flags||[]).map(flag=>riskLabels[flag]||flag).join("；")||"当前未发现对账风险";
             body.append(title,facts,grnLine,state,risks);
-            for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 分配 "+source.quantity+" · PO 累计收货 "+(source.received_quantity||0)+" · PO 累计成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
+            for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 来源批次 "+(source.source_ref||"未编号")+" · 供应商 "+(source.supplier_name||"未知")+" · 分配 "+source.quantity+" · PO 状态 "+(source.purchase_order_status||"未知")+" · PO 累计收货 "+(source.received_quantity||0)+" · PO 累计成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
             const refs=document.createElement("div");refs.className="small muted";refs.textContent="GRN 处理引用："+(item.grn_resolution_refs||[]).join("、")+" · 拒收退回："+(item.grn_rejected_return_refs||[]).join("、");
             body.append(refs);detail.append(body);tracePanel.append(detail);
           }
