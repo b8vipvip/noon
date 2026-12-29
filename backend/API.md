@@ -409,3 +409,9 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - Dispatch batch entries retain carrier, tracking number, handover time, quantity and evidence reference. GRN batch entries retain their dispatch-batch link and accepted/rejected/unidentified quantities. Rejected-return entries retain their GRN-batch link, return reference and returned quantity.
 - `GET /api/v1/reports/fbn-procurement-traceability.csv` adds JSON columns for these three batch ledgers on the `plan_line_summary` row only. Procurement-source rows leave plan/SKU-grain quantities and provenance blank to avoid multiplying values when spreadsheet users aggregate source rows.
 - These are read-only provenance links between locally recorded ledgers; they do not assert Noon/carrier API verification or mutate stock.
+
+
+### Dispatch exception provenance in procurement trace
+- The SKU-level procurement trace and its CSV export also include append-only carrier exception events, including exception reference, optional dispatch-batch link, type, quantity, occurrence time, evidence reference and notes.
+- Plan-level exception events without a dispatch-batch reference remain visible as unallocated events; they are not assigned to a carrier batch by inference.
+- CSV stores the exception JSON only on the plan-line summary row, preserving the one-row-per-source grain and avoiding duplicated quantities in spreadsheet aggregates.

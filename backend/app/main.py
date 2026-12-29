@@ -3371,6 +3371,9 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
     dispatch_batches = db.scalars(select(FbnDispatchBatch).where(
         FbnDispatchBatch.plan_id == plan_id
     ).order_by(FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+    dispatch_exceptions = db.scalars(select(FbnDispatchExceptionEvent).where(
+        FbnDispatchExceptionEvent.plan_id == plan_id
+    ).order_by(FbnDispatchExceptionEvent.created_at, FbnDispatchExceptionEvent.id)).all()
     grn_batches = db.scalars(select(FbnGrnBatch).where(
         FbnGrnBatch.plan_id == plan_id
     ).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
@@ -3434,6 +3437,15 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
                     "quantity": int(item["quantity"]),
                     "evidence_ref": payload["evidence_ref"],
                 })
+        dispatch_exception_trace = [{
+            "exception_ref": event.exception_ref,
+            "dispatch_batch_ref": event.dispatch_batch_ref,
+            "exception_type": event.exception_type,
+            "quantity": int(event.quantity),
+            "occurred_at": event.occurred_at,
+            "evidence_ref": event.evidence_ref,
+            "notes": event.notes,
+        } for event in dispatch_exceptions if event.product_id == product_id]
         grn_batch_trace = []
         for batch in grn_batches:
             payload = json.loads(batch.payload_json)
@@ -3531,6 +3543,7 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
                 if any(int(line["product_id"]) == plan_line.product_id
                        for line in json.loads(batch.payload_json).get("lines", []))],
             "fbn_dispatch_batches": dispatch_batch_trace,
+            "fbn_dispatch_exceptions": dispatch_exception_trace,
             "fbn_grn_batches": grn_batch_trace,
             "fbn_rejected_return_batches": rejected_return_batch_trace,
             "grn_quantity_matches_plan": grn is not None and grn.planned_quantity == plan_line.quantity,
@@ -4953,6 +4966,9 @@ def export_fbn_procurement_traceability_csv(
         dispatch_batch_rows = db.scalars(select(FbnDispatchBatch).where(
             FbnDispatchBatch.plan_id == plan.id
         ).order_by(FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+        dispatch_exception_rows = db.scalars(select(FbnDispatchExceptionEvent).where(
+            FbnDispatchExceptionEvent.plan_id == plan.id
+        ).order_by(FbnDispatchExceptionEvent.created_at, FbnDispatchExceptionEvent.id)).all()
         grn_batch_rows = db.scalars(select(FbnGrnBatch).where(
             FbnGrnBatch.plan_id == plan.id
         ).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
@@ -4995,6 +5011,15 @@ def export_fbn_procurement_traceability_csv(
                         "tracking_number": payload["tracking_number"],
                         "quantity": int(item["quantity"]), "evidence_ref": payload["evidence_ref"]
                     })
+            dispatch_exception_trace = [{
+                "exception_ref": event.exception_ref,
+                "dispatch_batch_ref": event.dispatch_batch_ref,
+                "exception_type": event.exception_type,
+                "quantity": int(event.quantity),
+                "occurred_at": event.occurred_at,
+                "evidence_ref": event.evidence_ref,
+                "notes": event.notes,
+            } for event in dispatch_exception_rows if event.product_id == plan_line.product_id]
             grn_trace = []
             for batch in grn_batch_rows:
                 payload = json.loads(batch.payload_json)
@@ -5028,6 +5053,7 @@ def export_fbn_procurement_traceability_csv(
                 max(grn.rejected_quantity - returned_quantity, 0) if grn else "",
                 ";".join(dict.fromkeys(return_refs)),
                 json.dumps(dispatch_trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                json.dumps(dispatch_exception_trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 json.dumps(grn_trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 json.dumps(return_trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 submitted_grn_by_product.get(plan_line.product_id, {}).get("accepted_quantity", ""),
@@ -5098,8 +5124,8 @@ def export_fbn_procurement_traceability_csv(
         "grn_unidentified_quantity", "grn_identified_accepted_quantity",
         "grn_identified_rejected_quantity", "grn_resolution_refs",
         "grn_rejected_returned_quantity", "grn_rejected_quantity_not_yet_returned",
-        "grn_rejected_return_refs", "fbn_dispatch_batches_json", "fbn_grn_batches_json",
-        "fbn_rejected_return_batches_json", "grn_submitted_accepted_quantity",
+        "grn_rejected_return_refs", "fbn_dispatch_batches_json", "fbn_dispatch_exceptions_json",
+        "fbn_grn_batches_json", "fbn_rejected_return_batches_json", "grn_submitted_accepted_quantity",
         "grn_submitted_rejected_quantity", "grn_submitted_unidentified_quantity",
         "source_ref", "purchase_order_no",
         "supplier_name", "purchase_order_currency", "mapped_source_quantity",

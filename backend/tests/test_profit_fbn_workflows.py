@@ -3374,6 +3374,28 @@ def test_fbn_dispatch_reconciliation_reports_partial_and_per_batch_grn_variances
     assert by_batch["DISPATCH-RECON-002"]["lines"][0]["status"] == "matched"
     assert reconciled.json()["unallocated_exception_event_count"] == 0
 
+    trace = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-grn-trace",
+        headers=headers())
+    assert trace.status_code == 200, trace.text
+    trace_line = trace.json()["lines"][0]
+    assert len(trace_line["fbn_dispatch_exceptions"]) == 1
+    event = trace_line["fbn_dispatch_exceptions"][0]
+    assert event["exception_ref"] == "EXC-RECON-SHORT-001"
+    assert event["dispatch_batch_ref"] == "DISPATCH-RECON-001"
+    assert event["exception_type"] == "short_shipment"
+    assert event["quantity"] == 1
+    exported = client.get(
+        f"/api/v1/reports/fbn-procurement-traceability.csv?plan_id={plan['id']}",
+        headers=headers())
+    assert exported.status_code == 200, exported.text
+    summary = next(row for row in csv.DictReader(
+        io.StringIO(exported.content.decode("utf-8-sig")))
+        if row["row_type"] == "plan_line_summary")
+    exception_json = json.loads(summary["fbn_dispatch_exceptions_json"])
+    assert len(exception_json) == 1
+    assert exception_json[0]["exception_ref"] == "EXC-RECON-SHORT-001"
+    assert exception_json[0]["dispatch_batch_ref"] == "DISPATCH-RECON-001"
 
 
 def test_fbn_rejected_returns_link_to_grn_batches_and_enforce_batch_limits(client):
