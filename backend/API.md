@@ -432,3 +432,11 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - Listing-readiness now reports English/Arabic locale coverage for the requested market.
 - These records are local content drafts only. They are not translated or approved automatically, do not prove Arabic linguistic quality or platform compliance, and are never submitted to Noon by these endpoints.
 - The table is additive and is created by the existing SQLAlchemy metadata initialization; no existing product rows are rewritten.
+
+
+### Product image asset registry
+- `GET /api/v1/products/{product_id}/image-assets?country=sa|ae` lists active image references for a product, including shared (`all`) assets and market-specific assets.
+- `PUT /api/v1/products/{product_id}/image-assets` creates or revises an asset by stable `asset_ref`. Each record stores an HTTPS URL, human-written alt text, market scope, role and sort order. Updates increment the revision and are audited.
+- One active primary image is allowed per product and market scope. Product-row locking serializes primary-image selection on databases supporting row locks.
+- URL validation rejects non-HTTPS URLs, credentials, localhost/local hostnames, non-public IP literals and fragments. The service does not fetch remote URLs; no claim is made that a URL is reachable, contains an image, or meets Noon image policy.
+- Listing-readiness reports registered image counts for the selected market and keeps `image_assets_verified=false`. Image registration is metadata only; actual image review and platform requirements remain manual.

@@ -2,6 +2,7 @@ import sys
 sys.path.insert(0, "/var/lib/noon-ops/python-packages")
 import csv
 import hashlib
+import ipaddress
 import io
 import json
 import os
@@ -13,6 +14,7 @@ from typing import Any
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, field_validator
@@ -22,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent, ProductImageAsset)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -524,6 +526,40 @@ class ProductLocalizedContentUpsert(BaseModel):
         return cleaned
 
 
+class ProductImageAssetUpsert(BaseModel):
+    asset_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    image_url: str = Field(min_length=12, max_length=2048)
+    alt_text: str = Field(min_length=3, max_length=300)
+    country: str = Field(default="all", pattern=r"^(all|sa|ae)$")
+    role: str = Field(default="gallery", pattern=r"^(primary|gallery)$")
+    sort_order: int = Field(default=0, ge=0, le=1000)
+
+    @field_validator("image_url")
+    @classmethod
+    def validate_public_https_image_url(cls, value: str):
+        value = value.strip()
+        try:
+            parsed = urlsplit(value)
+            host = parsed.hostname
+            if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+                raise ValueError("图片地址必须是无用户凭据的 HTTPS 公网 URL")
+            if host.lower() in {"localhost"} or host.lower().endswith(".local") or "." not in host:
+                raise ValueError("图片地址主机名必须是公网域名")
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                address = None
+            if address is not None and not address.is_global:
+                raise ValueError("不允许使用非公网 IP 地址")
+            if parsed.fragment:
+                raise ValueError("图片地址不能包含 URL fragment")
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError("图片地址格式无效") from exc
+        return value
+
+
 class PurchaseOrderLineCreate(BaseModel):
     product_id: int = Field(gt=0)
     quantity: int = Field(gt=0, le=100000)
@@ -897,6 +933,88 @@ def list_products(limit: int = 100, db: Session = Depends(get_db)):
     return [product_dict(row) for row in rows]
 
 
+def product_image_asset_dict(item: ProductImageAsset):
+    return {
+        "id": item.id, "product_id": item.product_id, "asset_ref": item.asset_ref,
+        "image_url": item.image_url, "alt_text": item.alt_text,
+        "country": item.country, "role": item.role, "sort_order": item.sort_order,
+        "status": item.status, "revision": item.revision,
+        "created_at": item.created_at, "updated_at": item.updated_at,
+        "remote_image_verified": False,
+    }
+
+
+@app.get("/api/v1/products/{product_id}/image-assets", dependencies=[Depends(require_admin)])
+def list_product_image_assets(product_id: int, country: str | None = None,
+                              db: Session = Depends(get_db)):
+    if product_id < 1:
+        raise HTTPException(status_code=422, detail="product_id 必须为正整数")
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if db.get(Product, product_id) is None:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    query = select(ProductImageAsset).where(
+        ProductImageAsset.product_id == product_id,
+        ProductImageAsset.status == "active",
+    )
+    if country:
+        query = query.where(ProductImageAsset.country.in_(("all", country)))
+    rows = db.scalars(query.order_by(ProductImageAsset.sort_order, ProductImageAsset.id)).all()
+    return [product_image_asset_dict(row) for row in rows]
+
+
+@app.put("/api/v1/products/{product_id}/image-assets", dependencies=[Depends(require_admin)])
+def upsert_product_image_asset(product_id: int, body: ProductImageAssetUpsert,
+                               db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id).with_for_update())
+    if product is None:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    item = db.scalar(select(ProductImageAsset).where(
+        ProductImageAsset.product_id == product_id,
+        ProductImageAsset.asset_ref == body.asset_ref,
+    ))
+    if body.role == "primary":
+        other_primary = db.scalar(select(ProductImageAsset).where(
+            ProductImageAsset.product_id == product_id,
+            ProductImageAsset.country == body.country,
+            ProductImageAsset.role == "primary",
+            ProductImageAsset.status == "active",
+            ProductImageAsset.asset_ref != body.asset_ref,
+        ))
+        if other_primary:
+            raise HTTPException(status_code=409, detail="该商品和市场已有主图，请先更新现有主图")
+    before = item.status if item else None
+    if item is None:
+        item = ProductImageAsset(
+            product_id=product_id, asset_ref=body.asset_ref,
+            image_url=body.image_url, alt_text=body.alt_text,
+            country=body.country, role=body.role, sort_order=body.sort_order,
+            status="active", revision=1,
+        )
+        db.add(item)
+        action = "product.image_asset.created"
+    else:
+        item.image_url = body.image_url
+        item.alt_text = body.alt_text
+        item.country = body.country
+        item.role = body.role
+        item.sort_order = body.sort_order
+        item.status = "active"
+        item.revision += 1
+        action = "product.image_asset.updated"
+    audit(db, None, action, before, item.status, {
+        "product_id": product_id, "asset_ref": body.asset_ref,
+        "country": body.country, "role": body.role, "revision": item.revision,
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="图片资产发生并发冲突，请重新读取后重试")
+    db.refresh(item)
+    return product_image_asset_dict(item)
+
+
 def localized_content_dict(item: ProductLocalizedContent):
     return {
         "id": item.id, "product_id": item.product_id, "country": item.country,
@@ -990,6 +1108,13 @@ def list_product_listing_readiness(
     localized_rows = db.scalars(select(ProductLocalizedContent).where(
         ProductLocalizedContent.product_id.in_([product.id for product in products])
     )).all() if products else []
+    image_rows = db.scalars(select(ProductImageAsset).where(
+        ProductImageAsset.product_id.in_([product.id for product in products]),
+        ProductImageAsset.status == "active",
+    )).all() if products else []
+    image_index = {}
+    for asset in image_rows:
+        image_index.setdefault(asset.product_id, []).append(asset)
     localized_index = {}
     for localized in localized_rows:
         localized_index.setdefault(localized.product_id, []).append({
@@ -1010,7 +1135,17 @@ def list_product_listing_readiness(
             "missing_field_count": len(missing),
             "local_data_status": "incomplete" if missing else "complete",
             "next_action": "complete_product_master_data" if missing else "manual_category_and_listing_review",
-            "image_assets_status": "not_tracked_by_current_product_master",
+            "image_assets_status": (
+                "registered" if any(
+                    asset.country in ("all", country)
+                    for asset in image_index.get(product.id, [])
+                ) else "no_registered_assets"
+            ),
+            "image_asset_count": sum(
+                1 for asset in image_index.get(product.id, [])
+                if asset.country in ("all", country)
+            ),
+            "image_assets_verified": False,
             "official_category_mapping_status": "manual_confirmation_required",
             "platform_compliance_status": "not_verified",
             "localized_content": localized_index.get(product.id, []),
@@ -1041,7 +1176,7 @@ def list_product_listing_readiness(
         "scope": "local_product_master_completeness_only",
         "limitations": [
             "该结果不是 Noon 官方类目、属性或商品合规审核结论。",
-            "当前商品主档未管理图片资产，因此图片状态为未跟踪，不能据此判定图片缺失或合规。",
+            "图片资产登记只保存 HTTPS URL 和人工填写的替代文本；系统不下载图片、不检查实际图片内容、尺寸、清晰度或 Noon 图片政策。",
             "官方类目映射、市场禁限售规则、图片质量及平台必填属性仍需人工或官方接口确认。",
         ],
         "source_is_read_only": True,
