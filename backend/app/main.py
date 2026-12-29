@@ -3971,6 +3971,93 @@ def list_fbn_dispatch_exceptions(plan_id: int, db: Session = Depends(get_db)):
     }
 
 
+def _fbn_dispatch_batch_reconciliation(db: Session, plan_id: int):
+    batches = db.scalars(select(FbnDispatchBatch).where(
+        FbnDispatchBatch.plan_id == plan_id).order_by(
+            FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+    exceptions = db.scalars(select(FbnDispatchExceptionEvent).where(
+        FbnDispatchExceptionEvent.plan_id == plan_id)).all()
+    grn_batches = db.scalars(select(FbnGrnBatch).where(
+        FbnGrnBatch.plan_id == plan_id)).all()
+    result = []
+    for batch in batches:
+        payload = json.loads(batch.payload_json)
+        batch_exceptions = [row for row in exceptions
+                            if row.dispatch_batch_ref == batch.batch_ref]
+        batch_grn = [row for row in grn_batches
+                     if row.dispatch_batch_ref == batch.batch_ref]
+        exception_totals: dict[int, dict[str, int]] = {}
+        grn_totals: dict[int, dict[str, int]] = {}
+        for event in batch_exceptions:
+            totals = exception_totals.setdefault(event.product_id, {
+                "short_shipment": 0, "lost_in_transit": 0,
+                "damaged_in_transit": 0, "delivery_delay_events": 0,
+            })
+            if event.exception_type == "delivery_delay":
+                totals["delivery_delay_events"] += 1
+            else:
+                totals[event.exception_type] += event.quantity
+        for receipt in batch_grn:
+            for item in json.loads(receipt.payload_json)["lines"]:
+                product_id = int(item["product_id"])
+                totals = grn_totals.setdefault(product_id, {
+                    "accepted_quantity": 0, "rejected_quantity": 0,
+                    "unidentified_quantity": 0,
+                })
+                for key in totals:
+                    totals[key] += int(item[key])
+        lines = []
+        for item in payload["lines"]:
+            product_id = int(item["product_id"])
+            product = db.get(Product, product_id)
+            dispatched = int(item["quantity"])
+            exceptions_for_sku = exception_totals.get(product_id, {})
+            short_or_lost = int(exceptions_for_sku.get("short_shipment", 0)) + int(
+                exceptions_for_sku.get("lost_in_transit", 0))
+            damaged = int(exceptions_for_sku.get("damaged_in_transit", 0))
+            expected_delivery = dispatched - short_or_lost
+            grn = grn_totals.get(product_id)
+            accounted = (sum(grn.values()) if grn is not None else None)
+            delta = accounted - expected_delivery if accounted is not None else None
+            lines.append({
+                "product_id": product_id,
+                "sku": product.sku if product else str(product_id),
+                "dispatched_quantity": dispatched,
+                "short_shipment_quantity": int(exceptions_for_sku.get("short_shipment", 0)),
+                "lost_in_transit_quantity": int(exceptions_for_sku.get("lost_in_transit", 0)),
+                "damaged_in_transit_quantity": damaged,
+                "delivery_delay_events": int(exceptions_for_sku.get("delivery_delay_events", 0)),
+                "expected_delivery_quantity": expected_delivery,
+                "grn_accepted_quantity": int(grn["accepted_quantity"]) if grn else 0,
+                "grn_rejected_quantity": int(grn["rejected_quantity"]) if grn else 0,
+                "grn_unidentified_quantity": int(grn["unidentified_quantity"]) if grn else 0,
+                "grn_accounted_quantity": accounted,
+                "grn_vs_expected_delta": delta,
+                "status": "awaiting_grn" if accounted is None else (
+                    "matched" if delta == 0 else "variance"
+                ),
+            })
+        result.append({
+            "batch_ref": batch.batch_ref,
+            "carrier_name": payload["carrier_name"],
+            "tracking_number": payload["tracking_number"],
+            "handed_over_at": payload["handed_over_at"],
+            "evidence_ref": payload["evidence_ref"],
+            "exception_event_count": len(batch_exceptions),
+            "grn_batch_count": len(batch_grn),
+            "lines": lines,
+        })
+    unallocated = [row for row in exceptions if not row.dispatch_batch_ref]
+    return {
+        "batches": result,
+        "unallocated_exception_event_count": len(unallocated),
+        "unallocated_exception_quantity": sum(
+            row.quantity for row in unallocated
+            if row.exception_type in {"short_shipment", "damaged_in_transit", "lost_in_transit"}
+        ),
+    }
+
+
 @app.get("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-reconciliation",
          dependencies=[Depends(require_admin)])
 def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db)):
@@ -3979,8 +4066,19 @@ def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db))
         raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
     handover = db.scalar(select(FbnDispatchHandover).where(
         FbnDispatchHandover.plan_id == plan_id))
+    batch_reconciliation = _fbn_dispatch_batch_reconciliation(db, plan_id)
     if handover is None:
-        return {"plan_id": plan_id, "recorded": False, "status": "awaiting_handover"}
+        if not batch_reconciliation["batches"]:
+            return {"plan_id": plan_id, "recorded": False, "status": "awaiting_handover"}
+        return {
+            "plan_id": plan_id, "plan_no": plan.plan_no, "status": plan.status,
+            "recorded": True, "handover_complete": False,
+            "batch_reconciliation": batch_reconciliation["batches"],
+            "unallocated_exception_event_count": batch_reconciliation["unallocated_exception_event_count"],
+            "unallocated_exception_quantity": batch_reconciliation["unallocated_exception_quantity"],
+            "inventory_mutated": False,
+            "data_boundary": "Per-batch comparison of locally recorded carrier exceptions and GRN; partial handover does not imply inventory deduction or Noon warehouse confirmation",
+        }
     manifest = json.loads(handover.manifest_json)
     exceptions = db.scalars(select(FbnDispatchExceptionEvent).where(
         FbnDispatchExceptionEvent.plan_id == plan_id)).all()
@@ -4023,6 +4121,9 @@ def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db))
         "exception_event_count": len(exceptions),
         "reported_exception_quantity": sum(short_or_lost_by_product.values()) + sum(damaged_by_product.values()),
         "lines": lines,
+        "batch_reconciliation": batch_reconciliation["batches"],
+        "unallocated_exception_event_count": batch_reconciliation["unallocated_exception_event_count"],
+        "unallocated_exception_quantity": batch_reconciliation["unallocated_exception_quantity"],
         "inventory_mutated": False,
         "data_boundary": "Comparison of locally recorded carrier exceptions against GRN; discrepancies require manual evidence review and do not automatically change stock or GRN"
     }
