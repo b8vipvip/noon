@@ -66,6 +66,19 @@ def ensure_dispatch_batch_ref_column(connection) -> None:
     )
 
 
+def ensure_grn_dispatch_batch_ref_column(connection) -> None:
+    """Add the optional dispatch batch link to existing GRN batch ledgers."""
+    columns = {column["name"] for column in inspect(connection).get_columns("fbn_grn_batches")}
+    if "dispatch_batch_ref" not in columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE fbn_grn_batches ADD COLUMN dispatch_batch_ref VARCHAR(96)"
+        )
+    connection.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS ix_fbn_grn_batches_dispatch_batch_ref "
+        "ON fbn_grn_batches (dispatch_batch_ref)"
+    )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if settings.environment == "test":
@@ -91,6 +104,7 @@ async def lifespan(_: FastAPI):
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN claim_token VARCHAR(32)")
         ensure_task_claim_token_index(conn)
         ensure_dispatch_batch_ref_column(conn)
+        ensure_grn_dispatch_batch_ref_column(conn)
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_status_claimed_at ON tasks (status, claimed_at)")
@@ -1988,6 +2002,7 @@ class FbnGrnBatchLineInput(BaseModel):
 
 class FbnGrnBatchCreate(BaseModel):
     batch_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    dispatch_batch_ref: str | None = Field(default=None, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
     lines: list[FbnGrnBatchLineInput] = Field(min_length=1, max_length=100)
 
 
@@ -2880,7 +2895,9 @@ def _fbn_grn_batch_summary(db: Session, plan_id: int):
     for batch in batches:
         payload = json.loads(batch.payload_json)
         batch_items.append({
-            "batch_ref": batch.batch_ref, "lines": payload["lines"],
+            "batch_ref": batch.batch_ref,
+            "dispatch_batch_ref": batch.dispatch_batch_ref,
+            "lines": payload["lines"],
             "created_at": batch.created_at,
         })
         for item in payload["lines"]:
@@ -2944,7 +2961,11 @@ def create_fbn_grn_batch(plan_id: int, body: FbnGrnBatchCreate,
     if any(item["accepted_quantity"] + item["rejected_quantity"] + item["unidentified_quantity"] <= 0
            for item in payload_lines):
         raise HTTPException(status_code=422, detail="GRN 批次每个 SKU 至少登记一个正数量")
-    canonical = json.dumps({"lines": payload_lines}, ensure_ascii=False,
+    canonical_payload = {"lines": payload_lines}
+    # Keep the canonical shape of historical unlinked GRN batches unchanged.
+    if body.dispatch_batch_ref:
+        canonical_payload["dispatch_batch_ref"] = body.dispatch_batch_ref
+    canonical = json.dumps(canonical_payload, ensure_ascii=False,
                            sort_keys=True, separators=(",", ":"))
     existing = db.scalar(select(FbnGrnBatch).where(
         FbnGrnBatch.plan_id == plan_id, FbnGrnBatch.batch_ref == body.batch_ref))
@@ -2969,8 +2990,44 @@ def create_fbn_grn_batch(plan_id: int, body: FbnGrnBatchCreate,
         raise HTTPException(status_code=422, detail="GRN 批次只能包含入仓计划中的 SKU")
     prior = db.scalars(select(FbnGrnBatch).where(
         FbnGrnBatch.plan_id == plan_id).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
+    dispatch_batches = db.scalars(select(FbnDispatchBatch).where(
+        FbnDispatchBatch.plan_id == plan_id).order_by(FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+    if dispatch_batches and not body.dispatch_batch_ref:
+        raise HTTPException(status_code=409, detail="该计划存在分批承运交接；GRN 批次必须关联实际对应的交接批次")
+    if body.dispatch_batch_ref and not dispatch_batches:
+        raise HTTPException(status_code=409, detail="该计划没有分批承运交接记录，不能指定交接批次")
+    if prior:
+        linked_mode = bool(prior[0].dispatch_batch_ref)
+        if any(bool(row.dispatch_batch_ref) != linked_mode for row in prior):
+            raise HTTPException(status_code=409, detail="历史 GRN 批次已混合关联模式，请先人工核查")
+        if linked_mode != bool(body.dispatch_batch_ref):
+            raise HTTPException(status_code=409, detail="同一计划不能混用关联交接批次与未关联的 GRN 批次")
+    dispatch_line_limits = None
+    if body.dispatch_batch_ref:
+        dispatch_batch = next((row for row in dispatch_batches
+                               if row.batch_ref == body.dispatch_batch_ref), None)
+        if dispatch_batch is None:
+            raise HTTPException(status_code=409, detail="指定的承运交接批次不存在")
+        dispatch_payload = json.loads(dispatch_batch.payload_json)
+        dispatch_line_limits = {
+            int(row["product_id"]): int(row["quantity"])
+            for row in dispatch_payload["lines"]
+        }
+        if not set(submitted_ids).issubset(dispatch_line_limits):
+            raise HTTPException(status_code=422, detail="GRN 批次中的 SKU 必须属于所关联的承运交接批次")
     cumulative = {product_id: {"accepted_quantity": 0, "rejected_quantity": 0,
                                "unidentified_quantity": 0} for product_id in expected}
+    dispatch_cumulative = {product_id: 0 for product_id in (dispatch_line_limits or {})}
+    if body.dispatch_batch_ref:
+        for old_batch in prior:
+            if old_batch.dispatch_batch_ref != body.dispatch_batch_ref:
+                continue
+            for old_line in json.loads(old_batch.payload_json)["lines"]:
+                product_id = int(old_line["product_id"])
+                dispatch_cumulative[product_id] += sum(
+                    int(old_line[key]) for key in
+                    ("accepted_quantity", "rejected_quantity", "unidentified_quantity"))
+
     for batch in prior:
         for item in json.loads(batch.payload_json)["lines"]:
             product_id = int(item["product_id"])
@@ -2987,12 +3044,32 @@ def create_fbn_grn_batch(plan_id: int, body: FbnGrnBatchCreate,
                 "already_accounted": current_total, "requested": requested_total,
                 "message": "该 SKU 的累计 GRN 数量不能超过入仓计划数量"
             })
+        if dispatch_line_limits is not None:
+            if current_total + requested_total > dispatch_line_limits.get(product_id, 0) + sum(
+                int(json.loads(row.payload_json)["lines"][0][key])
+                for row in [] for key in ("accepted_quantity",)
+            ):
+                pass
+            batch_requested = requested_total
+            if dispatch_cumulative[product_id] + batch_requested > dispatch_line_limits[product_id]:
+                raise HTTPException(status_code=409, detail={
+                    "code": "FBN_GRN_DISPATCH_BATCH_QUANTITY_EXCEEDED",
+                    "dispatch_batch_ref": body.dispatch_batch_ref,
+                    "product_id": product_id,
+                    "dispatched_quantity": dispatch_line_limits[product_id],
+                    "already_received_for_dispatch_batch": dispatch_cumulative[product_id],
+                    "requested": batch_requested,
+                    "message": "关联交接批次的同一 SKU 累计 GRN 数量不能超过该批次实际交接数量"
+                })
+            dispatch_cumulative[product_id] += batch_requested
         for key in cumulative[product_id]:
             cumulative[product_id][key] += int(item[key])
-    record = FbnGrnBatch(plan_id=plan_id, batch_ref=body.batch_ref, payload_json=canonical)
+    record = FbnGrnBatch(plan_id=plan_id, batch_ref=body.batch_ref,
+                          dispatch_batch_ref=body.dispatch_batch_ref, payload_json=canonical)
     db.add(record)
     audit(db, None, "fbn.grn_batch.recorded", plan.status, plan.status, {
         "plan_id": plan_id, "plan_no": plan.plan_no, "batch_ref": body.batch_ref,
+        "dispatch_batch_ref": body.dispatch_batch_ref,
         "line_count": len(payload_lines),
         "accounted_units": sum(item["accepted_quantity"] + item["rejected_quantity"] + item["unidentified_quantity"]
                                for item in payload_lines)
