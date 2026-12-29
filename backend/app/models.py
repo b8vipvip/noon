@@ -111,6 +111,28 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ProductLocalizedContent(Base):
+    """Human-reviewed locale copy kept separate from the canonical product master."""
+    __tablename__ = "product_localized_contents"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    country: Mapped[str] = mapped_column(String(2), nullable=False)
+    language: Mapped[str] = mapped_column(String(2), nullable=False)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    bullet_points_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("product_id", "country", "language", name="uq_product_locale"),
+        CheckConstraint("country IN ('sa', 'ae')"),
+        CheckConstraint("language IN ('en', 'ar')"),
+        CheckConstraint("status IN ('draft', 'reviewed')"),
+    )
+
+
 class PurchaseOrder(Base):
     __tablename__ = "purchase_orders"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)

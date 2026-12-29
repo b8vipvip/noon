@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -498,6 +498,32 @@ class ProductCreate(BaseModel):
     weight_kg: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
 
 
+class ProductLocalizedContentUpsert(BaseModel):
+    country: str = Field(pattern=r"^(sa|ae)$")
+    language: str = Field(pattern=r"^(en|ar)$")
+    title: str = Field(min_length=2, max_length=180)
+    description: str = Field(min_length=10, max_length=5000)
+    bullet_points: list[str] = Field(default_factory=list, max_length=5)
+
+    @field_validator("title", "description")
+    @classmethod
+    def trim_localized_text(cls, value: str):
+        value = value.strip()
+        if not value:
+            raise ValueError("内容不能为空")
+        return value
+
+    @field_validator("bullet_points")
+    @classmethod
+    def validate_bullets(cls, values: list[str]):
+        cleaned = [value.strip() for value in values]
+        if any(not value or len(value) > 300 for value in cleaned):
+            raise ValueError("每条卖点必须为 1-300 个字符")
+        if len({value.casefold() for value in cleaned}) != len(cleaned):
+            raise ValueError("卖点不能重复")
+        return cleaned
+
+
 class PurchaseOrderLineCreate(BaseModel):
     product_id: int = Field(gt=0)
     quantity: int = Field(gt=0, le=100000)
@@ -871,6 +897,71 @@ def list_products(limit: int = 100, db: Session = Depends(get_db)):
     return [product_dict(row) for row in rows]
 
 
+def localized_content_dict(item: ProductLocalizedContent):
+    return {
+        "id": item.id, "product_id": item.product_id, "country": item.country,
+        "language": item.language, "title": item.title, "description": item.description,
+        "bullet_points": json.loads(item.bullet_points_json),
+        "status": item.status, "revision": item.revision,
+        "created_at": item.created_at, "updated_at": item.updated_at,
+        "platform_submission_status": "not_submitted",
+    }
+
+
+@app.get("/api/v1/products/{product_id}/localized-content", dependencies=[Depends(require_admin)])
+def list_product_localized_content(product_id: int, db: Session = Depends(get_db)):
+    if product_id < 1:
+        raise HTTPException(status_code=422, detail="product_id 必须为正整数")
+    if db.get(Product, product_id) is None:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    rows = db.scalars(select(ProductLocalizedContent).where(
+        ProductLocalizedContent.product_id == product_id
+    ).order_by(ProductLocalizedContent.country, ProductLocalizedContent.language)).all()
+    return [localized_content_dict(row) for row in rows]
+
+
+@app.put("/api/v1/products/{product_id}/localized-content", dependencies=[Depends(require_admin)])
+def upsert_product_localized_content(
+    product_id: int, body: ProductLocalizedContentUpsert, db: Session = Depends(get_db)
+):
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    item = db.scalar(select(ProductLocalizedContent).where(
+        ProductLocalizedContent.product_id == product_id,
+        ProductLocalizedContent.country == body.country,
+        ProductLocalizedContent.language == body.language,
+    ))
+    before = item.status if item else None
+    if item is None:
+        item = ProductLocalizedContent(
+            product_id=product_id, country=body.country, language=body.language,
+            title=body.title, description=body.description,
+            bullet_points_json=json.dumps(body.bullet_points, ensure_ascii=False),
+            status="draft", revision=1,
+        )
+        db.add(item)
+        action = "product.localized_content.created"
+    else:
+        item.title = body.title
+        item.description = body.description
+        item.bullet_points_json = json.dumps(body.bullet_points, ensure_ascii=False)
+        item.status = "draft"
+        item.revision += 1
+        action = "product.localized_content.updated"
+    audit(db, None, action, before, item.status, {
+        "product_id": product_id, "country": body.country,
+        "language": body.language, "revision": item.revision,
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="本地化草稿发生并发冲突，请重新读取后重试")
+    db.refresh(item)
+    return localized_content_dict(item)
+
+
 @app.get("/api/v1/products/listing-readiness", dependencies=[Depends(require_admin)])
 def list_product_listing_readiness(
     product_id: int | None = None, country: str = "sa",
@@ -896,6 +987,15 @@ def list_product_listing_readiness(
         ("height_cm", "高度(cm)"),
         ("weight_kg", "重量(kg)"),
     )
+    localized_rows = db.scalars(select(ProductLocalizedContent).where(
+        ProductLocalizedContent.product_id.in_([product.id for product in products])
+    )).all() if products else []
+    localized_index = {}
+    for localized in localized_rows:
+        localized_index.setdefault(localized.product_id, []).append({
+            "country": localized.country, "language": localized.language,
+            "status": localized.status, "revision": localized.revision,
+        })
     items = []
     for product in products:
         missing = [
@@ -913,6 +1013,23 @@ def list_product_listing_readiness(
             "image_assets_status": "not_tracked_by_current_product_master",
             "official_category_mapping_status": "manual_confirmation_required",
             "platform_compliance_status": "not_verified",
+            "localized_content": localized_index.get(product.id, []),
+            "localized_content_coverage": {
+                "required_pairs": [
+                    {"country": country, "language": "en"},
+                    {"country": country, "language": "ar"},
+                ],
+                "present_pairs": [
+                    {"country": row["country"], "language": row["language"]}
+                    for row in localized_index.get(product.id, [])
+                    if row["country"] == country
+                ],
+                "missing_languages": [
+                    language for language in ("en", "ar")
+                    if not any(row["country"] == country and row["language"] == language
+                               for row in localized_index.get(product.id, []))
+                ],
+            },
         })
     complete = sum(1 for item in items if item["local_data_status"] == "complete")
     return {
