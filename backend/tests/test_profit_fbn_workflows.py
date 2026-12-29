@@ -130,7 +130,8 @@ def test_fbn_inbound_plan_has_manual_seller_lab_lifecycle(client):
     assert missing_ref.status_code == 422
     recorded = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
                            headers=headers(), json={"status": "seller_lab_created",
-                                                     "seller_lab_asn_ref": "REAL-SELLER-LAB-ASN-001"})
+                                                     "seller_lab_asn_ref": "REAL-SELLER-LAB-ASN-001",
+                                                     "seller_lab_asn_evidence_ref": "seller-lab/asn-001.png"})
     assert recorded.status_code == 200
     assert recorded.json()["seller_lab_asn_ref"] == "REAL-SELLER-LAB-ASN-001"
 
@@ -276,7 +277,7 @@ def _record_fbn_dispatch_handover(client, plan_id, ref=None):
 def _move_fbn_plan_to_receiving(client, plan_id):
     for status, extra in [
         ("ready_for_seller_lab", {}),
-        ("seller_lab_created", {"seller_lab_asn_ref": "ASN-GRN-TEST-001"}),
+        ("seller_lab_created", {"seller_lab_asn_ref": "ASN-GRN-TEST-001", "seller_lab_asn_evidence_ref": "seller-lab/ASN-GRN-TEST-001.png"}),
     ]:
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan_id}/transition",
                                headers=headers(), json={"status": status, **extra})
@@ -489,7 +490,7 @@ def test_fbn_handover_decrements_local_stock_and_releases_plan_reservation(clien
     assert second_readiness["lines"][0]["reserved_by_other_plans"] == 6
     assert second_readiness["lines"][0]["available_for_plan"] == 4
     created = client.post(f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
-        headers=headers(), json={"status": "seller_lab_created", "seller_lab_asn_ref": "ASN-HANDOVER-001"})
+        headers=headers(), json={"status": "seller_lab_created", "seller_lab_asn_ref": "ASN-HANDOVER-001", "seller_lab_asn_evidence_ref": "seller-lab/ASN-HANDOVER-001.png"})
     assert created.status_code == 200
     evidence = _record_fbn_dispatch_handover(client, first["id"], "FBN-HANDOVER-STOCK-EVIDENCE")
     assert evidence.status_code == 201, evidence.text
@@ -517,7 +518,7 @@ def test_fbn_handover_rechecks_stock_before_committing_ledger_movement(client):
     plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
         "plan_no": "FBN-HANDOVER-RECHECK-001", "lines": [{"product_id": product["id"], "quantity": 5}]
     }).json()
-    for status, extra in [("ready_for_seller_lab", {}), ("seller_lab_created", {"seller_lab_asn_ref": "ASN-RECHECK-001"})]:
+    for status, extra in [("ready_for_seller_lab", {}), ("seller_lab_created", {"seller_lab_asn_ref": "ASN-RECHECK-001", "seller_lab_asn_evidence_ref": "seller-lab/ASN-RECHECK-001.png"})]:
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
             headers=headers(), json={"status": status, **extra})
         assert response.status_code == 200, response.text
@@ -546,7 +547,7 @@ def test_fbn_handover_and_manual_adjustment_share_stock_guard(client):
         "plan_no": "FBN-LOCK-001", "lines": [{"product_id": product["id"], "quantity": 4}]
     }).json()
     for status, extra in [("ready_for_seller_lab", {}),
-                          ("seller_lab_created", {"seller_lab_asn_ref": "ASN-LOCK-001"})]:
+                          ("seller_lab_created", {"seller_lab_asn_ref": "ASN-LOCK-001", "seller_lab_asn_evidence_ref": "seller-lab/ASN-LOCK-001.png"})]:
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
             headers=headers(), json={"status": status, **extra})
         assert response.status_code == 200, response.text
@@ -572,7 +573,7 @@ def test_manual_adjustment_before_handover_blocks_insufficient_fbn_transfer(clie
         "plan_no": "FBN-LOCK-REVERSE-001", "lines": [{"product_id": product["id"], "quantity": 4}]
     }).json()
     for status, extra in [("ready_for_seller_lab", {}),
-                          ("seller_lab_created", {"seller_lab_asn_ref": "ASN-LOCK-REVERSE"})]:
+                          ("seller_lab_created", {"seller_lab_asn_ref": "ASN-LOCK-REVERSE", "seller_lab_asn_evidence_ref": "seller-lab/ASN-LOCK-REVERSE.png"})]:
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
             headers=headers(), json={"status": status, **extra})
         assert response.status_code == 200, response.text
@@ -2716,7 +2717,7 @@ def test_fbn_handover_requires_immutable_carrier_evidence_and_is_idempotent(clie
         headers=headers(), json={"status": "ready_for_seller_lab"})
     assert ready.status_code == 200
     created = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
-        headers=headers(), json={"status": "seller_lab_created", "seller_lab_asn_ref": "ASN-DISPATCH-001"})
+        headers=headers(), json={"status": "seller_lab_created", "seller_lab_asn_ref": "ASN-DISPATCH-001", "seller_lab_asn_evidence_ref": "seller-lab/ASN-DISPATCH-001.png"})
     assert created.status_code == 200
     blocked = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
         headers=headers(), json={"status": "handed_over"})
