@@ -3911,3 +3911,75 @@ def test_fbn_snapshot_exception_queue_and_audit_export_filter_by_product(client)
         "/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv?product_id=0",
         headers=headers(),
     ).status_code == 422
+
+
+def test_fbn_dispatch_grn_reconciliation_csv_exports_batch_sku_rows_and_filters(client):
+    product_a = make_product(client, "FBN-DISPATCH-CSV-A")
+    product_b = make_product(client, "FBN-DISPATCH-CSV-B")
+    _seed_fbn_inventory(client, product_a["id"], 4, "FBN-DISPATCH-CSV-STOCK-A")
+    _seed_fbn_inventory(client, product_b["id"], 3, "FBN-DISPATCH-CSV-STOCK-B")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-DISPATCH-CSV-001", "country": "sa",
+        "lines": [
+            {"product_id": product_a["id"], "quantity": 4},
+            {"product_id": product_b["id"], "quantity": 3},
+        ],
+    }).json()
+    for status, extra in [
+        ("ready_for_seller_lab", {}),
+        ("seller_lab_created", {
+            "seller_lab_asn_ref": "ASN-FBN-DISPATCH-CSV-001",
+            "seller_lab_asn_evidence_ref": "seller-lab/ASN-FBN-DISPATCH-CSV-001.png",
+        }),
+    ]:
+        moved = client.post(
+            f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert moved.status_code == 200, moved.text
+
+    batch = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+        headers=headers(), json={
+            "batch_ref": "DISPATCH-CSV-001", "carrier_name": "Carrier CSV",
+            "tracking_number": "TRACK-CSV-001",
+            "handed_over_at": "2026-12-29T10:00:00+08:00",
+            "evidence_ref": "proofs/dispatch-csv-001.png",
+            "lines": [
+                {"product_id": product_a["id"], "quantity": 2},
+                {"product_id": product_b["id"], "quantity": 1},
+            ],
+        })
+    assert batch.status_code == 201, batch.text
+
+    exception = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={
+            "exception_ref": "EXC-DISPATCH-CSV-A", "product_id": product_a["id"],
+            "dispatch_batch_ref": "DISPATCH-CSV-001",
+            "exception_type": "short_shipment", "quantity": 1,
+            "occurred_at": "2026-12-29T10:30:00+08:00",
+            "evidence_ref": "proofs/dispatch-csv-short-a.png",
+        })
+    assert exception.status_code == 201, exception.text
+
+    url = "/api/v1/reports/fbn-dispatch-grn-reconciliation.csv"
+    exported = client.get(f"{url}?plan_id={plan['id']}", headers=headers())
+    assert exported.status_code == 200, exported.text
+    rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    assert len(rows) == 2
+    by_sku = {row["sku"]: row for row in rows}
+    assert by_sku["FBN-DISPATCH-CSV-A"]["row_type"] == "dispatch_batch_sku"
+    assert by_sku["FBN-DISPATCH-CSV-A"]["expected_delivery_quantity"] == "1"
+    assert by_sku["FBN-DISPATCH-CSV-A"]["reconciliation_status"] == "awaiting_grn"
+    assert by_sku["FBN-DISPATCH-CSV-B"]["expected_delivery_quantity"] == "1"
+
+    filtered = client.get(
+        f"{url}?plan_id={plan['id']}&product_id={product_a['id']}",
+        headers=headers())
+    assert filtered.status_code == 200
+    filtered_rows = list(csv.DictReader(io.StringIO(filtered.content.decode("utf-8-sig"))))
+    assert len(filtered_rows) == 1
+    assert filtered_rows[0]["sku"] == "FBN-DISPATCH-CSV-A"
+    assert client.get(f"{url}?product_id=0", headers=headers()).status_code == 422
+    assert client.get(f"{url}?plan_id=999999", headers=headers()).status_code == 404
+    assert client.get(f"{url}?country=uk", headers=headers()).status_code == 422
