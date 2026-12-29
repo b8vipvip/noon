@@ -3473,6 +3473,39 @@ def test_fbn_rejected_returns_link_to_grn_batches_and_enforce_batch_limits(clien
     assert csv_response.status_code == 200
     assert "grn_batch_ref" in csv_response.text
     assert "GRN-RETURN-BATCH-001" in csv_response.text
+
+    trace_response = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-grn-trace",
+        headers=headers())
+    assert trace_response.status_code == 200, trace_response.text
+    trace_line = trace_response.json()["lines"][0]
+    assert {row["batch_ref"] for row in trace_line["fbn_dispatch_batches"]} == {
+        "DISPATCH-RETURN-GRN-001", "DISPATCH-RETURN-GRN-002"
+    }
+    assert {row["batch_ref"] for row in trace_line["fbn_grn_batches"]} == {
+        "GRN-RETURN-BATCH-001", "GRN-RETURN-BATCH-002"
+    }
+    assert {row["dispatch_batch_ref"] for row in trace_line["fbn_grn_batches"]} == {
+        "DISPATCH-RETURN-GRN-001", "DISPATCH-RETURN-GRN-002"
+    }
+    assert {row["return_ref"] for row in trace_line["fbn_rejected_return_batches"]} == {
+        "RETURN-GRN-BATCH-001", "RETURN-GRN-BATCH-002"
+    }
+    assert {row["grn_batch_ref"] for row in trace_line["fbn_rejected_return_batches"]} == {
+        "GRN-RETURN-BATCH-001", "GRN-RETURN-BATCH-002"
+    }
+    exported_trace = client.get(
+        f"/api/v1/reports/fbn-procurement-traceability.csv?plan_id={plan['id']}",
+        headers=headers())
+    assert exported_trace.status_code == 200, exported_trace.text
+    summary_row = next(row for row in csv.DictReader(
+        io.StringIO(exported_trace.content.decode("utf-8-sig")))
+        if row["row_type"] == "plan_line_summary")
+    dispatch_json = json.loads(summary_row["fbn_dispatch_batches_json"])
+    grn_json = json.loads(summary_row["fbn_grn_batches_json"])
+    return_json = json.loads(summary_row["fbn_rejected_return_batches_json"])
+    assert len(dispatch_json) == 2 and len(grn_json) == 2 and len(return_json) == 2
+
     movements = client.get("/api/v1/inventory/movements", headers=headers(),
         params={"product_id": product["id"]}).json()["items"]
     returned = [row for row in movements if row["movement_type"] == "fbn_rejected_return"]
