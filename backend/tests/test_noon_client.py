@@ -281,7 +281,9 @@ def test_list_warehouses_resumes_from_and_returns_pagination_cursor(monkeypatch)
     monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
 
     def fake_request(session, method, path, payload=None, headers=None):
-        calls.append((session, method, path, payload))
+        calls.append((session, method, path, {
+            "next_token": payload["next_token"], "filters": dict(payload["filters"])
+        }))
         if payload["next_token"] == "CURSOR-PAGE-2":
             return 200, {"warehouses": [{"code": "KSA-WH-2"}], "next_token": ""}
         return 200, {"warehouses": [{"code": "KSA-WH-1"}], "next_token": "CURSOR-PAGE-2"}
