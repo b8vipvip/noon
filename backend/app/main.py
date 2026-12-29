@@ -1368,9 +1368,11 @@ def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_
         # Local validation/configuration failures are known not to have created
         # a Noon product, so release only those claims for a corrected retry.
         # Transport/upstream failures remain pending: their outcome is unknown.
-        if exc.code.startswith("INVALID_") or exc.code == "NOT_CONFIGURED":
-            # These failures happen before an accepted external create. Release
-            # the reservation so the operator can correct data/config and retry.
+        if (exc.code.startswith("INVALID_") or exc.code in (
+            "NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED"
+        )):
+            # These failures are definitive: local preflight/configuration failed,
+            # or Noon explicitly rejected the create. The SKU can be corrected.
             for claim in claims:
                 db.delete(claim)
         else:
@@ -1384,8 +1386,8 @@ def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_
         raise HTTPException(status_code=status, detail={
             "code": exc.code,
             "message": exc.message,
-            "submission_state": "rejected" if exc.code.startswith("INVALID_") or exc.code == "NOT_CONFIGURED" else "unknown",
-            "retry_safe": exc.code.startswith("INVALID_") or exc.code == "NOT_CONFIGURED",
+            "submission_state": "rejected" if exc.code.startswith("INVALID_") or exc.code in ("NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED") else "unknown",
+            "retry_safe": exc.code.startswith("INVALID_") or exc.code in ("NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED"),
         }) from None
 
 
