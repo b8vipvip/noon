@@ -237,6 +237,52 @@ def upsert_content_product(payload: dict) -> dict:
     attributes = payload.get("attributes")
     if not isinstance(attributes, dict) or "product_title" not in attributes:
         raise NoonApiError("INVALID_PRODUCT", "必须提供商品标题属性")
+    # Fetch the authoritative category schema before any product-create call.
+    # If this read-only preflight is unavailable, fail closed without dispatching
+    # the create request; the caller may safely retry after the schema is reachable.
+    try:
+        category_schema = list_content_category_attributes(category)
+    except NoonApiError as exc:
+        raise NoonApiError(
+            "PRE_SUBMISSION_CHECK_FAILED",
+            "无法读取 Noon 官方类目必填属性，未提交商品创建请求；请稍后重试。"
+        ) from exc
+
+    mandatory = []
+    for attribute in category_schema["attributes"]:
+        if not isinstance(attribute, dict):
+            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 类目属性格式无效")
+        required = attribute.get("is_mandatory") is True or str(
+            attribute.get("is_mandatory", "")
+        ).strip().lower() in {"true", "1", "yes"}
+        if not required:
+            continue
+        code = attribute.get("attribute_code")
+        if not isinstance(code, str) or not code.strip():
+            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 必填类目属性缺少 attribute_code")
+        mandatory.append(code.strip())
+
+    def has_value(value):
+        if value is None:
+            return False
+        if isinstance(value, str):
+            return bool(value.strip())
+        if isinstance(value, dict):
+            if "values" in value:
+                values = value.get("values")
+                return isinstance(values, list) and any(has_value(item) for item in values)
+            return any(has_value(item) for item in value.values())
+        if isinstance(value, (list, tuple)):
+            return any(has_value(item) for item in value)
+        return True
+
+    missing = [code for code in mandatory if not has_value(attributes.get(code))]
+    if missing:
+        raise NoonApiError(
+            "INVALID_PRODUCT",
+            "缺少 Noon 官方类目必填属性或属性值为空：" + ", ".join(missing)
+        )
+
     opener, project_code = authenticated_session()
     _, result = _request(opener, "POST", "/content/v1/product/upsert", payload,
                          {"X-Project": project_code})
