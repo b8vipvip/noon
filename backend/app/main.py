@@ -4747,13 +4747,25 @@ def export_fbn_dispatch_grn_reconciliation_csv(
                     report.get("handover_ref", ""), report.get("carrier_name", ""),
                     report.get("tracking_number", ""), "", "",
                     line["product_id"], line.get("sku", ""), line["handover_quantity"],
-                    "", "", line["reported_damaged_quantity"], "",
+                    line["reported_short_or_lost_quantity"], "", line["reported_damaged_quantity"], "",
                     line["expected_delivery_after_exceptions"], "", "", "",
                     line["grn_accounted_quantity"], line["grn_vs_expected_delivery_delta"],
                     line["status"], "", "",
                 ])
-        unallocated_count = int(report.get("unallocated_exception_event_count", 0))
-        unallocated_quantity = int(report.get("unallocated_exception_quantity", 0))
+        unallocated_query = select(FbnDispatchExceptionEvent).where(
+            FbnDispatchExceptionEvent.plan_id == plan.id,
+            FbnDispatchExceptionEvent.dispatch_batch_ref.is_(None),
+        )
+        if product_id is not None:
+            unallocated_query = unallocated_query.where(
+                FbnDispatchExceptionEvent.product_id == product_id
+            )
+        unallocated_events = db.scalars(unallocated_query).all()
+        unallocated_count = len(unallocated_events)
+        unallocated_quantity = sum(
+            event.quantity for event in unallocated_events
+            if event.exception_type in {"short_shipment", "damaged_in_transit", "lost_in_transit"}
+        )
         if unallocated_count:
             rows.append([
                 "unallocated_exception_summary", plan.id, plan.plan_no, plan.country,
