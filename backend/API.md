@@ -360,3 +360,12 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - When every planned SKU reaches its exact planned quantity, the server atomically creates the legacy GRN submission/reconciliation projection. Existing GRN read APIs and the `grn_completed` gate continue to work against this final projection.
 - Once a plan has started incremental GRN, the one-shot `grn-reconciliation` endpoint cannot be mixed into the same plan. Existing plans may continue using the one-shot endpoint when no batch ledger exists.
 - Batch records are operator-entered records and do not independently verify Noon warehouse events or mutate inventory.
+
+
+### Incremental carrier dispatch batches
+- `POST /api/v1/fbn/inbound-plans/{plan_id}/dispatch-batches` appends one immutable carrier handover batch. Each batch carries its own carrier, tracking number, timezone-aware handover timestamp, external evidence reference and per-SKU quantities.
+- A batch may contain a subset of planned SKUs. Cumulative quantities per SKU cannot exceed the inbound plan quantity. Exact replay is idempotent; reusing a batch reference with different content returns HTTP 409.
+- `GET /api/v1/fbn/inbound-plans/{plan_id}/dispatch-batches` returns append-only batch history and per-SKU remaining quantities.
+- When every planned SKU is fully handed over, the service creates the existing dispatch-handover projection from the immutable batch ledger. The existing `handed_over` plan transition then rechecks stock and deducts the full plan exactly once. Partial batch records do not mutate inventory.
+- A plan cannot mix legacy one-shot handover with incremental dispatch batches. Existing plans with a legacy handover remain readable and supported.
+- Dispatch evidence is operator-entered and not independently verified against the carrier or Noon.
