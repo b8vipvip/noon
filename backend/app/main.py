@@ -3766,16 +3766,20 @@ def create_fbn_dispatch_exception(plan_id: int, body: FbnDispatchExceptionCreate
         if handover is None or plan.status not in {"handed_over", "receiving", "grn_completed"}:
             raise HTTPException(status_code=409, detail="必须先登记完整承运交接，或指定已登记的交接批次，才能登记运输异常")
         manifest = json.loads(handover.manifest_json)
-    canonical = json.dumps({
+    canonical_payload = {
         "exception_ref": body.exception_ref,
         "product_id": body.product_id,
-        "dispatch_batch_ref": body.dispatch_batch_ref,
         "exception_type": body.exception_type,
         "quantity": body.quantity,
         "occurred_at": body.occurred_at.isoformat(),
         "evidence_ref": body.evidence_ref.strip(),
         "notes": body.notes.strip() if body.notes else None,
-    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    }
+    # Preserve the canonical payload of legacy events that predate batch linkage.
+    if body.dispatch_batch_ref:
+        canonical_payload["dispatch_batch_ref"] = body.dispatch_batch_ref
+    canonical = json.dumps(
+        canonical_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     existing = db.scalar(select(FbnDispatchExceptionEvent).where(
         FbnDispatchExceptionEvent.plan_id == plan_id,
         FbnDispatchExceptionEvent.exception_ref == body.exception_ref))
