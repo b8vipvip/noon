@@ -326,3 +326,5 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - 商品创建会先读取 Noon 官方类目属性 schema，并在调用商品创建接口前校验所有 `is_mandatory` 属性及其非空值。类目 schema 读取失败时 fail closed，不发送商品创建请求；该预检错误可安全重试。缺少必填属性时返回 `INVALID_PRODUCT`，释放本地 SKU 预占供修正后重试。
 
 - `POST /api/v1/fbn/asn-readiness` is a new-plan preflight: it subtracts quantities reserved by other plans in `ready_for_seller_lab` or `seller_lab_created` from local on-hand stock and returns `reserved_by_active_plans` plus `available_for_new_plan`. It remains a local preflight only and never creates a Noon ASN or warehouse reservation.
+
+- `GET /api/v1/fbn/inbound-plans/{plan_id}/procurement-grn-trace` now includes `procurement_summary`: complete/partial/unmapped/over-mapped SKU counts, planned/mapped/unmapped units, and a clear `complete` / `incomplete` / `blocked` status. This is an internal PO-to-FBN traceability view only; it is not proof of supplier payment, export clearance, carrier handover, or Noon warehouse receipt.
