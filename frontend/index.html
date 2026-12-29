@@ -360,6 +360,7 @@ section[id]{scroll-margin-top:22px}
 <button class="secondary" id="exportFbnSnapshots">导出 FBN 仓库快照与库存差异</button>
 <button class="secondary" id="exportFbnReturns">导出 FBN 拒收退货审计</button>
 <button class="secondary" id="exportFbnExceptionReviews">导出 FBN 快照异常审核历史</button>
+<button class="secondary" id="exportFbnDispatchGrn">导出承运交接与 GRN SKU 对账</button>
 <button class="secondary" id="exportProfitScenarios">导出利润方案</button>
 </div>
 <div class="row" style="margin-top:8px">
@@ -369,6 +370,12 @@ section[id]{scroll-margin-top:22px}
 <input id="fbnExceptionSnapshotId" type="number" min="1" step="1" placeholder="全部快照">
 <label class="small muted" for="fbnExceptionProductId">SKU 商品 ID（可选）</label>
 <input id="fbnExceptionProductId" type="number" min="1" step="1" placeholder="全部 SKU">
+</div>
+<div class="row" style="margin-top:8px">
+<label class="small muted" for="fbnDispatchExportPlanId">入仓计划 ID（可选）</label>
+<input id="fbnDispatchExportPlanId" type="number" min="1" step="1" placeholder="全部计划" style="max-width:130px">
+<label class="small muted" for="fbnDispatchExportProductId">SKU 商品 ID（可选）</label>
+<input id="fbnDispatchExportProductId" type="number" min="1" step="1" placeholder="全部 SKU" style="max-width:130px">
 </div>
 <div id="reportMsg" class="small muted" style="margin-top:8px">本地 CSV 导出仅读取运营数据，不会更改 Noon 店铺资料。</div>
 <div class="section-head" style="margin-top:18px"><h3>Noon 官方报表导出</h3><button class="secondary" id="loadNoonReportCategories">读取可用报表类别</button></div>
@@ -1497,6 +1504,19 @@ $("exportFbnExceptionReviews").onclick=()=>{
   downloadReport("/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv"+(query?"?"+query:""),
     "noon-fbn-snapshot-exception-reviews.csv");
 };
+$("exportFbnDispatchGrn").onclick=()=>{
+  const planRaw=$("fbnDispatchExportPlanId").value.trim(),
+    productRaw=$("fbnDispatchExportProductId").value.trim();
+  if(planRaw&&!/^[1-9]\\d*$/.test(planRaw)){$("reportMsg").textContent="入仓计划 ID 必须为正整数。";return}
+  if(productRaw&&!/^[1-9]\\d*$/.test(productRaw)){$("reportMsg").textContent="SKU 商品 ID 必须为正整数。";return}
+  const params=new URLSearchParams();
+  if(planRaw)params.set("plan_id",planRaw);
+  if(productRaw)params.set("product_id",productRaw);
+  const query=params.toString();
+  downloadReport("/api/v1/reports/fbn-dispatch-grn-reconciliation.csv"+(query?"?"+query:""),
+    "noon-fbn-dispatch-grn-reconciliation.csv");
+};
+
 $("exportProfitScenarios").onclick=()=>downloadReport("/api/v1/reports/profit-scenarios.csv","noon-profit-scenarios.csv");
 
 let noonReportCategoriesCache=[];
