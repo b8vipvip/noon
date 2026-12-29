@@ -3854,6 +3854,19 @@ def export_fbn_procurement_traceability_csv(
                     .order_by(PurchaseOrderLandedCostAllocation.created_at,
                               PurchaseOrderLandedCostAllocation.id)).all()
                 refs = ";".join(dict.fromkeys(allocation.allocation_ref for allocation, _ in allocations))
+                allocation_details = json.dumps([{
+                    "allocation_ref": allocation.allocation_ref,
+                    "currency": allocation.currency,
+                    "allocation_basis": allocation.allocation_basis,
+                    "quantity": allocation_line.quantity,
+                    "purchase_unit_cost": str(allocation_line.purchase_unit_cost),
+                    "allocated_shipping": str(allocation_line.allocated_shipping),
+                    "allocated_customs": str(allocation_line.allocated_customs),
+                    "allocated_handling": str(allocation_line.allocated_handling),
+                    "landed_total": str(allocation_line.landed_total),
+                    "landed_unit_cost": str(allocation_line.landed_unit_cost),
+                } for allocation, allocation_line in allocations], ensure_ascii=False,
+                    sort_keys=True, separators=(",", ":"))
                 include_po_line_metrics = bool(
                     po_line is not None and po_line.id not in emitted_po_line_metrics
                 )
@@ -3872,7 +3885,8 @@ def export_fbn_procurement_traceability_csv(
                     po_line.landed_costed_quantity if include_po_line_metrics else "",
                     max(po_line.received_quantity - po_line.landed_costed_quantity, 0)
                     if include_po_line_metrics else "",
-                    refs, include_po_line_metrics
+                    refs, include_po_line_metrics,
+                    allocation_details if include_po_line_metrics else ""
                 ])
     return _csv_download("noon-fbn-procurement-traceability.csv", [
         "row_type", "fbn_plan_no", "country", "fbn_plan_status", "fbn_plan_line_id", "sku",
@@ -3887,7 +3901,8 @@ def export_fbn_procurement_traceability_csv(
         "supplier_name", "purchase_order_currency", "mapped_source_quantity",
         "purchase_order_line_quantity", "purchase_order_received_quantity",
         "purchase_order_landed_costed_quantity", "purchase_order_received_not_landed_costed",
-        "landed_cost_allocation_refs", "purchase_order_line_metrics_row"
+        "landed_cost_allocation_refs", "purchase_order_line_metrics_row",
+        "landed_cost_allocations_json"
     ], rows)
 
 
