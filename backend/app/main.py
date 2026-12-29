@@ -3445,23 +3445,33 @@ def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db))
     manifest = json.loads(handover.manifest_json)
     exceptions = db.scalars(select(FbnDispatchExceptionEvent).where(
         FbnDispatchExceptionEvent.plan_id == plan_id)).all()
-    exception_by_product: dict[int, int] = {}
+    short_or_lost_by_product: dict[int, int] = {}
+    damaged_by_product: dict[int, int] = {}
     for row in exceptions:
-        if row.exception_type in {"short_shipment", "damaged_in_transit", "lost_in_transit"}:
-            exception_by_product[row.product_id] = exception_by_product.get(row.product_id, 0) + row.quantity
+        if row.exception_type in {"short_shipment", "lost_in_transit"}:
+            short_or_lost_by_product[row.product_id] = short_or_lost_by_product.get(row.product_id, 0) + row.quantity
+        elif row.exception_type == "damaged_in_transit":
+            # Damage does not prove non-delivery: damaged units may still be
+            # included in GRN as rejected or unidentified. Keep it visible,
+            # but do not subtract it from the expected delivered quantity.
+            damaged_by_product[row.product_id] = damaged_by_product.get(row.product_id, 0) + row.quantity
     grn_rows = db.scalars(select(FbnGrnReconciliationLine).where(
         FbnGrnReconciliationLine.plan_id == plan_id)).all()
     grn_by_product = {row.product_id: row for row in grn_rows}
     lines = []
     for item in manifest:
         product_id = int(item["product_id"])
-        exception_units = exception_by_product.get(product_id, 0)
-        expected_after_exceptions = int(item["handover_quantity"]) - exception_units
+        short_or_lost_units = short_or_lost_by_product.get(product_id, 0)
+        damaged_units = damaged_by_product.get(product_id, 0)
+        expected_after_exceptions = int(item["handover_quantity"]) - short_or_lost_units
         grn = grn_by_product.get(product_id)
         accounted = (grn.accepted_quantity + grn.rejected_quantity + grn.unidentified_quantity) if grn else None
         delta = accounted - expected_after_exceptions if accounted is not None else None
         lines.append({
-            **item, "reported_exception_quantity": exception_units,
+            **item,
+            "reported_exception_quantity": short_or_lost_units + damaged_units,
+            "reported_short_or_lost_quantity": short_or_lost_units,
+            "reported_damaged_quantity": damaged_units,
             "expected_delivery_after_exceptions": expected_after_exceptions,
             "grn_accounted_quantity": accounted,
             "grn_vs_expected_delivery_delta": delta,
