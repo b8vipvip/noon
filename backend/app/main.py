@@ -3045,11 +3045,6 @@ def create_fbn_grn_batch(plan_id: int, body: FbnGrnBatchCreate,
                 "message": "该 SKU 的累计 GRN 数量不能超过入仓计划数量"
             })
         if dispatch_line_limits is not None:
-            if current_total + requested_total > dispatch_line_limits.get(product_id, 0) + sum(
-                int(json.loads(row.payload_json)["lines"][0][key])
-                for row in [] for key in ("accepted_quantity",)
-            ):
-                pass
             batch_requested = requested_total
             if dispatch_cumulative[product_id] + batch_requested > dispatch_line_limits[product_id]:
                 raise HTTPException(status_code=409, detail={
