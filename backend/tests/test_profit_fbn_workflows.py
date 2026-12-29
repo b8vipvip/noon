@@ -81,6 +81,9 @@ def test_product_listing_readiness_reports_local_gaps_without_claiming_platform_
     assert payload["summary"] == {
         "product_count": 2, "complete_local_data_count": 1,
         "incomplete_local_data_count": 1,
+        "localized_content_complete_count": 0,
+        "localized_content_internal_review_complete_count": 0,
+        "localized_content_pending_review_count": 0,
     }
     rows = {row["product_id"]: row for row in payload["items"]}
     missing = {row["field"] for row in rows[incomplete["id"]]["missing_fields"]}
