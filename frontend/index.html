@@ -660,6 +660,8 @@ renderMiniMetrics($("fbnStatusSummary"),[
         tracePanel.hidden=false;tracePanel.textContent="正在读取采购、收货、成本分摊与 GRN 追溯…";traceBtn.disabled=true;
         try{
           const trace=await api("/api/v1/fbn/inbound-plans/"+p.id+"/procurement-grn-trace");
+          const dispatch=await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-reconciliation");
+          const exceptions=await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-exceptions");
           tracePanel.replaceChildren();
           const heading=document.createElement("strong");heading.textContent="SKU 采购 → FBN → GRN 数量追溯 · "+trace.plan_no+" · "+trace.country.toUpperCase();
           const note=document.createElement("div");note.className="muted";note.textContent="只读汇总；采购映射不等于实际收货。收货和成本为关联采购行累计值，同一采购行只计一次，并非本计划独占；GRN 当前余额与原始提交及后续处理记录分开显示。";
@@ -687,6 +689,21 @@ renderMiniMetrics($("fbnStatusSummary"),[
             cell.append(small,strong);statusGrid.append(cell);
           }
           tracePanel.append(statusGrid);
+          const dispatchTitle=document.createElement("strong");dispatchTitle.textContent="承运交接与 GRN 差异核对";
+          const dispatchNote=document.createElement("div");dispatchNote.className="small muted";
+          dispatchNote.textContent=dispatch.recorded===false?"尚未登记承运交接凭证。":"承运商 "+(dispatch.carrier_name||"未知")+" · 运单 "+(dispatch.tracking_number||"未知")+" · 数量类异常 "+(dispatch.reported_exception_quantity||0)+" 件 · 异常事件 "+(dispatch.exception_event_count||0)+" 条";
+          tracePanel.append(dispatchTitle,dispatchNote);
+          const dispatchTypes={short_shipment:"运输短少",damaged_in_transit:"运输损坏",lost_in_transit:"运输丢失",delivery_delay:"运输延误"};
+          for(const event of exceptions.items||[]){
+            const item=document.createElement("div");item.className="small muted";
+            item.textContent=(dispatchTypes[event.exception_type]||event.exception_type)+" · "+(event.quantity||0)+" 件 · "+event.exception_ref+" · 凭证 "+event.evidence_ref+" · "+(event.notes||"无备注");
+            tracePanel.append(item);
+          }
+          for(const line of dispatch.lines||[]){
+            const item=document.createElement("div");item.className="small muted";
+            item.textContent=(line.sku||("SKU #"+line.product_id))+" · 交接 "+line.handover_quantity+" · 异常 "+line.reported_exception_quantity+" · 预计到仓 "+line.expected_delivery_after_exceptions+" · GRN 已记 "+(line.grn_accounted_quantity===null?"待登记":line.grn_accounted_quantity)+" · 差异 "+(line.grn_vs_expected_delivery_delta===null?"—":line.grn_vs_expected_delivery_delta)+" · "+(line.status==="matched"?"数量一致":line.status==="variance"?"存在差异":"待 GRN");
+            tracePanel.append(item);
+          }
           const riskLabels={
             procurement_mapping_incomplete:"采购来源映射未完成",
             procurement_mapping_over_mapped:"采购来源映射超出计划数量",
@@ -737,6 +754,32 @@ renderMiniMetrics($("fbnStatusSummary"),[
         finally{traceBtn.disabled=false}
       };
       actions.append(traceBtn);
+      if(["handed_over","receiving","grn_completed"].includes(p.status)){
+        const exceptionBtn=document.createElement("button");exceptionBtn.className="secondary";exceptionBtn.textContent="物流异常登记";
+        exceptionBtn.onclick=async()=>{
+          const options=(p.lines||[]).map(line=>line.sku+"（"+line.quantity+"件）").join("；");
+          const sku=prompt("选择交接清单中的 SKU：\\n"+options);if(!sku)return;
+          const selected=(p.lines||[]).find(line=>line.sku===sku.trim());
+          if(!selected){alert("SKU 不在本次交接清单中");return}
+          const kind=prompt("异常类型：short_shipment / damaged_in_transit / lost_in_transit / delivery_delay");if(!kind)return;
+          if(!["short_shipment","damaged_in_transit","lost_in_transit","delivery_delay"].includes(kind.trim())){alert("异常类型无效");return}
+          const quantityText=prompt(kind==="delivery_delay"?"运输延误数量必须填写 0。":"请输入受影响件数：");if(quantityText===null)return;
+          const quantity=Number(quantityText);
+          if(!Number.isInteger(quantity)||quantity<0||(kind.trim()==="delivery_delay"?quantity!==0:quantity<=0)){alert("异常数量不符合类型要求");return}
+          const evidence=prompt("请输入承运商异常凭证引用（文件编号/物流回执链接）：");if(!evidence)return;
+          const notes=prompt("异常说明（可留空）：")||"";
+          const ref=("EXC-"+p.plan_no+"-"+Date.now()).replace(/[^A-Za-z0-9._-]/g,"-").slice(0,96);
+          try{
+            const result=await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-exceptions",{method:"POST",body:JSON.stringify({
+              exception_ref:ref,product_id:selected.product_id,exception_type:kind.trim(),quantity,
+              occurred_at:new Date().toISOString(),evidence_ref:evidence.trim(),notes:notes.trim()||null
+            })});
+            const listing=await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-exceptions");
+            alert("物流异常已登记："+result.exception_ref+"\\n累计数量类异常 "+listing.unit_exception_quantity+" 件；记录只追加，不会自动修改库存或 GRN。");
+          }catch(e){alert("异常登记失败："+e.message)}
+        };
+        actions.append(exceptionBtn);
+      }
       row.append(left,actions);planBox.append(row,tracePanel);
     }
     await loadSnapshotReviewSnapshots();
