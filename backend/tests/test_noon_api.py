@@ -325,3 +325,28 @@ def test_content_product_local_validation_failure_releases_claim_for_corrected_r
     assert second.status_code == 200
     assert second.json()["sku_parent"] == "PARENT-CORRECTED"
     assert len(calls) == 2
+
+
+def test_content_product_submission_claims_expose_unknown_outcome_for_reconciliation(client, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "upsert_content_product", lambda payload: (
+        (_ for _ in ()).throw(main.NoonApiError("UPSTREAM_UNAVAILABLE", "response lost"))
+    ))
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-CLAIM-QUEUE"}],
+        "brand": "Verified Brand",
+        "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/claim.jpg", "sort": 1}],
+        "attributes": {"product_title": {"values": [
+            {"value": "Shemagh", "language": "LANGUAGE_EN"}
+        ]}},
+    }
+    response = client.post("/api/v1/noon/content/products/upsert", headers=admin_headers(), json=payload)
+    assert response.status_code == 503
+    queue = client.get("/api/v1/noon/content/products/submission-claims", headers=admin_headers())
+    assert queue.status_code == 200
+    claim = next(row for row in queue.json()["claims"]
+                 if row["partner_sku"] == "NB-SHEMAGH-CLAIM-QUEUE")
+    assert claim["status"] == "unknown"
+    assert claim["sku_parent"] is None
+    assert claim["last_error"] == "response lost"
