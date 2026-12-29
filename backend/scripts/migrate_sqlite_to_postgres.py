@@ -139,7 +139,10 @@ def write_report(path: Path, report: dict[str, Any]) -> None:
 
 def make_backup(source: Path, backup_dir: Path) -> Path:
     """Create a collision-safe online backup and verify SQLite integrity."""
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Database backups contain credentials, supplier data, and operational
+    # records. Tighten even pre-existing backup directories before writing.
+    os.chmod(backup_dir, 0o700)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup = backup_dir / f"{source.stem}-{stamp}.sqlite3"
     # Exclusive creation prevents same-second/concurrent runs from silently
@@ -161,7 +164,10 @@ def make_backup(source: Path, backup_dir: Path) -> Path:
     else:
         dst.close()
         src.close()
+    # copystat preserves timestamps but also copies the source mode. Do not
+    # inherit a permissive SQLite mode onto a portable backup artifact.
     shutil.copystat(source, backup)
+    os.chmod(backup, 0o600)
     return backup
 
 
