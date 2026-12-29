@@ -251,7 +251,7 @@ def upsert_content_product(payload: dict) -> dict:
     mandatory = []
     for attribute in category_schema["attributes"]:
         if not isinstance(attribute, dict):
-            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 类目属性格式无效")
+            raise NoonApiError("PRE_SUBMISSION_CHECK_FAILED", "Noon 类目属性格式无效，未提交商品创建请求")
         required = attribute.get("is_mandatory") is True or str(
             attribute.get("is_mandatory", "")
         ).strip().lower() in {"true", "1", "yes"}
@@ -259,7 +259,7 @@ def upsert_content_product(payload: dict) -> dict:
             continue
         code = attribute.get("attribute_code")
         if not isinstance(code, str) or not code.strip():
-            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 必填类目属性缺少 attribute_code")
+            raise NoonApiError("PRE_SUBMISSION_CHECK_FAILED", "Noon 必填类目属性缺少 attribute_code，未提交商品创建请求")
         mandatory.append(code.strip())
 
     def has_value(value):
@@ -270,7 +270,15 @@ def upsert_content_product(payload: dict) -> dict:
         if isinstance(value, dict):
             if "values" in value:
                 values = value.get("values")
-                return isinstance(values, list) and any(has_value(item) for item in values)
+                if not isinstance(values, list):
+                    return False
+                return any(
+                    has_value(item.get("value")) if isinstance(item, dict) and "value" in item
+                    else has_value(item)
+                    for item in values
+                )
+            if "value" in value:
+                return has_value(value.get("value"))
             return any(has_value(item) for item in value.values())
         if isinstance(value, (list, tuple)):
             return any(has_value(item) for item in value)
