@@ -1814,7 +1814,8 @@ def test_fbn_warehouse_snapshot_delta_csv_classifies_stock_risks_without_zero_fi
 
 
 
-def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_units(client):
+@pytest.mark.parametrize("quantities", [(6,), (2, 4)])
+def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_units(client, quantities):
     product = make_product(client, "FBN-PROCUREMENT-TRACE-SKU")
     supplier = client.post("/api/v1/suppliers", headers=headers(), json={
         "name": "FBN trace supplier", "country": "China"
@@ -1841,12 +1842,14 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     }).json()
     plan_line_id = plan["lines"][0]["id"]
     endpoint = f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-sources"
-    payload = {"source_ref": "FBN-TRACE-SOURCE-001", "lines": [{
-        "inbound_plan_line_id": plan_line_id, "purchase_order_line_id": po_line_id, "quantity": 6
-    }]}
-    linked = client.post(endpoint, headers=headers(), json=payload)
-    assert linked.status_code == 200, linked.text
-    assert linked.json()["already_recorded"] is False
+    for index, quantity in enumerate(quantities, start=1):
+        payload = {"source_ref": f"FBN-TRACE-SOURCE-{index:03d}", "lines": [{
+            "inbound_plan_line_id": plan_line_id, "purchase_order_line_id": po_line_id,
+            "quantity": quantity
+        }]}
+        linked = client.post(endpoint, headers=headers(), json=payload)
+        assert linked.status_code == 200, linked.text
+        assert linked.json()["already_recorded"] is False
     row = linked.json()["lines"][0]
     assert row["purchase_order_no"] == "FBN-TRACE-PO-001"
     assert row["supplier_name"] == "FBN trace supplier"
@@ -1863,7 +1866,7 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     replay = client.post(endpoint, headers=headers(), json=payload)
     assert replay.status_code == 200 and replay.json()["already_recorded"] is True
     listed = client.get(endpoint, headers=headers())
-    assert listed.status_code == 200 and len(listed.json()["lines"]) == 1
+    assert listed.status_code == 200 and len(listed.json()["lines"]) == len(quantities)
     exported = client.get(
         f"/api/v1/reports/fbn-procurement-traceability.csv?plan_id={plan['id']}&country=sa",
         headers=headers())
@@ -1871,7 +1874,7 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     trace = next(row for row in csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig")))
                  if row["row_type"] == "procurement_source")
     assert trace["purchase_order_no"] == "FBN-TRACE-PO-001"
-    assert trace["mapped_source_quantity"] == "6"
+    assert trace["mapped_source_quantity"] == str(quantities[0])
     assert trace["unmapped_fbn_planned_quantity"] == "0"
     assert trace["purchase_order_received_not_landed_costed"] == "3"
     assert trace["landed_cost_allocation_refs"] == "FBN-TRACE-LANDED-001"
@@ -1898,6 +1901,11 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert combined_line["purchase_order_received_quantity"] == 8
     assert combined_line["landed_costed_quantity"] == 5
     assert combined_line["received_not_landed_costed_quantity"] == 3
+    assert sum(row["quantity"] for row in combined_line["procurement_sources"]) == 6
+    assert len(combined_line["procurement_sources"]) == len(quantities)
+    assert combined.json()["totals"]["procurement_mapped_quantity"] == 6
+    assert combined.json()["totals"]["purchase_order_received_quantity"] == 8
+    assert combined.json()["totals"]["landed_costed_quantity"] == 5
     assert combined_line["grn_accepted_quantity"] == 5
     assert combined_line["grn_submitted_accepted_quantity"] == 4
     assert combined_line["grn_identified_accepted_quantity"] == 1
