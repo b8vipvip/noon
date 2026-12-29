@@ -3844,3 +3844,70 @@ def test_localized_content_requires_explicit_review_and_edits_reset_review(clien
     reviewed_events = [row for row in events if row["action"] == "product.localized_content.reviewed"]
     assert len(reviewed_events) == 1
     assert reviewed_events[0]["detail"]["review_scope"] == "internal_human_review_only"
+
+
+def test_fbn_snapshot_exception_queue_and_audit_export_filter_by_product(client):
+    product_a = make_product(client, "FBN-SKU-FILTER-A")
+    product_b = make_product(client, "FBN-SKU-FILTER-B")
+    first = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "SKU-FILTER-SA-001", "country": "sa",
+        "as_of": "2026-12-25T10:00:00+03:00", "source_ref": "seller-lab://sku-filter/001",
+        "lines": [
+            {"product_id": product_a["id"], "on_hand_quantity": 20},
+            {"product_id": product_b["id"], "on_hand_quantity": 30},
+        ],
+    })
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "SKU-FILTER-SA-002", "country": "sa",
+        "as_of": "2026-12-26T10:00:00+03:00", "source_ref": "seller-lab://sku-filter/002",
+        "lines": [
+            {"product_id": product_a["id"], "on_hand_quantity": 15},
+            {"product_id": product_b["id"], "on_hand_quantity": 24},
+        ],
+    })
+    assert second.status_code == 201, second.text
+    snapshot_id = second.json()["id"]
+
+    for product, suffix in ((product_a, "A"), (product_b, "B")):
+        reviewed = client.post(
+            f"/api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions",
+            headers=headers(),
+            json={
+                "product_id": product["id"],
+                "exception_type": "on_hand_decreased",
+                "resolution_ref": f"SKU-FILTER-REVIEW-{suffix}",
+                "outcome": "investigating",
+                "notes": f"Review SKU {suffix} against Seller Lab evidence.",
+                "evidence_ref": f"seller-lab://sku-filter/{suffix}",
+            },
+        )
+        assert reviewed.status_code == 201, reviewed.text
+
+    queue = "/api/v1/fbn/warehouse-snapshot-exceptions"
+    filtered = client.get(
+        f"{queue}?review_status=all&exception_type=on_hand_decreased&product_id={product_a['id']}",
+        headers=headers(),
+    )
+    assert filtered.status_code == 200, filtered.text
+    items = filtered.json()["items"]
+    assert len(items) == 1
+    assert items[0]["product_id"] == product_a["id"]
+    assert items[0]["sku"] == "FBN-SKU-FILTER-A"
+    assert items[0]["review_history"][0]["resolution_ref"] == "SKU-FILTER-REVIEW-A"
+
+    export = client.get(
+        f"/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv?product_id={product_a['id']}",
+        headers=headers(),
+    )
+    assert export.status_code == 200, export.text
+    rows = list(csv.DictReader(io.StringIO(export.content.decode("utf-8-sig"))))
+    assert len(rows) == 1
+    assert rows[0]["sku"] == "FBN-SKU-FILTER-A"
+    assert rows[0]["resolution_ref"] == "SKU-FILTER-REVIEW-A"
+
+    assert client.get(f"{queue}?product_id=0", headers=headers()).status_code == 422
+    assert client.get(
+        "/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv?product_id=0",
+        headers=headers(),
+    ).status_code == 422

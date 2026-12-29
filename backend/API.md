@@ -296,6 +296,10 @@ The response summary includes page-scoped `open` and `resolved` counts.
 An `investigating` or `confirmed` review remains open and is not a completed
 reconciliation. Source warehouse snapshots remain immutable.
 
+Optional filters:
+- `product_id` narrows the queue to a single SKU while retaining snapshot provenance and append-only review history.
+- `GET /api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv` accepts `product_id` as well as `country` and `snapshot_id` for a SKU-scoped audit export. Non-positive IDs return HTTP 422.
+
 
 ## Procurement-to-GRN reconciliation status
 
