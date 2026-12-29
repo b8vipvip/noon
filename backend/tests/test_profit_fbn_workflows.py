@@ -89,7 +89,8 @@ def test_product_listing_readiness_reports_local_gaps_without_claiming_platform_
     assert rows[complete["id"]]["missing_fields"] == []
     assert rows[complete["id"]]["local_data_status"] == "complete"
     assert rows[complete["id"]]["official_category_mapping_status"] == "manual_confirmation_required"
-    assert rows[complete["id"]]["image_assets_status"] == "not_tracked_by_current_product_master"
+    assert rows[complete["id"]]["image_assets_status"] == "no_registered_assets"
+    assert rows[complete["id"]]["image_assets_verified"] is False
     assert rows[complete["id"]]["platform_compliance_status"] == "not_verified"
     assert payload["source_is_read_only"] is True
     assert payload["scope"] == "local_product_master_completeness_only"
@@ -180,6 +181,80 @@ def test_product_localized_content_drafts_are_versioned_audited_and_market_scope
     actions = [row["action"] for row in events]
     assert "product.localized_content.created" in actions
     assert "product.localized_content.updated" in actions
+
+
+def test_product_image_assets_are_registered_safely_and_reflected_in_readiness(client):
+    product = make_product(client, "IMAGE-ASSET-001")
+    base = f"/api/v1/products/{product['id']}/image-assets"
+    payload = {
+        "asset_ref": "front-main",
+        "image_url": "https://cdn.example.com/products/front-main.jpg",
+        "alt_text": "Front view of red and white cotton shemagh",
+        "country": "sa", "role": "primary", "sort_order": 0,
+    }
+    unauthorized = client.put(base, json=payload)
+    assert unauthorized.status_code == 401
+
+    created = client.put(base, headers=headers(), json=payload)
+    assert created.status_code == 200, created.text
+    row = created.json()
+    assert row["asset_ref"] == "front-main"
+    assert row["revision"] == 1
+    assert row["remote_image_verified"] is False
+
+    duplicate_primary = client.put(base, headers=headers(), json={
+        **payload, "asset_ref": "front-second",
+        "image_url": "https://cdn.example.com/products/front-second.jpg",
+    })
+    assert duplicate_primary.status_code == 409
+
+    updated = client.put(base, headers=headers(), json={
+        **payload, "image_url": "https://cdn.example.com/products/front-v2.jpg",
+        "alt_text": "Updated front view of red and white cotton shemagh",
+    })
+    assert updated.status_code == 200
+    assert updated.json()["revision"] == 2
+
+    gallery = client.put(base, headers=headers(), json={
+        "asset_ref": "detail-one",
+        "image_url": "https://cdn.example.com/products/detail-one.jpg",
+        "alt_text": "Close-up detail of cotton fabric",
+        "country": "all", "role": "gallery", "sort_order": 1,
+    })
+    assert gallery.status_code == 200
+    listed = client.get(base, headers=headers(), params={"country": "sa"})
+    assert listed.status_code == 200
+    assert [item["asset_ref"] for item in listed.json()] == ["front-main", "detail-one"]
+
+    readiness = client.get("/api/v1/products/listing-readiness",
+        headers=headers(), params={"product_id": product["id"], "country": "sa"})
+    item = readiness.json()["items"][0]
+    assert item["image_assets_status"] == "registered"
+    assert item["image_asset_count"] == 2
+    assert item["image_assets_verified"] is False
+    ae = client.get("/api/v1/products/listing-readiness",
+        headers=headers(), params={"product_id": product["id"], "country": "ae"})
+    assert ae.json()["items"][0]["image_assets_status"] == "registered"
+    assert ae.json()["items"][0]["image_asset_count"] == 1
+
+    for unsafe in (
+        "http://cdn.example.com/image.jpg",
+        "https://localhost/image.jpg",
+        "https://127.0.0.1/image.jpg",
+        "https://192.168.1.10/image.jpg",
+        "https://user:pass@cdn.example.com/image.jpg",
+        "https://cdn.example.com/image.jpg#fragment",
+    ):
+        invalid = client.put(base, headers=headers(), json={
+            **payload, "asset_ref": "unsafe-" + str(abs(hash(unsafe))),
+            "image_url": unsafe, "role": "gallery",
+        })
+        assert invalid.status_code == 422, (unsafe, invalid.text)
+
+    events = client.get("/api/v1/audit-events", headers=headers()).json()
+    actions = [row["action"] for row in events]
+    assert "product.image_asset.created" in actions
+    assert "product.image_asset.updated" in actions
 
 
 def test_profit_calculation_defaults_by_market_and_returns_break_even(client):
