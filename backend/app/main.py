@@ -3368,6 +3368,12 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
     return_batches = db.scalars(select(FbnRejectedReturnSubmission).where(
         FbnRejectedReturnSubmission.plan_id == plan_id
     ).order_by(FbnRejectedReturnSubmission.created_at, FbnRejectedReturnSubmission.id)).all()
+    dispatch_batches = db.scalars(select(FbnDispatchBatch).where(
+        FbnDispatchBatch.plan_id == plan_id
+    ).order_by(FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+    grn_batches = db.scalars(select(FbnGrnBatch).where(
+        FbnGrnBatch.plan_id == plan_id
+    ).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
     returned_by_product: dict[int, int] = {}
     for batch in return_batches:
         for item in json.loads(batch.payload_json).get("lines", []):
@@ -3413,6 +3419,49 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
         unidentified = int(grn.unidentified_quantity) if grn else 0
         returned = returned_by_product.get(plan_line.product_id, 0)
         product = db.get(Product, plan_line.product_id)
+        product_id = plan_line.product_id
+        dispatch_batch_trace = []
+        for batch in dispatch_batches:
+            payload = json.loads(batch.payload_json)
+            item = next((row for row in payload["lines"]
+                         if int(row["product_id"]) == product_id), None)
+            if item is not None:
+                dispatch_batch_trace.append({
+                    "batch_ref": batch.batch_ref,
+                    "carrier_name": payload["carrier_name"],
+                    "tracking_number": payload["tracking_number"],
+                    "handed_over_at": payload["handed_over_at"],
+                    "quantity": int(item["quantity"]),
+                    "evidence_ref": payload["evidence_ref"],
+                })
+        grn_batch_trace = []
+        for batch in grn_batches:
+            payload = json.loads(batch.payload_json)
+            item = next((row for row in payload["lines"]
+                         if int(row["product_id"]) == product_id), None)
+            if item is not None:
+                grn_batch_trace.append({
+                    "batch_ref": batch.batch_ref,
+                    "dispatch_batch_ref": batch.dispatch_batch_ref,
+                    "accepted_quantity": int(item["accepted_quantity"]),
+                    "rejected_quantity": int(item["rejected_quantity"]),
+                    "unidentified_quantity": int(item["unidentified_quantity"]),
+                    "accounted_quantity": sum(int(item[key]) for key in (
+                        "accepted_quantity", "rejected_quantity", "unidentified_quantity")),
+                    "notes": item.get("notes"),
+                })
+        rejected_return_batch_trace = []
+        for batch in return_batches:
+            payload = json.loads(batch.payload_json)
+            item = next((row for row in payload["lines"]
+                         if int(row["product_id"]) == product_id), None)
+            if item is not None:
+                rejected_return_batch_trace.append({
+                    "return_ref": batch.return_ref,
+                    "grn_batch_ref": batch.grn_batch_ref,
+                    "returned_quantity": int(item["quantity"]),
+                    "created_at": batch.created_at,
+                })
         accounted = accepted + rejected + unidentified
         grn_status = (
             "not_recorded" if grn is None else
@@ -3481,6 +3530,9 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
             "grn_rejected_return_refs": [batch.return_ref for batch in return_batches
                 if any(int(line["product_id"]) == plan_line.product_id
                        for line in json.loads(batch.payload_json).get("lines", []))],
+            "fbn_dispatch_batches": dispatch_batch_trace,
+            "fbn_grn_batches": grn_batch_trace,
+            "fbn_rejected_return_batches": rejected_return_batch_trace,
             "grn_quantity_matches_plan": grn is not None and grn.planned_quantity == plan_line.quantity,
             "procurement_sources": sources,
         })
@@ -4926,6 +4978,45 @@ def export_fbn_procurement_traceability_csv(
                     if int(returned_line["product_id"]) == plan_line.product_id:
                         returned_quantity += int(returned_line["quantity"])
                         return_refs.append(batch.return_ref)
+            dispatch_batch_rows = db.scalars(select(FbnDispatchBatch).where(
+                FbnDispatchBatch.plan_id == plan.id
+            ).order_by(FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+            grn_batch_rows = db.scalars(select(FbnGrnBatch).where(
+                FbnGrnBatch.plan_id == plan.id
+            ).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
+            dispatch_trace = []
+            for batch in dispatch_batch_rows:
+                payload = json.loads(batch.payload_json)
+                item = next((entry for entry in payload["lines"]
+                             if int(entry["product_id"]) == plan_line.product_id), None)
+                if item is not None:
+                    dispatch_trace.append({
+                        "batch_ref": batch.batch_ref, "carrier_name": payload["carrier_name"],
+                        "tracking_number": payload["tracking_number"],
+                        "quantity": int(item["quantity"]), "evidence_ref": payload["evidence_ref"]
+                    })
+            grn_trace = []
+            for batch in grn_batch_rows:
+                payload = json.loads(batch.payload_json)
+                item = next((entry for entry in payload["lines"]
+                             if int(entry["product_id"]) == plan_line.product_id), None)
+                if item is not None:
+                    grn_trace.append({
+                        "batch_ref": batch.batch_ref, "dispatch_batch_ref": batch.dispatch_batch_ref,
+                        "accepted_quantity": int(item["accepted_quantity"]),
+                        "rejected_quantity": int(item["rejected_quantity"]),
+                        "unidentified_quantity": int(item["unidentified_quantity"])
+                    })
+            return_trace = []
+            for batch in return_batches:
+                payload = json.loads(batch.payload_json)
+                item = next((entry for entry in payload["lines"]
+                             if int(entry["product_id"]) == plan_line.product_id), None)
+                if item is not None:
+                    return_trace.append({
+                        "return_ref": batch.return_ref, "grn_batch_ref": batch.grn_batch_ref,
+                        "returned_quantity": int(item["quantity"])
+                    })
             grn_fields = [
                 grn.accepted_quantity if grn else "",
                 grn.rejected_quantity if grn else "",
@@ -4936,6 +5027,9 @@ def export_fbn_procurement_traceability_csv(
                 returned_quantity if grn else "",
                 max(grn.rejected_quantity - returned_quantity, 0) if grn else "",
                 ";".join(dict.fromkeys(return_refs)),
+                json.dumps(dispatch_trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                json.dumps(grn_trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                json.dumps(return_trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 submitted_grn_by_product.get(plan_line.product_id, {}).get("accepted_quantity", ""),
                 submitted_grn_by_product.get(plan_line.product_id, {}).get("rejected_quantity", ""),
                 submitted_grn_by_product.get(plan_line.product_id, {}).get("unidentified_quantity", "")
@@ -5004,7 +5098,8 @@ def export_fbn_procurement_traceability_csv(
         "grn_unidentified_quantity", "grn_identified_accepted_quantity",
         "grn_identified_rejected_quantity", "grn_resolution_refs",
         "grn_rejected_returned_quantity", "grn_rejected_quantity_not_yet_returned",
-        "grn_rejected_return_refs", "grn_submitted_accepted_quantity",
+        "grn_rejected_return_refs", "fbn_dispatch_batches_json", "fbn_grn_batches_json",
+        "fbn_rejected_return_batches_json", "grn_submitted_accepted_quantity",
         "grn_submitted_rejected_quantity", "grn_submitted_unidentified_quantity",
         "source_ref", "purchase_order_no",
         "supplier_name", "purchase_order_currency", "mapped_source_quantity",
