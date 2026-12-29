@@ -3750,3 +3750,50 @@ def test_rejected_return_grn_batch_reference_migration_adds_column_to_existing_t
         assert "grn_batch_ref" in columns
         assert "ix_fbn_rejected_return_submissions_grn_batch_ref" in indexes
     engine.dispose()
+
+
+
+def test_primary_image_uniqueness_accounts_for_global_and_market_scope(client):
+    product = make_product(client, "IMAGE-PRIMARY-SCOPE-001")
+    base = f"/api/v1/products/{product['id']}/image-assets"
+    headers_value = headers()
+
+    def save(asset_ref, country):
+        return client.put(base, headers=headers_value, json={
+            "asset_ref": asset_ref,
+            "image_url": f"https://cdn.example.com/{asset_ref}.jpg",
+            "alt_text": f"Product image for {asset_ref}",
+            "country": country,
+            "role": "primary",
+        })
+
+    # A global primary is effective in both SA and AE.
+    assert save("global-primary", "all").status_code == 200
+    assert save("sa-primary-conflict", "sa").status_code == 409
+    assert save("ae-primary-conflict", "ae").status_code == 409
+
+    # Once the global primary is changed to a gallery asset, market primaries
+    # may coexist independently across SA and AE.
+    global_gallery = client.put(base, headers=headers_value, json={
+        "asset_ref": "global-primary",
+        "image_url": "https://cdn.example.com/global-primary-gallery.jpg",
+        "alt_text": "Global gallery image",
+        "country": "all",
+        "role": "gallery",
+    })
+    assert global_gallery.status_code == 200
+    assert save("sa-primary", "sa").status_code == 200
+    assert save("ae-primary", "ae").status_code == 200
+
+    # A later global primary cannot silently shadow either market primary.
+    assert save("global-primary-v2", "all").status_code == 409
+
+    # Updating the same asset reference remains possible without self-conflict.
+    updated = client.put(base, headers=headers_value, json={
+        "asset_ref": "sa-primary",
+        "image_url": "https://cdn.example.com/sa-primary-v2.jpg",
+        "alt_text": "Updated Saudi market primary image",
+        "country": "sa",
+        "role": "primary",
+    })
+    assert updated.status_code == 200

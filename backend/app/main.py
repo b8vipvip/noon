@@ -974,15 +974,24 @@ def upsert_product_image_asset(product_id: int, body: ProductImageAssetUpsert,
         ProductImageAsset.asset_ref == body.asset_ref,
     ))
     if body.role == "primary":
+        # "all" assets are visible in both markets. Prevent a global primary
+        # from coexisting with a market-specific primary (and vice versa).
+        overlapping_countries = (
+            ("all", "sa", "ae") if body.country == "all"
+            else ("all", body.country)
+        )
         other_primary = db.scalar(select(ProductImageAsset).where(
             ProductImageAsset.product_id == product_id,
-            ProductImageAsset.country == body.country,
+            ProductImageAsset.country.in_(overlapping_countries),
             ProductImageAsset.role == "primary",
             ProductImageAsset.status == "active",
             ProductImageAsset.asset_ref != body.asset_ref,
         ))
         if other_primary:
-            raise HTTPException(status_code=409, detail="该商品和市场已有主图，请先更新现有主图")
+            raise HTTPException(
+                status_code=409,
+                detail="该商品在目标市场已存在生效的主图（包含通用主图），请先更新或停用现有主图",
+            )
     before = item.status if item else None
     if item is None:
         item = ProductImageAsset(
