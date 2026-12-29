@@ -150,7 +150,7 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 
 
 ## FBN warehouse snapshot exception review export
-- `GET /api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions` returns current exception rows, append-only review history, and a summary grouped by latest review outcome and exception type. The summary distinguishes reviewed from unreviewed exceptions; an unmatched SKU is reported separately and is never treated as zero stock.
+- `GET /api/v1/fbn/warehouse-snapshots/{snapshot_id}/exceptions` returns current exception rows, append-only review history, and a summary grouped by latest review outcome, exception type, and actionable work status. Each row exposes `work_status` (`open` or `resolved`); only `corrected_at_source`, `accepted_variance`, and `false_positive` are terminal resolution outcomes. `investigating`, `confirmed`, and unreviewed exceptions remain open. The summary keeps legacy `reviewed`/`unreviewed` counts and adds `open`, `resolved`, and `by_work_status`; an unmatched SKU is reported separately and is never treated as zero stock.
 - `GET /api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv` exports the immutable review-event history with snapshot, market, SKU, exception type, outcome, resolution/evidence references, notes, actor and timestamp.
 - Optional `country` (`sa` or `ae`) and `snapshot_id` filters may be combined. Unknown snapshots return 404; a market/snapshot mismatch or invalid market returns 422. The export is admin-only and read-only; it does not change warehouse snapshots or local inventory.
 
