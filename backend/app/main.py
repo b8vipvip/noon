@@ -2849,8 +2849,12 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
                    FbnInboundPlanProcurementSource.id)).all()
         sources = _fbn_procurement_source_rows(db, source_rows)
         mapped = sum(int(row["quantity"]) for row in sources)
-        received = sum(int(row["received_quantity"] or 0) for row in sources)
-        landed = sum(int(row["landed_costed_quantity"] or 0) for row in sources)
+        # Mapping batches are additive, but the PO-line metrics are cumulative.
+        # Count each underlying PO line once in this plan/SKU, even if it was
+        # allocated by multiple independently recorded source references.
+        unique_po_lines = {row["purchase_order_line_id"]: row for row in sources}
+        received = sum(int(row["received_quantity"] or 0) for row in unique_po_lines.values())
+        landed = sum(int(row["landed_costed_quantity"] or 0) for row in unique_po_lines.values())
         grn = grn_by_product.get(plan_line.product_id)
         submitted_grn = submitted_grn_by_product.get(plan_line.product_id, {})
         submitted_accepted = int(submitted_grn.get("accepted_quantity", 0))
@@ -2910,8 +2914,8 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
         "source_is_read_only": True,
         "quantity_semantics": {
             "procurement_mapped_quantity": "采购订单行分配到该 FBN 入仓计划的数量，不代表已收货",
-            "purchase_order_received_quantity": "采购订单累计收货数量，按来源映射逐条汇总",
-            "landed_costed_quantity": "采购订单行已完成头程/关税/处理费分摊的累计数量",
+            "purchase_order_received_quantity": "关联采购订单行累计收货量，计划内同一采购行只统计一次；非该计划独占数量",
+            "landed_costed_quantity": "关联采购订单行累计成本分摊数量，计划内同一采购行只统计一次；非该计划独占数量",
             "grn_accounted_quantity": "扣除已识别数量后的有效接收、拒收及未识别数量之和",
             "grn_submitted_accepted_quantity": "原始 GRN 提交时登记的接收数量",
             "grn_identified_accepted_quantity": "后续未识别数量处理中确认可接收的数量",
