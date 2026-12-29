@@ -2749,3 +2749,26 @@ def test_fbn_handover_requires_immutable_carrier_evidence_and_is_idempotent(clie
     handed = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
         headers=headers(), json={"status": "handed_over"})
     assert handed.status_code == 200, handed.text
+
+
+def test_fbn_dispatch_handover_requires_created_asn_and_timezone(client):
+    product = make_product(client, "FBN-DISPATCH-ASN-GATE")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-DISPATCH-ASN-GATE-001",
+        "lines": [{"product_id": product["id"], "quantity": 1}],
+    }).json()
+    payload = {
+        "handover_ref": "FBN-DISPATCH-ASN-GATE-REF",
+        "carrier_name": "Test Carrier", "tracking_number": "TRACK-ASN-GATE",
+        "handed_over_at": "2026-12-29T12:00:00+08:00",
+        "evidence_ref": "proofs/asn-gate.pdf",
+    }
+    before_asn = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-handover",
+        headers=headers(), json=payload)
+    assert before_asn.status_code == 409
+    naive = {**payload, "handed_over_at": "2026-12-29T12:00:00"}
+    rejected = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-handover",
+        headers=headers(), json=naive)
+    assert rejected.status_code == 422
