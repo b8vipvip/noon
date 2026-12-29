@@ -5795,7 +5795,7 @@ def list_fbn_warehouse_snapshot_exception_queue(
                     "snapshot_ref": snapshot.snapshot_ref,
                     "country": snapshot.country,
                     "snapshot_as_of": snapshot.as_of,
-                    "product_id": product_id,
+                    "product_id": flagged_product_id,
                     "sku": product.sku if product else None,
                     "exception_type": exception_name,
                     "review_status": state,
@@ -5805,8 +5805,8 @@ def list_fbn_warehouse_snapshot_exception_queue(
                     "evidence_ref": latest.evidence_ref if latest else None,
                     "notes": latest.notes if latest else None,
                     "reviewed_at": latest.created_at if latest else None,
-                    "review_event_count": len(history_by_key.get((product_id, exception_name), [])),
-                    "review_history": history_by_key.get((product_id, exception_name), []),
+                    "review_event_count": len(history_by_key.get((flagged_product_id, exception_name), [])),
+                    "review_history": history_by_key.get((flagged_product_id, exception_name), []),
                 })
     items.sort(key=lambda item: (
         item["snapshot_as_of"], item["snapshot_id"], item["sku"] or "",
