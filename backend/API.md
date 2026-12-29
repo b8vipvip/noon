@@ -369,3 +369,11 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - When every planned SKU is fully handed over, the service creates the existing dispatch-handover projection from the immutable batch ledger. The existing `handed_over` plan transition then rechecks stock and deducts the full plan exactly once. Partial batch records do not mutate inventory.
 - A plan cannot mix legacy one-shot handover with incremental dispatch batches. Existing plans with a legacy handover remain readable and supported.
 - Dispatch evidence is operator-entered and not independently verified against the carrier or Noon.
+
+
+### Dispatch-batch-linked transport exceptions
+- `dispatch_batch_ref` is an optional field on `POST /api/v1/fbn/inbound-plans/{plan_id}/dispatch-exceptions`.
+- When supplied, the event must reference an existing immutable dispatch batch and its SKU must be present in that batch. This permits exception reporting while the plan is still `seller_lab_created` and other dispatch batches remain outstanding.
+- Quantity exceptions (short shipment, damage, loss) are bounded both by the selected batch's SKU quantity and by the plan-wide SKU quantity across all batch-linked and legacy exception events. Delivery-delay events remain quantity zero.
+- When no batch reference is supplied, the existing full-plan handover gate and plan-wide quantity ceiling remain in force.
+- The `dispatch_batch_ref` column is added through an idempotent startup migration for existing SQLite/PostgreSQL databases and indexed for lookup. Events remain append-only and do not mutate inventory or GRN.
