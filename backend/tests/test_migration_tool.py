@@ -219,6 +219,8 @@ def _mock_postgresql_target(encoding="UTF8", objects=None):
         "server_encoding": encoding,
         "timezone": "UTC",
         "transaction_isolation": "read committed",
+        "transaction_read_only": "off",
+        "schema_create_allowed": True,
     }
     first = MagicMock()
     first.mappings.return_value.one.return_value = details
@@ -235,6 +237,8 @@ def test_postgresql_target_preflight_reports_safe_environment_facts():
     assert target["server_encoding"] == "UTF8"
     assert target["server_version_num"] == "160004"
     assert target["timezone"] == "UTC"
+    assert target["schema_create_allowed"] == "True"
+    assert target["transaction_read_only"] == "off"
 
 
 def test_postgresql_target_preflight_rejects_non_utf8_encoding():
@@ -284,3 +288,37 @@ def test_backup_permissions_are_private_even_when_source_is_world_readable(tmp_p
     connection = sqlite3.connect(backup)
     assert connection.execute("SELECT value FROM sample").fetchone()[0] == "supplier-private-data"
     connection.close()
+
+
+def test_postgresql_target_preflight_rejects_read_only_session():
+    target = _mock_postgresql_target()
+    connection = target.connect.return_value.__enter__.return_value
+    first = MagicMock()
+    details = {
+        "database_name": "noon_migration_test", "role_name": "migration_operator",
+        "schema_name": "public", "server_version": "16.4", "server_version_num": "160004",
+        "server_encoding": "UTF8", "timezone": "UTC",
+        "transaction_isolation": "read committed", "transaction_read_only": "on",
+        "schema_create_allowed": True,
+    }
+    first.mappings.return_value.one.return_value = details
+    connection.execute.side_effect = [first, MagicMock()]
+    with pytest.raises(RuntimeError, match="session is read-only"):
+        inspect_postgresql_target(target)
+
+
+def test_postgresql_target_preflight_rejects_role_without_schema_create_privilege():
+    target = _mock_postgresql_target()
+    connection = target.connect.return_value.__enter__.return_value
+    first = MagicMock()
+    details = {
+        "database_name": "noon_migration_test", "role_name": "migration_reader",
+        "schema_name": "public", "server_version": "16.4", "server_version_num": "160004",
+        "server_encoding": "UTF8", "timezone": "UTC",
+        "transaction_isolation": "read committed", "transaction_read_only": "off",
+        "schema_create_allowed": False,
+    }
+    first.mappings.return_value.one.return_value = details
+    connection.execute.side_effect = [first, MagicMock()]
+    with pytest.raises(RuntimeError, match="lacks CREATE privilege"):
+        inspect_postgresql_target(target)
