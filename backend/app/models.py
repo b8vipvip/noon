@@ -220,6 +220,17 @@ class FbnInboundPlanLine(Base):
     __table_args__ = (CheckConstraint("quantity > 0"),)
 
 
+class FbnSellerLabAsnEvidence(Base):
+    __tablename__ = "fbn_seller_lab_asn_evidence"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, unique=True, index=True)
+    seller_lab_asn_ref: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    evidence_ref: Mapped[str] = mapped_column(String(500), nullable=False)
+    manifest_json: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class FbnDispatchHandover(Base):
     __tablename__ = "fbn_dispatch_handovers"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
