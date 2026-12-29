@@ -1369,7 +1369,7 @@ def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_
         # a Noon product, so release only those claims for a corrected retry.
         # Transport/upstream failures remain pending: their outcome is unknown.
         if (exc.code.startswith("INVALID_") or exc.code in (
-            "NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED"
+            "NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED", "PRE_SUBMISSION_CHECK_FAILED"
         )):
             # These failures are definitive: local preflight/configuration failed,
             # or Noon explicitly rejected the create. The SKU can be corrected.
@@ -1382,12 +1382,12 @@ def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_
                 claim.status = "unknown"
                 claim.last_error = exc.message[:500]
         db.commit()
-        status = 422 if exc.code.startswith("INVALID_") else (503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE") else 502)
+        status = 422 if exc.code.startswith("INVALID_") else (503 if exc.code in ("NOT_CONFIGURED", "UPSTREAM_UNAVAILABLE", "PRE_SUBMISSION_CHECK_FAILED") else 502)
         raise HTTPException(status_code=status, detail={
             "code": exc.code,
             "message": exc.message,
-            "submission_state": "rejected" if exc.code.startswith("INVALID_") or exc.code in ("NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED") else "unknown",
-            "retry_safe": exc.code.startswith("INVALID_") or exc.code in ("NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED"),
+            "submission_state": "rejected" if exc.code.startswith("INVALID_") or exc.code in ("NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED", "PRE_SUBMISSION_CHECK_FAILED") else "unknown",
+            "retry_safe": exc.code.startswith("INVALID_") or exc.code in ("NOT_CONFIGURED", "CONTENT_SUBMISSION_REJECTED", "PRE_SUBMISSION_CHECK_FAILED"),
         }) from None
 
 
