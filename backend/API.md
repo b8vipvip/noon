@@ -385,3 +385,11 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - A plan cannot mix linked and unlinked GRN batches. Exact replay preserves the original canonical payload; historical unlinked GRN batches remain idempotent.
 - `GET /api/v1/fbn/inbound-plans/{plan_id}/grn-batches` includes the associated `dispatch_batch_ref` for each receipt batch, enabling batch-level carrier-to-warehouse traceability.
 - Existing `fbn_grn_batches` tables receive an additive startup migration for the nullable dispatch batch reference and lookup index.
+
+
+### Per-dispatch-batch exception and GRN reconciliation
+- `GET /api/v1/fbn/inbound-plans/{plan_id}/dispatch-reconciliation` now returns `batch_reconciliation` for every immutable dispatch batch, including before the full plan has transitioned to `handed_over`.
+- Each batch/SKU row compares dispatched quantity, linked short-shipment/loss/damage events, expected delivery quantity, linked GRN accepted/rejected/unidentified quantities, and the resulting variance/status.
+- Damage remains visible but is not subtracted from expected delivery; only short shipment and loss reduce expected delivery. Delay events are counted separately.
+- Exception events without a `dispatch_batch_ref` remain visible as unallocated plan-level events and are not silently assigned to a batch.
+- The comparison is read-only and does not alter inventory or GRN; mismatches require operator evidence review.
