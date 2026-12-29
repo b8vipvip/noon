@@ -79,6 +79,20 @@ def ensure_grn_dispatch_batch_ref_column(connection) -> None:
     )
 
 
+def ensure_rejected_return_grn_batch_ref_column(connection) -> None:
+    """Add the optional GRN batch link to existing rejected-return ledgers."""
+    columns = {column["name"] for column in inspect(connection).get_columns(
+        "fbn_rejected_return_submissions")}
+    if "grn_batch_ref" not in columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE fbn_rejected_return_submissions ADD COLUMN grn_batch_ref VARCHAR(96)"
+        )
+    connection.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS ix_fbn_rejected_return_submissions_grn_batch_ref "
+        "ON fbn_rejected_return_submissions (grn_batch_ref)"
+    )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if settings.environment == "test":
@@ -105,6 +119,7 @@ async def lifespan(_: FastAPI):
         ensure_task_claim_token_index(conn)
         ensure_dispatch_batch_ref_column(conn)
         ensure_grn_dispatch_batch_ref_column(conn)
+        ensure_rejected_return_grn_batch_ref_column(conn)
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_status_claimed_at ON tasks (status, claimed_at)")
@@ -2021,6 +2036,7 @@ class FbnRejectedReturnLineInput(BaseModel):
 
 class FbnRejectedReturnCreate(BaseModel):
     return_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    grn_batch_ref: str | None = Field(default=None, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
     lines: list[FbnRejectedReturnLineInput] = Field(min_length=1, max_length=100)
 
 
@@ -2032,10 +2048,14 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
     submitted_ids = [line.product_id for line in body.lines]
     if len(set(submitted_ids)) != len(submitted_ids):
         raise HTTPException(status_code=422, detail="同一退回单中 SKU 不允许重复")
-    canonical_payload = json.dumps({
+    canonical_data = {
         "lines": sorted([{"product_id": line.product_id, "quantity": line.quantity}
                          for line in body.lines], key=lambda item: item["product_id"])
-    }, sort_keys=True, separators=(",", ":"))
+    }
+    # Preserve the canonical payload of historical unlinked return batches.
+    if body.grn_batch_ref:
+        canonical_data["grn_batch_ref"] = body.grn_batch_ref
+    canonical_payload = json.dumps(canonical_data, sort_keys=True, separators=(",", ":"))
     existing_batch = db.scalar(select(FbnRejectedReturnSubmission).where(
         FbnRejectedReturnSubmission.plan_id == plan_id,
         FbnRejectedReturnSubmission.return_ref == body.return_ref
@@ -2087,8 +2107,28 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
     if not grn_rows:
         raise HTTPException(status_code=409, detail="必须先完成 GRN 对账，才能登记拒收商品退回")
     grn_by_product = {row.product_id: row for row in grn_rows}
+    grn_batches = db.scalars(select(FbnGrnBatch).where(
+        FbnGrnBatch.plan_id == plan_id).order_by(FbnGrnBatch.created_at, FbnGrnBatch.id)).all()
+    if grn_batches and not body.grn_batch_ref:
+        raise HTTPException(status_code=409, detail="该计划使用分批 GRN；拒收退回必须关联实际 GRN 批次")
+    if body.grn_batch_ref and not grn_batches:
+        raise HTTPException(status_code=409, detail="该计划没有分批 GRN 记录，不能指定 GRN 批次")
+    selected_grn_batch = None
+    batch_rejected_limits = {}
+    if body.grn_batch_ref:
+        selected_grn_batch = next((row for row in grn_batches
+                                   if row.batch_ref == body.grn_batch_ref), None)
+        if selected_grn_batch is None:
+            raise HTTPException(status_code=409, detail="指定的 GRN 批次不存在")
+        batch_payload = json.loads(selected_grn_batch.payload_json)
+        batch_rejected_limits = {
+            int(item["product_id"]): int(item["rejected_quantity"])
+            for item in batch_payload["lines"]
+        }
     if any(product_id not in grn_by_product for product_id in submitted_ids):
         raise HTTPException(status_code=422, detail="退回商品必须属于该入仓计划的 GRN SKU")
+    if selected_grn_batch is not None and not set(submitted_ids).issubset(batch_rejected_limits):
+        raise HTTPException(status_code=422, detail="退回商品必须属于所关联 GRN 批次的 SKU")
     keys = {line.product_id: f"fbn-rejected-return:{plan_id}:{body.return_ref}:{line.product_id}"
             for line in body.lines}
     product_ids = sorted(set(submitted_ids))
@@ -2114,6 +2154,15 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
         InventoryMovement.movement_type == "fbn_rejected_return"
     ).group_by(InventoryMovement.product_id)).all()
     returned_by_product = {int(row[0]): int(row[1]) for row in prior_returns}
+    prior_batch_returns = db.scalars(select(FbnRejectedReturnSubmission).where(
+        FbnRejectedReturnSubmission.plan_id == plan_id,
+        FbnRejectedReturnSubmission.grn_batch_ref == body.grn_batch_ref
+    )).all() if body.grn_batch_ref else []
+    returned_by_batch_product: dict[int, int] = {}
+    for return_batch in prior_batch_returns:
+        for item in json.loads(return_batch.payload_json)["lines"]:
+            product_id = int(item["product_id"])
+            returned_by_batch_product[product_id] = returned_by_batch_product.get(product_id, 0) + int(item["quantity"])
     for line in body.lines:
         rejected = grn_by_product[line.product_id].rejected_quantity
         already_returned = returned_by_product.get(line.product_id, 0)
@@ -2124,8 +2173,21 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
                 "product_id": line.product_id, "rejected_quantity": rejected,
                 "already_returned": already_returned, "requested": line.quantity
             })
-    db.add(FbnRejectedReturnSubmission(plan_id=plan_id, return_ref=body.return_ref,
-                                       payload_json=canonical_payload))
+        if selected_grn_batch is not None:
+            batch_rejected = batch_rejected_limits.get(line.product_id, 0)
+            batch_already_returned = returned_by_batch_product.get(line.product_id, 0)
+            if line.quantity + batch_already_returned > batch_rejected:
+                raise HTTPException(status_code=409, detail={
+                    "code": "FBN_REJECTED_RETURN_BATCH_EXCEEDS_GRN",
+                    "message": "本次退回数量不能超过所关联 GRN 批次该 SKU 的拒收数量",
+                    "grn_batch_ref": body.grn_batch_ref,
+                    "rejected_quantity": batch_rejected,
+                    "already_returned": batch_already_returned,
+                    "requested": line.quantity
+                })
+    db.add(FbnRejectedReturnSubmission(
+        plan_id=plan_id, return_ref=body.return_ref,
+        grn_batch_ref=body.grn_batch_ref, payload_json=canonical_payload))
     movements = [InventoryMovement(
         product_id=line.product_id, quantity_delta=line.quantity,
         movement_type="fbn_rejected_return", reference_type="fbn_inbound_plan",
@@ -2135,6 +2197,7 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
     db.add_all(movements)
     audit(db, None, "fbn.rejected_goods.returned", plan.status, plan.status, {
         "plan_id": plan_id, "plan_no": plan.plan_no, "return_ref": body.return_ref,
+        "grn_batch_ref": body.grn_batch_ref,
         "lines": [{"product_id": line.product_id, "quantity": line.quantity} for line in body.lines]
     })
     try:
@@ -2152,7 +2215,8 @@ def record_fbn_rejected_return(plan_id: int, body: FbnRejectedReturnCreate, db: 
             "code": "FBN_REJECTED_RETURN_BATCH_CONFLICT",
             "message": "退回批次与现有记录冲突；库存流水未重复入账"
         })
-    return {"plan_id": plan_id, "return_ref": body.return_ref, "already_recorded": False,
+    return {"plan_id": plan_id, "return_ref": body.return_ref,
+            "grn_batch_ref": body.grn_batch_ref, "already_recorded": False,
             "lines": json.loads(canonical_payload)["lines"]}
 
 def _fbn_plan_dict(db: Session, plan: FbnInboundPlan) -> dict[str, Any]:
@@ -4393,6 +4457,7 @@ def list_fbn_rejected_returns(plan_id: int, db: Session = Depends(get_db)):
         result.append({
             "id": batch.id, "plan_id": plan.id, "plan_no": plan.plan_no,
             "country": plan.country, "return_ref": batch.return_ref,
+            "grn_batch_ref": batch.grn_batch_ref,
             "created_at": batch.created_at, "lines": lines,
             "total_units": sum(item["quantity"] for item in lines)
         })
@@ -4422,12 +4487,12 @@ def export_fbn_rejected_returns_csv(country: str | None = None, plan_id: int | N
             product = db.get(Product, item["product_id"])
             rows.append([
                 plan.plan_no if plan else "", plan.country if plan else "",
-                batch.return_ref, batch.created_at,
+                batch.return_ref, batch.grn_batch_ref or "", batch.created_at,
                 product.sku if product else str(item["product_id"]),
                 product.name if product else "", item["quantity"]
             ])
     return _csv_download("noon-fbn-rejected-returns.csv", [
-        "plan_no", "country", "return_ref", "created_at", "sku", "product_name", "returned_quantity"
+        "plan_no", "country", "return_ref", "grn_batch_ref", "created_at", "sku", "product_name", "returned_quantity"
     ], rows)
 
 @app.get("/api/v1/reports/fbn-warehouse-snapshots.csv", dependencies=[Depends(require_admin)])
