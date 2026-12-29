@@ -148,6 +148,13 @@ section[id]{scroll-margin-top:22px}
 .grn-resolution{display:flex;flex-wrap:wrap;gap:7px;align-items:end;padding:9px 0;border-top:1px dashed var(--line)}
 .grn-resolution input,.grn-resolution select{max-width:180px;min-width:110px}
 @media(max-width:760px){.grn-line-editor{grid-template-columns:repeat(2,minmax(0,1fr))}.grn-line-name{grid-column:1/-1}.grn-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.localized-editor{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px;border:1px solid #e9e1d4;border-radius:13px;background:#fbf8f1}
+.localized-editor label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--muted)}
+.localized-editor input,.localized-editor select,.localized-editor textarea{width:100%;min-width:0}
+.localized-editor .wide{grid-column:1/-1}.localized-record{padding:12px 0;border-bottom:1px solid var(--line)}
+.localized-record:last-child{border-bottom:0}.localized-record-head{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.localized-status{font-size:11px;border:1px solid #e4dac7;border-radius:99px;padding:3px 8px;color:#725b35}
+@media(max-width:700px){.localized-editor{grid-template-columns:1fr}.localized-editor .wide{grid-column:1}}
 </style>
 </head>
 <body>
@@ -238,6 +245,19 @@ section[id]{scroll-margin-top:22px}
 </div>
 <div id="productReadinessSummary" class="mini-metrics" aria-live="polite"></div>
 <div class="section-head" style="margin-top:22px"><div><h3>FBN 商品资料完整度</h3><div class="small muted">入仓前核对 Partner SKU、PBarcode、尺寸和重量。</div></div></div><div id="productDimensions" class="muted">加载中…</div>
+<div class="section-head" style="margin-top:22px"><div><h3>商品英文 / 阿拉伯语本地化审核</h3><div class="small muted">按市场与语言维护商品文案；保存后为草稿，人工复核后才标记为内部已审核。</div></div><button class="secondary" id="localizedRefresh">刷新文案</button></div>
+<div class="notice small">内部人工审核仅表示本地文案已复核，不代表 Noon 官方审核、合规批准或商品已上架。任何文案修改都会使该语言版本重新回到草稿；此处不会向 Noon 提交内容。</div>
+<div class="localized-editor">
+<label>商品 SKU<select id="localizedProduct"><option value="">选择商品 SKU</option></select></label>
+<label>销售市场<select id="localizedCountry"><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select></label>
+<label>文案语言<select id="localizedLanguage"><option value="en">English · 英文</option><option value="ar">العربية · 阿拉伯语</option></select></label>
+<label>商品标题<input id="localizedTitle" maxlength="180" placeholder="商品本地化标题"></label>
+<label class="wide">商品描述<textarea id="localizedDescription" rows="3" maxlength="5000" placeholder="基于已核实的商品材质、尺寸和实际特征撰写；至少 10 个字符"></textarea></label>
+<label class="wide">商品卖点（每行一条，最多 5 条）<textarea id="localizedBullets" rows="3" placeholder="Natural cotton&#10;Traditional woven pattern"></textarea></label>
+<div class="row wide"><button id="localizedSave">保存本地化草稿</button><span id="localizedMessage" class="small muted" aria-live="polite">先选择商品 SKU。</span></div>
+</div>
+<div id="localizedSummary" class="mini-metrics" aria-live="polite"></div>
+<div id="localizedRecords" style="margin-top:8px">选择商品后查看本地化文案记录。</div>
 <div class="section-head" style="margin-top:18px"><div><h3>FBN ASN 入仓预检</h3><div class="small muted">只做本地资料与库存校验，不会创建或提交 Noon ASN。</div></div></div><div class="row"><select id="fbnSku"><option value="">选择入仓 SKU</option></select><input id="fbnQty" type="number" min="1" max="100000" value="10" placeholder="计划入仓数量"><button id="fbnCheck">检查入仓准备情况</button></div><div id="fbnReadiness" class="small muted" style="margin-top:8px"></div>
 <div class="section-head" style="margin-top:22px"><div><h3>库存概览</h3><div class="small muted">查看本地库存记录。</div></div><button class="secondary" id="inventoryRefresh">刷新库存</button></div><div id="inventory" class="muted">加载中…</div>
 <div class="section-head" style="margin-top:18px"><div><h3>采购单</h3><div class="small muted">跟进采购单审批与收货。</div></div><button class="secondary" id="poRefresh">刷新采购单</button></div><div id="purchaseOrders" class="muted">加载中…</div>
@@ -564,7 +584,7 @@ function renderMiniMetrics(container,items){
     container.append(card);
   }
 }
-async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const dimBox=$("productDimensions");
+async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const dimBox=$("productDimensions");
 const readyCount=products.filter(p=>Boolean(p.pbarcode&&p.length_cm&&p.width_cm&&p.height_cm&&p.weight_kg)).length;
 const readyPercent=products.length?Math.round(readyCount/products.length*100):0;
 renderMiniMetrics($("productReadinessSummary"),[
@@ -577,6 +597,56 @@ dimBox.replaceChildren();if(!products.length){dimBox.textContent="尚未登记�
 $("supplierCreate").onclick=async()=>{try{await api("/api/v1/suppliers",{method:"POST",body:JSON.stringify({name:$("supplierName").value.trim(),country:$("supplierCountry").value.trim(),website:$("supplierWebsite").value.trim()||null})});$("supplierMsg").textContent="供应商已保存";$("supplierName").value="";loadSupply()}catch(e){$("supplierMsg").textContent=e.message}};
 $("productCreate").onclick=async()=>{try{const optionalNumber=id=>$(id).value===""?null:Number($(id).value);await api("/api/v1/products",{method:"POST",body:JSON.stringify({sku:$("productSku").value.trim(),name:$("productName").value.trim(),material:$("productMaterial").value.trim()||null,size:$("productSize").value.trim()||null,color_or_pattern:$("productColor").value.trim()||null,pbarcode:$("productBarcode").value.trim()||null,length_cm:optionalNumber("productLength"),width_cm:optionalNumber("productWidth"),height_cm:optionalNumber("productHeight"),weight_kg:optionalNumber("productWeight")})});$("productMsg").textContent="商品 SKU 与 FBN 入仓尺寸已保存";loadSupply()}catch(e){$("productMsg").textContent=e.message}};
 $("productDimensionsSave").onclick=async()=>{try{const id=$("productDimensionTarget").value;if(!id)throw Error("请先选择已有 SKU");const optionalNumber=field=>$(field).value===""?null:Number($(field).value);const payload={pbarcode:$("productBarcode").value.trim()||null,length_cm:optionalNumber("productLength"),width_cm:optionalNumber("productWidth"),height_cm:optionalNumber("productHeight"),weight_kg:optionalNumber("productWeight")};for(const k of Object.keys(payload))if(payload[k]===null)delete payload[k];if(!Object.keys(payload).length)throw Error("至少填写一项 PBarcode、尺寸或重量");await api("/api/v1/products/"+id+"/dimensions",{method:"PUT",body:JSON.stringify(payload)});$("productMsg").textContent="所选 SKU 的 FBN 入仓资料已更新";loadSupply()}catch(e){$("productMsg").textContent=e.message}};
+async function loadLocalizedContent(){
+ const productId=$("localizedProduct").value,box=$("localizedRecords"),message=$("localizedMessage");
+ if(!productId){box.textContent="选择商品后查看本地化文案记录。";renderMiniMetrics($("localizedSummary"),[{label:"文案版本",value:0},{label:"待复核",value:0},{label:"已复核",value:0},{label:"市场覆盖",value:"—"}]);return}
+ box.textContent="正在读取本地化文案…";
+ try{
+  const rows=await api("/api/v1/products/"+productId+"/localized-content");
+  const reviewed=rows.filter(x=>x.status==="reviewed").length;
+  const country=$("localizedCountry").value;
+  const present=new Set(rows.filter(x=>x.country===country).map(x=>x.language));
+  renderMiniMetrics($("localizedSummary"),[
+   {label:"文案版本",value:rows.length,hint:"按市场与语言分别保存"},
+   {label:"待复核",value:rows.filter(x=>x.status!=="reviewed").length,hint:"草稿或待处理"},
+   {label:"内部已复核",value:reviewed,hint:"不代表 Noon 官方批准"},
+   {label:"当前市场语言覆盖",value:(present.has("en")?1:0)+(present.has("ar")?1:0)+"/2",hint:country.toUpperCase()+" · 英文 + 阿拉伯语"}
+  ]);
+  box.replaceChildren();
+  if(!rows.length){box.textContent="该商品尚无本地化文案。";return}
+  for(const item of rows){
+   const card=document.createElement("div");card.className="localized-record";
+   const head=document.createElement("div");head.className="localized-record-head";
+   const title=document.createElement("strong");title.textContent=item.country.toUpperCase()+" · "+(item.language==="ar"?"阿拉伯语":"English")+" · "+item.title;
+   const status=document.createElement("span");status.className="localized-status";status.textContent=item.status==="reviewed"?"内部已复核":"草稿";
+   head.append(title,status);card.append(head);
+   const desc=document.createElement("div");desc.className="small muted";desc.textContent=item.description;card.append(desc);
+   if(item.bullet_points?.length){const bullets=document.createElement("div");bullets.className="small muted";bullets.textContent="卖点："+item.bullet_points.join(" · ");card.append(bullets)}
+   const meta=document.createElement("div");meta.className="small muted";meta.textContent="版本 v"+item.revision+" · 平台提交："+(item.platform_submission_status==="not_submitted"?"未提交":"状态未知");card.append(meta);
+   if(item.status!=="reviewed"){
+    const actions=document.createElement("div");actions.className="row";actions.style.marginTop="8px";
+    const review=document.createElement("button");review.className="secondary";review.textContent="标记为人工已复核";
+    review.onclick=async()=>{if(!confirm("确认该 "+item.country.toUpperCase()+" "+item.language+" 文案内容已由人工核对？此操作仅记录内部审核，不会提交 Noon。"))return;review.disabled=true;try{await api("/api/v1/products/"+productId+"/localized-content/"+item.id+"/review",{method:"POST"});message.textContent="已记录内部人工复核。";await loadLocalizedContent()}catch(e){message.textContent="审核失败："+e.message;review.disabled=false}};
+    actions.append(review);card.append(actions);
+   }
+   box.append(card);
+  }
+ }catch(e){box.textContent="读取本地化文案失败："+e.message}
+}
+$("localizedProduct").onchange=loadLocalizedContent;
+$("localizedCountry").onchange=loadLocalizedContent;
+$("localizedRefresh").onclick=loadLocalizedContent;
+$("localizedSave").onclick=async()=>{
+ const productId=$("localizedProduct").value,message=$("localizedMessage");
+ if(!productId){message.textContent="请先选择商品 SKU";return}
+ const bullets=$("localizedBullets").value.split("\n").map(x=>x.trim()).filter(Boolean);
+ if(bullets.length>5){message.textContent="商品卖点最多 5 条";return}
+ const payload={country:$("localizedCountry").value,language:$("localizedLanguage").value,title:$("localizedTitle").value.trim(),description:$("localizedDescription").value.trim(),bullet_points:bullets};
+ if(payload.title.length<2||payload.description.length<10){message.textContent="标题至少 2 个字符，描述至少 10 个字符";return}
+ if(new Set(bullets.map(x=>x.toLocaleLowerCase())).size!==bullets.length){message.textContent="商品卖点不能重复";return}
+ try{const saved=await api("/api/v1/products/"+productId+"/localized-content",{method:"PUT",body:JSON.stringify(payload)});message.textContent="草稿已保存 · "+saved.country.toUpperCase()+" / "+saved.language+" · 版本 v"+saved.revision+"；需要重新人工复核。";await loadLocalizedContent()}catch(e){message.textContent="保存失败："+e.message}
+};
+
 $("poCreate").onclick=async()=>{try{const orderNo=$("poNumber").value.trim(),supplier=Number($("poSupplier").value),product=Number($("poProduct").value),qty=Number($("poQty").value),cost=$("poCost").value;if(!orderNo||!supplier||!product||!Number.isInteger(qty)||qty<1||cost==="")throw Error("请完整填写采购单信息");await api("/api/v1/purchase-orders",{method:"POST",body:JSON.stringify({order_no:orderNo,supplier_id:supplier,currency:"CNY",lines:[{product_id:product,quantity:qty,unit_cost:cost}]})});$("poMsg").textContent="采购草稿已创建，请审批后再登记收货";$("poNumber").value="";loadSupply()}catch(e){$("poMsg").textContent=e.message}};
 $("inventoryRefresh").onclick=loadSupply;$("poRefresh").onclick=loadSupply;
 async function transition(id,action){if(!confirm(action==="approve"?"确认审批该任务？审批只允许任务进入 approved，不会自动执行店铺操作。":"确认取消该任务？"))return;try{await api("/api/v1/tasks/"+id+"/"+action,{method:"POST"});refresh()}catch(e){alert(e.message)}}
