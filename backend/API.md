@@ -277,3 +277,21 @@ Noon Reports parameter shape: the category response's `params.fields` object is 
 - The request supplies an explicit market, exchange rate, and FX note. The exchange rate is an operator-entered assumption, not a live quote.
 - Uncosted received units are excluded. Since allocated landed unit cost already includes purchase and allocated freight/customs/handling, those components are not charged a second time by this preview. Other marketplace and operating costs remain editable assumptions.
 - This is calculation-only: it does not persist a scenario, change procurement/inventory, approve a purchase, or place an order.
+
+
+## FBN warehouse snapshot exception queue — work status
+
+The `GET /api/v1/fbn/warehouse-snapshot-exceptions` endpoint retains the
+historical `review_status` values (`unreviewed`, `reviewed`, `all`) and also
+accepts `open` and `resolved` as actionable filters.
+
+Each item includes:
+- `review_status`: whether any review event has ever been recorded.
+- `work_status`: `open` until the latest outcome is terminal; `resolved`
+  only for `corrected_at_source`, `accepted_variance`, or `false_positive`.
+- `latest_outcome` and append-only `review_history`: the latest disposition
+  and the immutable audit trail.
+
+The response summary includes page-scoped `open` and `resolved` counts.
+An `investigating` or `confirmed` review remains open and is not a completed
+reconciliation. Source warehouse snapshots remain immutable.
