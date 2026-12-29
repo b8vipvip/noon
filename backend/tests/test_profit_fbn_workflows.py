@@ -3797,3 +3797,47 @@ def test_primary_image_uniqueness_accounts_for_global_and_market_scope(client):
         "role": "primary",
     })
     assert updated.status_code == 200
+
+
+def test_localized_content_requires_explicit_review_and_edits_reset_review(client):
+    product = make_product(client, "LOCALIZED-REVIEW-001")
+    base = f"/api/v1/products/{product['id']}/localized-content"
+    payload = {
+        "country": "sa", "language": "en",
+        "title": "Premium cotton shemagh",
+        "description": "Premium cotton shemagh with a traditional woven pattern.",
+        "bullet_points": ["Natural cotton", "Traditional woven pattern"],
+    }
+    created = client.put(base, headers=headers(), json=payload)
+    assert created.status_code == 200, created.text
+    item = created.json()
+    review_url = f"{base}/{item['id']}/review"
+
+    assert client.post(review_url).status_code == 401
+    wrong_product = client.post(
+        f"/api/v1/products/{product['id'] + 999}/localized-content/{item['id']}/review",
+        headers=headers(),
+    )
+    assert wrong_product.status_code == 404
+
+    reviewed = client.post(review_url, headers=headers())
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["status"] == "reviewed"
+    assert reviewed.json()["platform_submission_status"] == "not_submitted"
+
+    # Repeating review is idempotent and does not create duplicate audit events.
+    repeated = client.post(review_url, headers=headers())
+    assert repeated.status_code == 200
+    assert repeated.json()["status"] == "reviewed"
+
+    edited = client.put(base, headers=headers(), json={
+        **payload, "description": "Updated product copy with corrected fabric details."
+    })
+    assert edited.status_code == 200
+    assert edited.json()["status"] == "draft"
+    assert edited.json()["revision"] == 2
+
+    events = client.get("/api/v1/audit-events", headers=headers()).json()
+    reviewed_events = [row for row in events if row["action"] == "product.localized_content.reviewed"]
+    assert len(reviewed_events) == 1
+    assert reviewed_events[0]["detail"]["review_scope"] == "internal_human_review_only"
