@@ -2903,3 +2903,90 @@ def test_fbn_delivery_delay_is_zero_quantity_and_grn_variance_is_per_sku(client)
     assert reconciliation["lines"][0]["expected_delivery_after_exceptions"] == 3
     assert reconciliation["lines"][0]["grn_vs_expected_delivery_delta"] == 0
     assert reconciliation["lines"][0]["status"] == "matched"
+
+
+
+def test_fbn_incremental_grn_batches_are_append_only_bounded_and_finalize_aggregate(client):
+    first = make_product(client, "FBN-GRN-BATCH-FIRST")
+    second = make_product(client, "FBN-GRN-BATCH-SECOND")
+    _seed_fbn_inventory(client, first["id"], 5, "FBN-GRN-BATCH-FIRST-STOCK")
+    _seed_fbn_inventory(client, second["id"], 3, "FBN-GRN-BATCH-SECOND-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-GRN-BATCH-001",
+        "lines": [
+            {"product_id": first["id"], "quantity": 5},
+            {"product_id": second["id"], "quantity": 3},
+        ],
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+
+    first_payload = {
+        "batch_ref": "GRN-BATCH-001",
+        "lines": [
+            {"product_id": first["id"], "accepted_quantity": 2,
+             "rejected_quantity": 0, "unidentified_quantity": 0},
+            {"product_id": second["id"], "accepted_quantity": 0,
+             "rejected_quantity": 1, "unidentified_quantity": 0},
+        ],
+    }
+    created = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json=first_payload)
+    assert created.status_code == 201, created.text
+    assert created.json()["complete"] is False
+    assert created.json()["totals"]["accounted"] == 3
+    assert created.json()["totals"]["remaining"] == 5
+    replay = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json=first_payload)
+    assert replay.status_code == 200
+    assert replay.json()["already_recorded"] is True
+    conflict = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json={**first_payload, "lines": [
+            {"product_id": first["id"], "accepted_quantity": 1,
+             "rejected_quantity": 1, "unidentified_quantity": 0},
+            {"product_id": second["id"], "accepted_quantity": 0,
+             "rejected_quantity": 1, "unidentified_quantity": 0},
+        ]})
+    assert conflict.status_code == 409
+    exceeded = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json={"batch_ref": "GRN-BATCH-OVER",
+            "lines": [{"product_id": first["id"], "accepted_quantity": 4,
+                       "rejected_quantity": 0, "unidentified_quantity": 0}]})
+    assert exceeded.status_code == 409
+
+    second_payload = {
+        "batch_ref": "GRN-BATCH-002",
+        "lines": [
+            {"product_id": first["id"], "accepted_quantity": 2,
+             "rejected_quantity": 1, "unidentified_quantity": 0},
+            {"product_id": second["id"], "accepted_quantity": 2,
+             "rejected_quantity": 0, "unidentified_quantity": 0},
+        ],
+    }
+    completed = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json=second_payload)
+    assert completed.status_code == 201, completed.text
+    assert completed.json()["complete"] is True
+    assert completed.json()["totals"]["accounted"] == 8
+    assert completed.json()["totals"]["remaining"] == 0
+    assert len(completed.json()["batches"]) == 2
+
+    grn = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers())
+    assert grn.status_code == 200
+    assert grn.json()["complete"] is True
+    by_product = {line["product_id"]: line for line in grn.json()["lines"]}
+    assert by_product[first["id"]]["accepted_quantity"] == 4
+    assert by_product[first["id"]]["rejected_quantity"] == 1
+    assert by_product[second["id"]]["accepted_quantity"] == 2
+    assert by_product[second["id"]]["rejected_quantity"] == 1
+
+    finalized = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "grn_completed"})
+    assert finalized.status_code == 200, finalized.text
