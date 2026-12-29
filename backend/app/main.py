@@ -1108,6 +1108,13 @@ def list_product_listing_readiness(
     localized_rows = db.scalars(select(ProductLocalizedContent).where(
         ProductLocalizedContent.product_id.in_([product.id for product in products])
     )).all() if products else []
+    image_rows = db.scalars(select(ProductImageAsset).where(
+        ProductImageAsset.product_id.in_([product.id for product in products]),
+        ProductImageAsset.status == "active",
+    )).all() if products else []
+    image_index = {}
+    for asset in image_rows:
+        image_index.setdefault(asset.product_id, []).append(asset)
     localized_index = {}
     for localized in localized_rows:
         localized_index.setdefault(localized.product_id, []).append({
@@ -1128,7 +1135,17 @@ def list_product_listing_readiness(
             "missing_field_count": len(missing),
             "local_data_status": "incomplete" if missing else "complete",
             "next_action": "complete_product_master_data" if missing else "manual_category_and_listing_review",
-            "image_assets_status": "not_tracked_by_current_product_master",
+            "image_assets_status": (
+                "registered" if any(
+                    asset.country in ("all", country)
+                    for asset in image_index.get(product.id, [])
+                ) else "no_registered_assets"
+            ),
+            "image_asset_count": sum(
+                1 for asset in image_index.get(product.id, [])
+                if asset.country in ("all", country)
+            ),
+            "image_assets_verified": False,
             "official_category_mapping_status": "manual_confirmation_required",
             "platform_compliance_status": "not_verified",
             "localized_content": localized_index.get(product.id, []),
@@ -1159,7 +1176,7 @@ def list_product_listing_readiness(
         "scope": "local_product_master_completeness_only",
         "limitations": [
             "该结果不是 Noon 官方类目、属性或商品合规审核结论。",
-            "当前商品主档未管理图片资产，因此图片状态为未跟踪，不能据此判定图片缺失或合规。",
+            "图片资产登记只保存 HTTPS URL 和人工填写的替代文本；系统不下载图片、不检查实际图片内容、尺寸、清晰度或 Noon 图片政策。",
             "官方类目映射、市场禁限售规则、图片质量及平台必填属性仍需人工或官方接口确认。",
         ],
         "source_is_read_only": True,
