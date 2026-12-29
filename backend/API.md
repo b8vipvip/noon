@@ -402,3 +402,10 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - Rejected-return readback and CSV export include `grn_batch_ref`. Existing historical canonical payloads and idempotent replay remain compatible.
 - Existing `fbn_rejected_return_submissions` tables receive an additive startup migration for the nullable GRN batch reference and index.
 - The operation is permitted only after the rejected goods have physically returned; successful registration creates the local inventory return movement. The UI asks for explicit confirmation before recording it.
+
+
+### End-to-end FBN procurement and batch provenance
+- `GET /api/v1/fbn/inbound-plans/{plan_id}/procurement-grn-trace` now includes SKU-level `fbn_dispatch_batches`, `fbn_grn_batches`, and `fbn_rejected_return_batches` arrays alongside the existing plan/SKU aggregate balances.
+- Dispatch batch entries retain carrier, tracking number, handover time, quantity and evidence reference. GRN batch entries retain their dispatch-batch link and accepted/rejected/unidentified quantities. Rejected-return entries retain their GRN-batch link, return reference and returned quantity.
+- `GET /api/v1/reports/fbn-procurement-traceability.csv` adds JSON columns for these three batch ledgers on the `plan_line_summary` row only. Procurement-source rows leave plan/SKU-grain quantities and provenance blank to avoid multiplying values when spreadsheet users aggregate source rows.
+- These are read-only provenance links between locally recorded ledgers; they do not assert Noon/carrier API verification or mutate stock.
