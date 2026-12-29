@@ -345,3 +345,9 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - Exception references are idempotent only for an identical payload; conflicting reuse returns HTTP 409. Cumulative quantity-type exceptions for one SKU cannot exceed its handover manifest quantity. Events are append-only.
 - `GET /api/v1/fbn/inbound-plans/{plan_id}/dispatch-exceptions` returns the exception ledger. `GET /api/v1/fbn/inbound-plans/{plan_id}/dispatch-reconciliation` compares the handover manifest, recorded transport exception quantities and SKU-level GRN accounted quantities.
 - These are operator-entered references, not carrier-verified events. They do not mutate local inventory or rewrite the immutable GRN submission; differences require manual evidence review and a separately approved correction workflow.
+
+
+### Seller Lab ASN evidence reference
+- Transitioning an FBN plan to `seller_lab_created` requires both the actual Seller Lab ASN reference and an external evidence reference (for example, a screenshot archive or document ID).
+- The transition stores an immutable SKU/quantity manifest snapshot and the evidence reference in `fbn_seller_lab_asn_evidence`; `GET /api/v1/fbn/inbound-plans/{plan_id}/seller-lab-asn` reads it.
+- The evidence reference is operator-entered and the underlying file is not uploaded or independently verified. This is not a live Noon API confirmation.
