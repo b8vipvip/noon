@@ -104,6 +104,84 @@ def test_product_listing_readiness_reports_local_gaps_without_claiming_platform_
         headers=headers(), params={"product_id": 0}).status_code == 422
 
 
+def test_product_localized_content_drafts_are_versioned_audited_and_market_scoped(client):
+    product = make_product(client, "LOCALE-DRAFT-001")
+    base = f"/api/v1/products/{product['id']}/localized-content"
+
+    unauthorized = client.put(base, json={
+        "country": "sa", "language": "en",
+        "title": "Red white cotton shemagh",
+        "description": "Traditional cotton shemagh for everyday wear.",
+    })
+    assert unauthorized.status_code == 401
+
+    english = client.put(base, headers=headers(), json={
+        "country": "sa", "language": "en",
+        "title": "  Red white cotton shemagh  ",
+        "description": "  Traditional cotton shemagh for everyday wear.  ",
+        "bullet_points": ["100% cotton", "Lightweight fabric"],
+    })
+    assert english.status_code == 200, english.text
+    first = english.json()
+    assert first["title"] == "Red white cotton shemagh"
+    assert first["bullet_points"] == ["100% cotton", "Lightweight fabric"]
+    assert first["status"] == "draft" and first["revision"] == 1
+    assert first["platform_submission_status"] == "not_submitted"
+
+    updated = client.put(base, headers=headers(), json={
+        "country": "sa", "language": "en",
+        "title": "Premium red white cotton shemagh",
+        "description": "Premium cotton shemagh with a traditional red and white pattern.",
+        "bullet_points": ["Natural cotton", "Traditional pattern"],
+    })
+    assert updated.status_code == 200
+    assert updated.json()["revision"] == 2
+    assert updated.json()["status"] == "draft"
+
+    arabic = client.put(base, headers=headers(), json={
+        "country": "sa", "language": "ar",
+        "title": "شماغ قطني أحمر وأبيض",
+        "description": "شماغ قطني بنقشة تقليدية للاستخدام اليومي.",
+        "bullet_points": ["قطن طبيعي", "نسيج خفيف"],
+    })
+    assert arabic.status_code == 200, arabic.text
+    listed = client.get(base, headers=headers())
+    assert listed.status_code == 200
+    assert {(row["country"], row["language"]) for row in listed.json()} == {
+        ("sa", "en"), ("sa", "ar")
+    }
+
+    readiness = client.get("/api/v1/products/listing-readiness",
+        headers=headers(), params={"product_id": product["id"], "country": "sa"})
+    assert readiness.status_code == 200
+    coverage = readiness.json()["items"][0]["localized_content_coverage"]
+    assert coverage["missing_languages"] == []
+    assert {row["language"] for row in coverage["present_pairs"]} == {"en", "ar"}
+
+    ae_readiness = client.get("/api/v1/products/listing-readiness",
+        headers=headers(), params={"product_id": product["id"], "country": "ae"})
+    assert ae_readiness.status_code == 200
+    assert ae_readiness.json()["items"][0]["localized_content_coverage"]["missing_languages"] == ["en", "ar"]
+
+    assert client.put(base, headers=headers(), json={
+        "country": "uk", "language": "en", "title": "Invalid",
+        "description": "Invalid country must fail.",
+    }).status_code == 422
+    assert client.put(base, headers=headers(), json={
+        "country": "sa", "language": "fr", "title": "Invalid",
+        "description": "Invalid language must fail.",
+    }).status_code == 422
+    assert client.put(base, headers=headers(), json={
+        "country": "sa", "language": "en", "title": "Invalid",
+        "description": "Duplicate bullets.", "bullet_points": ["same", " same "],
+    }).status_code == 422
+
+    events = client.get("/api/v1/audit-events", headers=headers()).json()
+    actions = [row["action"] for row in events]
+    assert "product.localized_content.created" in actions
+    assert "product.localized_content.updated" in actions
+
+
 def test_profit_calculation_defaults_by_market_and_returns_break_even(client):
     sa = client.post("/api/v1/profit/calculate", headers=headers(), json={
         "name": "KSA test", "sku": "GHUTRAH-RED-55", "country": "sa",
