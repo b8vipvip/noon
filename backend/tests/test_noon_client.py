@@ -326,3 +326,12 @@ def test_list_warehouses_rejects_invalid_upstream_page_shape(monkeypatch):
     with pytest.raises(noon_client.NoonApiError) as error:
         noon_client.list_warehouses()
     assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+
+
+def test_list_warehouses_rejects_non_string_next_token(monkeypatch):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request",
+        lambda *args, **kwargs: (200, {"warehouses": [], "next_token": {"cursor": "bad"}}))
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.list_warehouses()
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
