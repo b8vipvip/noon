@@ -23,6 +23,9 @@ button{cursor:pointer;background:#176b5a;border-color:#267f6d;font-weight:600}bu
 #login:before{content:"RG";display:grid;place-items:center;width:52px;height:52px;margin-bottom:20px;border-radius:16px;background:var(--green);color:#e6c78c;font:600 19px Georgia,serif}
 #login h1,.top h1{font:600 25px/1.2 Georgia,"Times New Roman",serif;color:var(--green)}
 #app{display:grid;grid-template-columns:252px minmax(0,1fr);align-items:start;max-width:none;margin:0;padding:0;min-height:100vh}
+#app.hidden{display:none}
+.trace-panel{min-width:0;overflow-wrap:anywhere}
+.trace-panel .task{grid-template-columns:minmax(0,1fr)}
 .sidebar{position:sticky;top:0;height:100vh;padding:26px 16px;background:linear-gradient(165deg,#173d32,#102d26 72%,#0d251f);color:#f7f2e7;display:flex;flex-direction:column;z-index:5}
 .brand-lockup{display:flex;align-items:center;gap:12px;padding:0 10px 28px;border-bottom:1px solid #ffffff20}
 .brand-mark{width:42px;height:42px;display:grid;place-items:center;border:1px solid #c7a66b;border-radius:13px;color:#e8cb91;font:600 15px Georgia,serif}
@@ -480,7 +483,27 @@ function initWorkspaceNavigation(){
 }
 let auth=sessionStorage.getItem("noon_admin_token")||"";
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{"Authorization":"Bearer "+auth,"Content-Type":"application/json",...(options.headers||{})}});if(r.status===401)throw Error("令牌无效或已失效");if(!r.ok)throw Error("请求失败："+r.status+" "+(await r.text()));return r.json()}
-function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden");initWorkspaceNavigation();initTaskComposer();refresh();refreshNoonStatus()}
+let workspaceInitialized=false;
+function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden");if(!workspaceInitialized){initWorkspaceNavigation();initTaskComposer();workspaceInitialized=true}refresh();refreshNoonStatus()}
+async function connectDashboard(token){
+  const button=$("loginBtn");
+  if(button.disabled)return;
+  button.disabled=true;
+  auth=token.trim();
+  try{
+    await api("/api/v1/tasks");
+    sessionStorage.setItem("noon_admin_token",auth);
+    $("token").value="";
+    $("loginMsg").textContent="连接成功";
+    showApp();
+  }catch(e){
+    auth="";
+    sessionStorage.removeItem("noon_admin_token");
+    $("app").classList.add("hidden");
+    $("login").classList.remove("hidden");
+    $("loginMsg").textContent=e.message;
+  }finally{button.disabled=false}
+}
 async function refreshNoonStatus(){try{const s=await api("/api/v1/noon/credentials");$("noonStatus").textContent=s.configured?"凭证已加密保存":"尚未配置";$("noonCredentialMsg").textContent=s.configured?("已配置 · Key ID "+s.key_id_hint+" · Project "+s.project_code):"尚未录入 Noon Service Account JSON 凭证"}catch(e){$("noonCredentialMsg").textContent=e.message}}
 $("noonSave").onclick=async()=>{const file=$("noonCredentialFile").files[0];if(!file){$("noonCredentialMsg").textContent="请先选择 Noon 下载的 JSON 凭证文件";return}if(file.size>32768){$("noonCredentialMsg").textContent="凭证文件超过 32 KB，已拒绝";return}try{const raw=JSON.parse(await file.text());for(const k of ["key_id","project_code","private_key"]){if(typeof raw[k]!=="string"||!raw[k].trim())throw Error("凭证文件缺少有效字段："+k)}$("noonCredentialMsg").textContent="正在通过 HTTPS 加密保存…";const saved=await api("/api/v1/noon/credentials",{method:"PUT",body:JSON.stringify({key_id:raw.key_id,project_code:raw.project_code,private_key:raw.private_key})});$("noonCredentialFile").value="";for(const k of Object.keys(raw))raw[k]="";$("noonStatus").textContent="凭证已加密保存";$("noonCredentialMsg").textContent="保存成功 · Key ID "+saved.key_id_hint+" · Project "+saved.project_code+"。私钥未返回页面。"}catch(e){$("noonCredentialMsg").textContent="保存失败："+e.message}}
 $("noonTest").onclick=async()=>{try{$("noonCredentialMsg").textContent="正在向 Noon 发起认证…";const r=await api("/api/v1/noon/test-connection",{method:"POST"});$("noonStatus").textContent="认证成功";$("noonCredentialMsg").textContent="Noon API 认证成功 · Project "+r.project_code+" · 身份信息已验证"}catch(e){$("noonStatus").textContent="认证未通过";$("noonCredentialMsg").textContent="认证失败："+e.message}}
@@ -495,7 +518,7 @@ async function refresh(){try{const [h,items,events]=await Promise.all([fetch("/h
   {label:"执行中",value:items.filter(t=>t.status==="running").length,hint:"Worker 正在处理"},
   {label:"已成功",value:items.filter(t=>t.status==="succeeded").length,hint:"成功完成的任务"}
 ]);
-const box=$("tasks");box.replaceChildren();if(!items.length){box.textContent="暂无任务"}for(const t of items){const row=document.createElement("div");row.className="task";const left=document.createElement("div");const title=document.createElement("strong");title.textContent="#"+t.id+" · "+t.title;const meta=document.createElement("div");meta.className="small muted";meta.textContent=t.task_type+" · "+new Date(t.created_at).toLocaleString();left.append(title,meta);const right=document.createElement("div");right.className="row";const status=document.createElement("span");status.className="status";status.textContent=({pending:"待审批",approved:"已批准 · 等待执行",running:"执行中",succeeded:"已完成",failed:"执行失败",cancelled:"已取消"})[t.status]||t.status;right.append(status);const logsButton=document.createElement("button");logsButton.className="secondary";logsButton.textContent="日志";logsButton.onclick=()=>showLogs(t.id,row);right.append(logsButton);if(t.status==="pending"){const approve=document.createElement("button");approve.textContent="审批";approve.onclick=()=>transition(t.id,"approve");right.append(approve)}if(["pending","approved"].includes(t.status)){const cancel=document.createElement("button");cancel.className="secondary";cancel.textContent="取消";cancel.onclick=()=>transition(t.id,"cancel");right.append(cancel)}row.append(left,right);box.append(row);if(t.result){const details=document.createElement("details");details.className="task-result";const summary=document.createElement("summary");summary.textContent="查看 Worker 执行结果";const output=document.createElement("pre");output.textContent=JSON.stringify(t.result,null,2);details.append(summary,output);box.append(details)}}const auditBox=$("audit");auditBox.replaceChildren();if(!events.length){auditBox.textContent="暂无审计记录"}for(const e of events){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(e.task_id?"任务 #"+e.task_id+" · ":"")+e.action;const when=document.createElement("span");when.className="small muted";when.textContent=new Date(e.created_at).toLocaleString();row.append(label,when);auditBox.append(row)}loadSupply();loadAdvanced()}catch(e){$("tasks").textContent=e.message;if(e.message.includes("令牌")){sessionStorage.removeItem("noon_admin_token");$("app").classList.add("hidden");$("login").classList.remove("hidden")}}}
+const box=$("tasks");box.replaceChildren();if(!items.length){box.textContent="暂无任务"}for(const t of items){const row=document.createElement("div");row.className="task";const left=document.createElement("div");const title=document.createElement("strong");title.textContent="#"+t.id+" · "+t.title;const meta=document.createElement("div");meta.className="small muted";meta.textContent=t.task_type+" · "+new Date(t.created_at).toLocaleString();left.append(title,meta);const right=document.createElement("div");right.className="row";const status=document.createElement("span");status.className="status";status.textContent=({pending:"待审批",approved:"已批准 · 等待执行",running:"执行中",succeeded:"已完成",failed:"执行失败",cancelled:"已取消"})[t.status]||t.status;right.append(status);const logsButton=document.createElement("button");logsButton.className="secondary";logsButton.textContent="日志";logsButton.onclick=()=>showLogs(t.id,row);right.append(logsButton);if(t.status==="pending"){const approve=document.createElement("button");approve.textContent="审批";approve.onclick=()=>transition(t.id,"approve");right.append(approve)}if(["pending","approved"].includes(t.status)){const cancel=document.createElement("button");cancel.className="secondary";cancel.textContent="取消";cancel.onclick=()=>transition(t.id,"cancel");right.append(cancel)}row.append(left,right);box.append(row);if(t.result){const details=document.createElement("details");details.className="task-result";const summary=document.createElement("summary");summary.textContent="查看 Worker 执行结果";const output=document.createElement("pre");output.textContent=JSON.stringify(t.result,null,2);details.append(summary,output);box.append(details)}}const auditBox=$("audit");auditBox.replaceChildren();if(!events.length){auditBox.textContent="暂无审计记录"}for(const e of events){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(e.task_id?"任务 #"+e.task_id+" · ":"")+e.action;const when=document.createElement("span");when.className="small muted";when.textContent=new Date(e.created_at).toLocaleString();row.append(label,when);auditBox.append(row)}loadSupply();loadAdvanced()}catch(e){$("tasks").textContent=e.message;if(e.message.includes("令牌")){auth="";sessionStorage.removeItem("noon_admin_token");$("app").classList.add("hidden");$("login").classList.remove("hidden");$("loginMsg").textContent=e.message}}}
 async function showLogs(id,row){const existing=row.nextElementSibling;if(existing&&existing.dataset.logsFor===String(id)){existing.remove();return}if(existing&&existing.dataset.logsFor)existing.remove();const panel=document.createElement("div");panel.className="notice small";panel.dataset.logsFor=String(id);const list=document.createElement("div");const more=document.createElement("button");more.className="secondary";more.textContent="加载更早日志";more.hidden=true;panel.append(list,more);row.after(panel);let beforeId=null;async function loadPage(){try{const url="/api/v1/tasks/"+id+"/logs?limit=50"+(beforeId?"&before_id="+beforeId:"");const result=await api(url);if(!result.items.length&&!list.childElementCount){list.textContent="暂无执行日志"}for(const entry of result.items){const line=document.createElement("div");line.textContent="#"+entry.id+" · "+entry.event_code+" · "+entry.message+" · "+new Date(entry.created_at).toLocaleString();list.append(line)}beforeId=result.next_before_id;more.hidden=!beforeId}catch(e){list.textContent=e.message;more.hidden=true}}more.onclick=loadPage;await loadPage()}
 function renderMiniMetrics(container,items){
   container.replaceChildren();
@@ -528,10 +551,10 @@ $("productDimensionsSave").onclick=async()=>{try{const id=$("productDimensionTar
 $("poCreate").onclick=async()=>{try{const orderNo=$("poNumber").value.trim(),supplier=Number($("poSupplier").value),product=Number($("poProduct").value),qty=Number($("poQty").value),cost=$("poCost").value;if(!orderNo||!supplier||!product||!Number.isInteger(qty)||qty<1||cost==="")throw Error("请完整填写采购单信息");await api("/api/v1/purchase-orders",{method:"POST",body:JSON.stringify({order_no:orderNo,supplier_id:supplier,currency:"CNY",lines:[{product_id:product,quantity:qty,unit_cost:cost}]})});$("poMsg").textContent="采购草稿已创建，请审批后再登记收货";$("poNumber").value="";loadSupply()}catch(e){$("poMsg").textContent=e.message}};
 $("inventoryRefresh").onclick=loadSupply;$("poRefresh").onclick=loadSupply;
 async function transition(id,action){if(!confirm(action==="approve"?"确认审批该任务？审批只允许任务进入 approved，不会自动执行店铺操作。":"确认取消该任务？"))return;try{await api("/api/v1/tasks/"+id+"/"+action,{method:"POST"});refresh()}catch(e){alert(e.message)}}
-$("loginBtn").onclick=async()=>{auth=$("token").value.trim();try{const items=await api("/api/v1/tasks");sessionStorage.setItem("noon_admin_token",auth);$("loginMsg").textContent="连接成功";showApp()}catch(e){$("loginMsg").textContent=e.message}};
+$("loginBtn").onclick=()=>connectDashboard($("token").value);
 $("createBtn").onclick=async()=>{const title=$("taskTitle").value.trim();if(!title){$("createMsg").textContent="请填写任务名称";return}try{const payload=collectTaskPayload();await api("/api/v1/tasks",{method:"POST",body:JSON.stringify({title,task_type:$("taskType").value,payload})});$("taskTitle").value="";$("createMsg").textContent="任务已登记并等待人工审批；审批后由 Worker 领取执行。";refresh()}catch(e){$("createMsg").textContent=e.message}};
 $("refreshBtn").onclick=refresh;
-if(auth){$("token").value=auth;showApp()}
+if(auth)connectDashboard(auth);
 $("fbnCheck").onclick=async()=>{const id=Number($("fbnSku").value),quantity=Number($("fbnQty").value),box=$("fbnReadiness");if(!Number.isInteger(id)||id<1||!Number.isInteger(quantity)||quantity<1){box.textContent="请选择 SKU 并输入正整数入仓数量";return}box.textContent="正在检查本地商品资料与采购库存…";try{const result=await api("/api/v1/fbn/asn-readiness",{method:"POST",body:JSON.stringify({items:[{product_id:id,quantity}]})});box.replaceChildren();const summary=document.createElement("strong");summary.textContent=result.ready?"预检通过：可进入人工 ASN 准备":"预检未通过：请先处理以下问题";box.append(summary);for(const item of result.items){const row=document.createElement("div");row.className="task";const label=document.createElement("span");label.textContent=(item.partner_sku||"商品不存在")+" · 计划 "+item.quantity+" 件 · 本地库存 "+(item.local_on_hand??"未知");row.append(label);box.append(row);for(const message of [...(item.errors||[]),...(item.warnings||[])]){const note=document.createElement("div");note.className="small muted";note.textContent="• "+message;box.append(note)}}const note=document.createElement("div");note.className="notice small";note.textContent="此预检仅核对本地资料和库存，不会创建、封存、预约或提交 Noon ASN。正式 ASN 仍须在 Seller Lab 的 Fulfilled by noon 页面操作。";box.append(note)}catch(e){box.textContent="预检失败："+e.message}};
 
 async function loadAdvanced(){
@@ -589,7 +612,7 @@ renderMiniMetrics($("fbnStatusSummary"),[
         };actions.append(btn);
       }
       const traceBtn=document.createElement("button");traceBtn.className="secondary";traceBtn.textContent="采购 → GRN 追溯";
-      const tracePanel=document.createElement("div");tracePanel.className="small";tracePanel.hidden=true;
+      const tracePanel=document.createElement("div");tracePanel.className="small trace-panel";tracePanel.hidden=true;
       tracePanel.style.cssText="grid-column:1/-1;margin:10px 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft)";
       traceBtn.onclick=async()=>{
         tracePanel.hidden=false;tracePanel.textContent="正在读取采购、收货、成本分摊与 GRN 追溯…";traceBtn.disabled=true;
@@ -597,7 +620,7 @@ renderMiniMetrics($("fbnStatusSummary"),[
           const trace=await api("/api/v1/fbn/inbound-plans/"+p.id+"/procurement-grn-trace");
           tracePanel.replaceChildren();
           const heading=document.createElement("strong");heading.textContent="SKU 采购 → FBN → GRN 数量追溯 · "+trace.plan_no+" · "+trace.country.toUpperCase();
-          const note=document.createElement("div");note.className="muted";note.textContent="只读汇总；采购映射不等于实际收货，GRN 当前余额与原始提交及后续处理记录分开显示。";
+          const note=document.createElement("div");note.className="muted";note.textContent="只读汇总；采购映射不等于实际收货。收货和成本为关联采购行累计值，同一采购行只计一次，并非本计划独占；GRN 当前余额与原始提交及后续处理记录分开显示。";
           tracePanel.append(heading,note);
           const totals=document.createElement("div");totals.className="grn-summary-grid";
           const totalLabels=[["计划入仓", "planned_quantity"],["采购映射","procurement_mapped_quantity"],["采购已收货","purchase_order_received_quantity"],["已分摊入仓成本","landed_costed_quantity"],["GRN 有效接收","grn_accepted_quantity"],["GRN 有效拒收","grn_rejected_quantity"],["当前未识别","grn_unidentified_quantity"]];
@@ -612,7 +635,7 @@ renderMiniMetrics($("fbnStatusSummary"),[
             const grnLine=document.createElement("div");grnLine.className="small muted";
             grnLine.textContent="GRN 原始提交：接收 "+item.grn_submitted_accepted_quantity+" / 拒收 "+item.grn_submitted_rejected_quantity+" / 未识别 "+item.grn_submitted_unidentified_quantity+"；当前有效：接收 "+item.grn_accepted_quantity+" / 拒收 "+item.grn_rejected_quantity+" / 未识别 "+item.grn_unidentified_quantity+"；拒收已退回 "+item.grn_rejected_returned_quantity+"，待退回 "+item.grn_rejected_quantity_not_yet_returned;
             body.append(title,facts,grnLine);
-            for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 分配 "+source.quantity+" · 收货 "+(source.received_quantity||0)+" · 成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
+            for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 分配 "+source.quantity+" · PO 累计收货 "+(source.received_quantity||0)+" · PO 累计成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
             const refs=document.createElement("div");refs.className="small muted";refs.textContent="GRN 处理引用："+(item.grn_resolution_refs||[]).join("、")+" · 拒收退回："+(item.grn_rejected_return_refs||[]).join("、");
             body.append(refs);detail.append(body);tracePanel.append(detail);
           }
