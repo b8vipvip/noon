@@ -230,6 +230,7 @@ class FbnDispatchHandover(Base):
     handed_over_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     evidence_ref: Mapped[str] = mapped_column(String(500), nullable=False)
     manifest_json: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (UniqueConstraint("plan_id", "handover_ref", name="uq_fbn_dispatch_handover_ref"),)
