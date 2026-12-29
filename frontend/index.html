@@ -643,15 +643,9 @@ renderMiniMetrics($("fbnStatusSummary"),[
             try{
               const progress=await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-batches");
               if(progress.legacy_handover){
-                const carrier=prompt("请输入实际承运商名称：");if(!carrier)return;
-                const tracking=prompt("请输入承运商物流单号：");if(!tracking)return;
-                const proof=prompt("请输入交接凭证引用（文件编号/物流回执链接；此处只登记引用，不上传文件）：");if(!proof)return;
-                const stamp=new Date().toISOString();
-                const handoverRef=("HDO-"+p.plan_no+"-"+Date.now()).replace(/[^A-Za-z0-9._-]/g,"-").slice(0,96);
-                await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-handover",{method:"POST",body:JSON.stringify({
-                  handover_ref:handoverRef,carrier_name:carrier.trim(),tracking_number:tracking.trim(),
-                  handed_over_at:stamp,evidence_ref:proof.trim(),notes:"由运营工作台登记；凭证原件由用户/承运商系统保管"
-                })});
+                // A legacy immutable handover already exists; reuse it for a retry.
+              }else if(progress.complete){
+                // All immutable dispatch batches are already recorded; retry only the guarded state transition.
               }else{
                 const batchRef=("DSP-"+p.plan_no+"-"+Date.now()).replace(/[^A-Za-z0-9._-]/g,"-").slice(0,96);
                 const carrier=prompt("请输入本批实际承运商名称：");if(!carrier)return;
