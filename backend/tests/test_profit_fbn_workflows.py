@@ -2862,6 +2862,13 @@ def test_fbn_delivery_delay_is_zero_quantity_and_grn_variance_is_per_sku(client)
     delayed = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
         headers=headers(), json=payload)
     assert delayed.status_code == 201, delayed.text
+    damaged = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={
+            **payload, "exception_ref": "CARRIER-DAMAGE-001",
+            "exception_type": "damaged_in_transit", "quantity": 1,
+            "evidence_ref": "carrier/damage-report.pdf"
+        })
+    assert damaged.status_code == 201, damaged.text
     invalid = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
         headers=headers(), json={**payload, "exception_ref": "CARRIER-DELAY-INVALID", "quantity": 1})
     assert invalid.status_code == 422
@@ -2875,6 +2882,11 @@ def test_fbn_delivery_delay_is_zero_quantity_and_grn_variance_is_per_sku(client)
         f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-reconciliation",
         headers=headers()).json()
     assert reconciliation["lines"][0]["grn_accounted_quantity"] == 3
+    assert reconciliation["lines"][0]["reported_exception_quantity"] == 1
+    assert reconciliation["lines"][0]["reported_damaged_quantity"] == 1
+    assert reconciliation["lines"][0]["reported_short_or_lost_quantity"] == 0
+    # Damage may still be delivered and recorded as rejected in the GRN;
+    # it must not be treated as a missing shipment.
     assert reconciliation["lines"][0]["expected_delivery_after_exceptions"] == 3
     assert reconciliation["lines"][0]["grn_vs_expected_delivery_delta"] == 0
     assert reconciliation["lines"][0]["status"] == "matched"
