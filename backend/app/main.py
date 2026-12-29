@@ -1369,10 +1369,13 @@ def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_
         # a Noon product, so release only those claims for a corrected retry.
         # Transport/upstream failures remain pending: their outcome is unknown.
         if exc.code.startswith("INVALID_") or exc.code == "NOT_CONFIGURED":
+            # These failures happen before an accepted external create. Release
+            # the reservation so the operator can correct data/config and retry.
             for claim in claims:
-                claim.status = "rejected"
-                claim.last_error = exc.message[:500]
+                db.delete(claim)
         else:
+            # Any transport/upstream failure may have happened after Noon created
+            # the product. Keep the unique claim and require reconciliation.
             for claim in claims:
                 claim.status = "unknown"
                 claim.last_error = exc.message[:500]
