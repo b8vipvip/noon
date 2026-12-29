@@ -154,8 +154,10 @@ def authenticated_session():
 
 def test_connection() -> dict:
     opener, project_code = authenticated_session()
-    _, identity = _request(opener, "GET", "/identity/v1/whoami")
-    return {"authenticated": True, "project_code": project_code, "identity": identity}
+    _request(opener, "GET", "/identity/v1/whoami")
+    # The whoami payload may contain account/person details; connection checks
+    # need only prove the authenticated read succeeded.
+    return {"authenticated": True, "project_code": project_code, "identity_verified": True}
 
 
 def list_warehouses(
