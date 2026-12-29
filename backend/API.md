@@ -295,3 +295,20 @@ Each item includes:
 The response summary includes page-scoped `open` and `resolved` counts.
 An `investigating` or `confirmed` review remains open and is not a completed
 reconciliation. Source warehouse snapshots remain immutable.
+
+
+## Procurement-to-GRN reconciliation status
+
+`GET /api/v1/fbn/inbound-plans/{plan_id}/procurement-grn-trace` now adds
+per-line `grn_reconciliation_status`, `reconciliation_status`, and
+`risk_flags`, plus a plan-line-scoped `reconciliation_summary`.
+
+GRN quantity status is calculated from the effective accepted + rejected +
+unidentified balance versus the inbound plan quantity. It is deliberately
+separate from the original GRN submission and append-only unidentified
+resolution history, which must not be counted twice.
+
+Line statuses are `awaiting_grn`, `in_progress`, `attention`, `blocked`,
+or `reconciled`. Procurement received and landed-costed quantities remain
+cumulative PO-line metrics and are not interpreted as quantities exclusively
+owned by an individual inbound plan. The endpoint remains read-only.

@@ -626,6 +626,24 @@ renderMiniMetrics($("fbnStatusSummary"),[
           const totalLabels=[["计划入仓", "planned_quantity"],["采购映射","procurement_mapped_quantity"],["采购已收货","purchase_order_received_quantity"],["已分摊入仓成本","landed_costed_quantity"],["GRN 有效接收","grn_accepted_quantity"],["GRN 有效拒收","grn_rejected_quantity"],["当前未识别","grn_unidentified_quantity"]];
           for(const [label,key] of totalLabels){const cell=document.createElement("div");cell.className="grn-summary-cell";const small=document.createElement("small");small.textContent=label;const strong=document.createElement("strong");strong.textContent=String(trace.totals?.[key]??0);cell.append(small,strong);totals.append(cell)}
           tracePanel.append(totals);
+          const reconciliation=trace.reconciliation_summary||{};
+          const statusGrid=document.createElement("div");statusGrid.className="grn-summary-grid";
+          for(const [label,key] of [["待 GRN","awaiting_grn"],["处理中","in_progress"],["需关注","attention"],["已阻断","blocked"],["已对平","reconciled"]]){
+            const cell=document.createElement("div");cell.className="grn-summary-cell";
+            const small=document.createElement("small");small.textContent=label;
+            const strong=document.createElement("strong");strong.textContent=String(reconciliation[key]??0);
+            cell.append(small,strong);statusGrid.append(cell);
+          }
+          tracePanel.append(statusGrid);
+          const riskLabels={
+            procurement_mapping_incomplete:"采购来源映射未完成",
+            procurement_mapping_over_mapped:"采购来源映射超出计划数量",
+            grn_not_recorded:"尚未登记 GRN",
+            grn_quantity_under_accounted:"GRN 对账数量不足",
+            grn_quantity_over_accounted:"GRN 对账数量超出计划",
+            grn_unidentified_pending:"仍有未识别数量",
+            grn_rejected_return_pending:"拒收商品尚未全部退回"
+          };
           for(const item of trace.lines||[]){
             const detail=document.createElement("div");detail.className="task";detail.style.marginTop="8px";
             const body=document.createElement("div");
@@ -634,7 +652,12 @@ renderMiniMetrics($("fbnStatusSummary"),[
             facts.textContent="采购映射 "+item.procurement_mapped_quantity+"（未映射 "+item.procurement_unmapped_quantity+"） · PO 收货 "+item.purchase_order_received_quantity+" · 已分摊成本 "+item.landed_costed_quantity+"（已收货未分摊 "+item.received_not_landed_costed_quantity+"）";
             const grnLine=document.createElement("div");grnLine.className="small muted";
             grnLine.textContent="GRN 原始提交：接收 "+item.grn_submitted_accepted_quantity+" / 拒收 "+item.grn_submitted_rejected_quantity+" / 未识别 "+item.grn_submitted_unidentified_quantity+"；当前有效：接收 "+item.grn_accepted_quantity+" / 拒收 "+item.grn_rejected_quantity+" / 未识别 "+item.grn_unidentified_quantity+"；拒收已退回 "+item.grn_rejected_returned_quantity+"，待退回 "+item.grn_rejected_quantity_not_yet_returned;
-            body.append(title,facts,grnLine);
+            const state=document.createElement("div");state.className="small";state.style.fontWeight="600";
+            const stateLabels={awaiting_grn:"待 GRN",in_progress:"处理中",attention:"需要关注",blocked:"已阻断",reconciled:"已对平"};
+            state.textContent="对账状态："+(stateLabels[item.reconciliation_status]||"未知")+" · GRN 数量："+(item.grn_reconciliation_status||"未知");
+            const risks=document.createElement("div");risks.className="small muted";
+            risks.textContent=(item.risk_flags||[]).map(flag=>riskLabels[flag]||flag).join("；")||"当前未发现对账风险";
+            body.append(title,facts,grnLine,state,risks);
             for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 分配 "+source.quantity+" · PO 累计收货 "+(source.received_quantity||0)+" · PO 累计成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
             const refs=document.createElement("div");refs.className="small muted";refs.textContent="GRN 处理引用："+(item.grn_resolution_refs||[]).join("、")+" · 拒收退回："+(item.grn_rejected_return_refs||[]).join("、");
             body.append(refs);detail.append(body);tracePanel.append(detail);

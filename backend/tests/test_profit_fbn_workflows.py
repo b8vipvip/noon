@@ -5,12 +5,13 @@ import pytest
 from decimal import Decimal
 from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
-from app.main import FbnInboundPlanTransition, app, get_fbn_grn_reconciliation, transition_fbn_inbound_plan
+from app.main import (FbnInboundPlanTransition, app, get_fbn_grn_reconciliation,
+                      get_fbn_procurement_grn_trace, transition_fbn_inbound_plan)
 from app.models import FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, Product
 
 
@@ -1865,6 +1866,14 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert detail_line["procurement_sources"][0]["purchase_order_no"] == "FBN-TRACE-PO-001"
     replay = client.post(endpoint, headers=headers(), json=payload)
     assert replay.status_code == 200 and replay.json()["already_recorded"] is True
+    before_grn = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-grn-trace",
+        headers=headers())
+    assert before_grn.status_code == 200, before_grn.text
+    assert before_grn.json()["lines"][0]["grn_reconciliation_status"] == "not_recorded"
+    assert before_grn.json()["lines"][0]["reconciliation_status"] == "awaiting_grn"
+    assert before_grn.json()["lines"][0]["risk_flags"] == ["grn_not_recorded"]
+    assert before_grn.json()["reconciliation_summary"]["awaiting_grn"] == 1
     listed = client.get(endpoint, headers=headers())
     assert listed.status_code == 200 and len(listed.json()["lines"]) == len(quantities)
     exported = client.get(
@@ -1914,6 +1923,14 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert combined_line["grn_accounted_quantity"] == 6
     assert combined_line["grn_rejected_returned_quantity"] == 1
     assert combined_line["grn_rejected_quantity_not_yet_returned"] == 0
+    assert combined_line["grn_reconciliation_status"] == "balanced"
+    assert combined_line["reconciliation_status"] == "reconciled"
+    assert combined_line["risk_flags"] == []
+    assert combined.json()["reconciliation_summary"] == {
+        "line_count": 1, "awaiting_grn": 0, "in_progress": 0,
+        "attention": 0, "blocked": 0, "reconciled": 1,
+        "scope": "inbound_plan_lines"
+    }
     assert combined_line["grn_resolution_refs"] == ["FBN-TRACE-GRN-RES-01"]
     assert combined_line["grn_rejected_return_refs"] == ["FBN-TRACE-GRN-RETURN-01"]
     assert combined_line["procurement_sources"][0]["purchase_order_no"] == "FBN-TRACE-PO-001"
@@ -2357,3 +2374,62 @@ def test_fbn_cross_snapshot_exception_queue_uses_stable_snapshot_cursor(client):
     assert third.json()["summary_scope"] == "page"
     assert client.get(endpoint + "?cursor_id=1", headers=headers()).status_code == 422
     assert client.get(endpoint + "?cursor_as_of=2026-12-26T10:00:00Z", headers=headers()).status_code == 422
+
+
+
+def test_procurement_grn_trace_flags_legacy_under_and_over_accounted_rows():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    try:
+        with sessions.begin() as db:
+            products = [
+                Product(sku="TRACE-UNDER", name="Under accounted"),
+                Product(sku="TRACE-OVER", name="Over accounted"),
+                Product(sku="TRACE-RETURN", name="Rejected return pending"),
+            ]
+            db.add_all(products)
+            db.flush()
+            plan = FbnInboundPlan(plan_no="TRACE-RISK-001", country="sa", status="receiving")
+            db.add(plan)
+            db.flush()
+            for product in products:
+                db.add(FbnInboundPlanLine(
+                    plan_id=plan.id, product_id=product.id, quantity=3
+                ))
+            db.flush()
+            # Simulate legacy/corrupted warehouse records that bypassed the
+            # database CHECK constraint; normal writes must continue enforcing it.
+            db.execute(text("PRAGMA ignore_check_constraints=ON"))
+            db.add_all([
+                FbnGrnReconciliationLine(
+                    plan_id=plan.id, product_id=products[0].id, planned_quantity=3,
+                    accepted_quantity=1, rejected_quantity=1, unidentified_quantity=0
+                ),
+                FbnGrnReconciliationLine(
+                    plan_id=plan.id, product_id=products[1].id, planned_quantity=3,
+                    accepted_quantity=4, rejected_quantity=0, unidentified_quantity=0
+                ),
+                FbnGrnReconciliationLine(
+                    plan_id=plan.id, product_id=products[2].id, planned_quantity=3,
+                    accepted_quantity=2, rejected_quantity=1, unidentified_quantity=0
+                ),
+            ])
+            db.flush()
+            result = get_fbn_procurement_grn_trace(plan.id, db)
+            by_sku = {line["sku"]: line for line in result["lines"]}
+            assert by_sku["TRACE-UNDER"]["grn_reconciliation_status"] == "under_accounted"
+            assert "grn_quantity_under_accounted" in by_sku["TRACE-UNDER"]["risk_flags"]
+            assert by_sku["TRACE-UNDER"]["reconciliation_status"] == "attention"
+            assert by_sku["TRACE-OVER"]["grn_reconciliation_status"] == "over_accounted"
+            assert "grn_quantity_over_accounted" in by_sku["TRACE-OVER"]["risk_flags"]
+            assert by_sku["TRACE-OVER"]["reconciliation_status"] == "blocked"
+            assert "grn_rejected_return_pending" in by_sku["TRACE-RETURN"]["risk_flags"]
+            assert result["reconciliation_summary"] == {
+                "line_count": 3, "awaiting_grn": 0, "in_progress": 0,
+                "attention": 2, "blocked": 1, "reconciled": 0,
+                "scope": "inbound_plan_lines"
+            }
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
