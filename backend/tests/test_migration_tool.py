@@ -2,11 +2,12 @@ import sqlite3
 
 import pytest
 from sqlalchemy import MetaData, create_engine, event, select
+from unittest.mock import MagicMock
 
 from scripts.migrate_sqlite_to_postgres import (
     assert_empty_target, assert_source_foreign_keys_valid, assert_supported_source_objects,
-    build_source_report, checksum_result, checksum_rows, copy_and_verify, make_backup, normalize,
-    normalize_reflected_types, sqlite_file_path, validate_write_authorization,
+    build_source_report, checksum_result, checksum_rows, copy_and_verify, inspect_postgresql_target,
+    make_backup, normalize, normalize_reflected_types, sqlite_file_path, validate_write_authorization,
 )
 
 
@@ -200,3 +201,62 @@ def test_backup_sha256_is_streamed_and_matches_file_contents(tmp_path):
     payload = b"noon-migration-backup" * 8192
     path.write_bytes(payload)
     assert sha256_file(path, batch_size=97) == hashlib.sha256(payload).hexdigest()
+
+
+def _mock_postgresql_target(encoding="UTF8", objects=None):
+    engine = MagicMock()
+    engine.dialect.name = "postgresql"
+    connection = MagicMock()
+    engine.connect.return_value.__enter__.return_value = connection
+    details = {
+        "database_name": "noon_migration_test",
+        "role_name": "migration_operator",
+        "schema_name": "public",
+        "server_version": "16.4",
+        "server_version_num": "160004",
+        "server_encoding": encoding,
+        "timezone": "UTC",
+        "transaction_isolation": "read committed",
+    }
+    first = MagicMock()
+    first.mappings.return_value.one.return_value = details
+    second = MagicMock()
+    second.mappings.return_value.all.return_value = objects or []
+    connection.execute.side_effect = [first, second]
+    return engine
+
+
+def test_postgresql_target_preflight_reports_safe_environment_facts():
+    target = inspect_postgresql_target(_mock_postgresql_target())
+    assert target["database_name"] == "noon_migration_test"
+    assert target["schema_name"] == "public"
+    assert target["server_encoding"] == "UTF8"
+    assert target["server_version_num"] == "160004"
+    assert target["timezone"] == "UTC"
+
+
+def test_postgresql_target_preflight_rejects_non_utf8_encoding():
+    with pytest.raises(RuntimeError, match="must use UTF8"):
+        inspect_postgresql_target(_mock_postgresql_target(encoding="LATIN1"))
+
+
+def test_postgresql_target_preflight_rejects_objects_outside_default_schema():
+    objects = [{"schema_name": "staging", "object_name": "existing_orders",
+                "object_kind": "r"}]
+    with pytest.raises(RuntimeError, match="objects in a user schema"):
+        inspect_postgresql_target(_mock_postgresql_target(objects=objects))
+
+
+def test_postgresql_target_preflight_rejects_missing_search_path_schema():
+    target = _mock_postgresql_target()
+    connection = target.connect.return_value.__enter__.return_value
+    first = MagicMock()
+    first.mappings.return_value.one.return_value = {
+        "database_name": "noon_migration_test", "role_name": "migration_operator",
+        "schema_name": None, "server_version": "16.4", "server_version_num": "160004",
+        "server_encoding": "UTF8", "timezone": "UTC",
+        "transaction_isolation": "read committed",
+    }
+    connection.execute.side_effect = [first, MagicMock()]
+    with pytest.raises(RuntimeError, match="no active schema"):
+        inspect_postgresql_target(target)
