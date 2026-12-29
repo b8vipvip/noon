@@ -1,0 +1,166 @@
+"""Real Chromium acceptance against a loopback API and disposable database.
+
+Run with PYTHONPATH=backend python frontend/test_dashboard_browser.py.
+No Noon accounts, production tokens, external requests or production data are used.
+"""
+import os
+import socket
+import threading
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from playwright.sync_api import expect, sync_playwright
+
+TOKEN = "browser-fixture-admin-token"
+INDEX = Path(__file__).resolve().with_name("index.html")
+
+
+def seed(request):
+    def post(path, payload=None, headers=None):
+        response = request.post("/api/v1/" + path, data=payload, headers=headers)
+        assert response.ok, f"{path}: {response.status} {response.text()}"
+        return response.json()
+
+    product = post("products", {
+        "sku": "BROWSER-TRACE-SKU", "name": "Browser trace fixture",
+        "pbarcode": "BROWSER-TRACE-BAR", "length_cm": 20, "width_cm": 20,
+        "height_cm": 2, "weight_kg": 0.18,
+    })
+    supplier = post("suppliers", {"name": "Browser fixture supplier", "country": "China"})
+    order = post("purchase-orders", {
+        "order_no": "BROWSER-TRACE-PO", "supplier_id": supplier["id"],
+        "currency": "CNY", "lines": [{"product_id": product["id"], "quantity": 10,
+                                     "unit_cost": "12.00"}],
+    })
+    order_id, po_line = order["id"], order["lines"][0]["id"]
+    post(f"purchase-orders/{order_id}/approve")
+    post(f"purchase-orders/{order_id}/receive",
+         {"lines": [{"purchase_order_line_id": po_line, "quantity": 8}]},
+         {"Idempotency-Key": "BROWSER-TRACE-RECEIPT"})
+    post(f"purchase-orders/{order_id}/landed-cost-allocations", {
+        "allocation_ref": "BROWSER-TRACE-COST", "shipping_cost": "16.00",
+        "customs_cost": "4.00", "handling_cost": "0.00",
+        "lines": [{"purchase_order_line_id": po_line, "quantity": 5}],
+    })
+    plan = post("fbn/inbound-plans", {
+        "plan_no": "BROWSER-TRACE-PLAN", "country": "sa",
+        "lines": [{"product_id": product["id"], "quantity": 6}],
+    })
+    for idx, qty in enumerate((2, 4), 1):
+        post(f"fbn/inbound-plans/{plan['id']}/procurement-sources", {
+            "source_ref": f"BROWSER-SOURCE-{idx}",
+            "lines": [{"inbound_plan_line_id": plan["lines"][0]["id"],
+                       "purchase_order_line_id": po_line, "quantity": qty}],
+        })
+    return plan["id"]
+
+
+def verify_browser(base, plan_id, playwright):
+    browser = playwright.chromium.launch()
+    try:
+        context = browser.new_context(viewport={"width": 1440, "height": 900},
+                                      reduced_motion="reduce")
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", lambda route: route.continue_()
+                   if route.request.url.startswith(base + "/") else route.abort())
+        page.goto(base)
+        expect(page.locator("#login")).to_be_visible()
+        expect(page.locator("#app")).to_be_hidden()
+        page.locator("#token").fill("invalid-fixture-token")
+        page.locator("#loginBtn").click()
+        expect(page.locator("#loginMsg")).to_contain_text("令牌无效")
+        expect(page.locator("#app")).to_be_hidden()
+        page.evaluate("sessionStorage.setItem('noon_admin_token', 'expired-fixture-token')")
+        page.reload()
+        expect(page.locator("#loginMsg")).to_contain_text("令牌无效")
+        expect(page.locator("#app")).to_be_hidden()
+        assert page.evaluate("sessionStorage.getItem('noon_admin_token')") is None
+        page.locator("#token").fill(TOKEN)
+        page.locator("#loginBtn").click()
+        expect(page.locator("#app")).to_be_visible()
+        expect(page.locator("#login")).to_be_hidden()
+        expect(page.locator("#fbnPlans")).to_contain_text("BROWSER-TRACE-PLAN")
+        page.locator(".sidebar nav a[href='#fbnInboundWorkbench']").click()
+        assert page.evaluate("location.hash") == "#fbnInboundWorkbench"
+        button = page.get_by_role("button", name="采购 → GRN 追溯")
+        panel = page.locator(".trace-panel")
+        expect(panel).to_be_hidden()
+        path = f"**/api/v1/fbn/inbound-plans/{plan_id}/procurement-grn-trace"
+        def unavailable(route):
+            route.fulfill(status=503, body="fixture retry")
+        page.route(path, unavailable)
+        button.click()
+        expect(panel).to_contain_text("追溯读取失败")
+        expect(button).to_be_enabled()
+        page.unroute(path, unavailable)
+        button.click()
+        expect(panel).to_contain_text("SKU 采购 → FBN → GRN 数量追溯")
+        expect(panel).to_contain_text("BROWSER-TRACE-SKU")
+        for label, value in (("计划入仓", "6"), ("采购映射", "6"),
+                             ("采购已收货", "8"), ("已分摊入仓成本", "5")):
+            cell = panel.locator(".grn-summary-cell").filter(has_text=label)
+            expect(cell.locator("strong")).to_have_text(value)
+        # This transcript is generated by the real API, not intercepted fixture JSON.
+        expect(panel.get_by_text("采购来源 BROWSER-TRACE-PO", exact=False)).to_have_count(2)
+        page.reload()
+        expect(page.locator("#login")).to_be_hidden()
+        expect(page.locator("#app")).to_be_visible()
+        expect(page.locator("#fbnPlans")).to_contain_text("BROWSER-TRACE-PLAN")
+        page.set_viewport_size({"width": 390, "height": 844})
+        button.click()
+        expect(panel).to_contain_text("BROWSER-TRACE-SKU")
+        assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "trace panel overflows on mobile"
+        assert not errors, errors
+        print("Chromium: login, stale session, navigation, retry, live trace quantities, mobile trace layout passed")
+        context.close()
+    finally:
+        browser.close()
+
+
+def main():
+    with TemporaryDirectory(prefix="noon-browser-") as tmp:
+        # Set environment before importing app so no development or production database is used.
+        os.environ.update(ENVIRONMENT="production", DATABASE_URL=f"sqlite:///{tmp}/browser.db",
+                          ADMIN_TOKEN=TOKEN, WORKER_TOKEN="browser-fixture-worker-token")
+        import uvicorn
+        from fastapi.responses import FileResponse
+        from app.main import app
+
+        @app.get("/", include_in_schema=False)
+        def dashboard():
+            return FileResponse(INDEX)
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(128)
+            port = listener.getsockname()[1]
+            base = f"http://127.0.0.1:{port}"
+            server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+            thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 20
+                while not server.started:
+                    if not thread.is_alive() or time.monotonic() > deadline:
+                        raise RuntimeError("loopback test API did not start")
+                    time.sleep(0.05)
+                with sync_playwright() as playwright:
+                    request = playwright.request.new_context(base_url=base, extra_http_headers={
+                        "Authorization": f"Bearer {TOKEN}"
+                    })
+                    try:
+                        plan_id = seed(request)
+                    finally:
+                        request.dispose()
+                    verify_browser(base, plan_id, playwright)
+            finally:
+                server.should_exit = True
+                thread.join(timeout=20)
+                assert not thread.is_alive(), "test server failed to shut down"
+
+
+if __name__ == "__main__":
+    main()
