@@ -635,6 +635,7 @@ renderMiniMetrics($("fbnStatusSummary"),[
         btn.onclick=async()=>{
           let ref=null;
           if(state==="seller_lab_created"){ref=prompt("请输入你已在 Noon Seller Lab 实际创建的 ASN 编号：");if(!ref)return}
+          if(!confirm("确认将内部计划状态更新为："+(labels[state]||state)+"？"+(state==="handed_over"?"\n系统将先登记物流交接凭证，再复核库存并登记本地出库流水。":"")))return;
           if(state==="handed_over"){
             const carrier=prompt("请输入实际承运商名称：");if(!carrier)return;
             const tracking=prompt("请输入承运商物流单号：");if(!tracking)return;
@@ -648,7 +649,6 @@ renderMiniMetrics($("fbnStatusSummary"),[
               })});
             }catch(e){alert("交接凭证登记失败，尚未出库："+e.message);return}
           }
-          if(!confirm("确认将内部计划状态更新为："+(labels[state]||state)+"？"+(state==="handed_over"?"\n系统将再次复核本地库存并登记出库流水。":"")))return;
           try{await api("/api/v1/fbn/inbound-plans/"+p.id+"/transition",{method:"POST",body:JSON.stringify({status:state,seller_lab_asn_ref:ref})});loadAdvanced()}
           catch(e){alert("状态更新失败："+e.message+"\n交接凭证可能已登记；请修正问题后复用原凭证，不要重复创建不同交接单。")}
         };actions.append(btn);
