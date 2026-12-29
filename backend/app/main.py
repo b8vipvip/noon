@@ -2842,6 +2842,10 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
               "purchase_order_received_quantity": 0, "landed_costed_quantity": 0,
               "grn_accepted_quantity": 0, "grn_rejected_quantity": 0,
               "grn_unidentified_quantity": 0}
+    reconciliation_counts = {
+        "awaiting_grn": 0, "in_progress": 0, "attention": 0,
+        "blocked": 0, "reconciled": 0
+    }
     for plan_line in plan_lines:
         source_rows = db.scalars(select(FbnInboundPlanProcurementSource).where(
             FbnInboundPlanProcurementSource.plan_line_id == plan_line.id
@@ -2873,6 +2877,39 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
         unidentified = int(grn.unidentified_quantity) if grn else 0
         returned = returned_by_product.get(plan_line.product_id, 0)
         product = db.get(Product, plan_line.product_id)
+        accounted = accepted + rejected + unidentified
+        grn_status = (
+            "not_recorded" if grn is None else
+            "balanced" if accounted == plan_line.quantity else
+            "under_accounted" if accounted < plan_line.quantity else
+            "over_accounted"
+        )
+        risk_flags = []
+        if mapped < plan_line.quantity:
+            risk_flags.append("procurement_mapping_incomplete")
+        elif mapped > plan_line.quantity:
+            risk_flags.append("procurement_mapping_over_mapped")
+        if grn is None:
+            risk_flags.append("grn_not_recorded")
+        elif grn_status == "under_accounted":
+            risk_flags.append("grn_quantity_under_accounted")
+        elif grn_status == "over_accounted":
+            risk_flags.append("grn_quantity_over_accounted")
+        if unidentified > 0:
+            risk_flags.append("grn_unidentified_pending")
+        if returned < rejected:
+            risk_flags.append("grn_rejected_return_pending")
+        if grn is None and mapped == plan_line.quantity:
+            line_status = "awaiting_grn"
+        elif "procurement_mapping_over_mapped" in risk_flags or "grn_quantity_over_accounted" in risk_flags:
+            line_status = "blocked"
+        elif risk_flags:
+            line_status = "attention"
+        elif mapped == plan_line.quantity and grn_status == "balanced":
+            line_status = "reconciled"
+        else:
+            line_status = "in_progress"
+        reconciliation_counts[line_status] += 1
         totals["planned_quantity"] += plan_line.quantity
         totals["procurement_mapped_quantity"] += mapped
         totals["purchase_order_received_quantity"] += received
@@ -2900,7 +2937,10 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
             "grn_identified_rejected_quantity": identified_rejected,
             "grn_rejected_returned_quantity": returned,
             "grn_rejected_quantity_not_yet_returned": max(0, rejected - returned),
-            "grn_accounted_quantity": accepted + rejected + unidentified,
+            "grn_accounted_quantity": accounted,
+            "grn_reconciliation_status": grn_status,
+            "reconciliation_status": line_status,
+            "risk_flags": risk_flags,
             "grn_resolution_refs": [item.resolution_ref for item in product_resolutions],
             "grn_rejected_return_refs": [batch.return_ref for batch in return_batches
                 if any(int(line["product_id"]) == plan_line.product_id
@@ -2911,6 +2951,15 @@ def get_fbn_procurement_grn_trace(plan_id: int, db: Session = Depends(get_db)):
     return {
         "plan_id": plan.id, "plan_no": plan.plan_no, "country": plan.country,
         "status": plan.status, "lines": trace_lines, "totals": totals,
+        "reconciliation_summary": {
+            "line_count": len(trace_lines),
+            "awaiting_grn": reconciliation_counts["awaiting_grn"],
+            "in_progress": reconciliation_counts["in_progress"],
+            "attention": reconciliation_counts["attention"],
+            "blocked": reconciliation_counts["blocked"],
+            "reconciled": reconciliation_counts["reconciled"],
+            "scope": "inbound_plan_lines",
+        },
         "source_is_read_only": True,
         "quantity_semantics": {
             "procurement_mapped_quantity": "采购订单行分配到该 FBN 入仓计划的数量，不代表已收货",
