@@ -640,17 +640,40 @@ renderMiniMetrics($("fbnStatusSummary"),[
           }
           if(!confirm("确认将内部计划状态更新为："+(labels[state]||state)+"？"+(state==="handed_over"?"\n系统将先登记物流交接凭证，再复核库存并登记本地出库流水。":"")))return;
           if(state==="handed_over"){
-            const carrier=prompt("请输入实际承运商名称：");if(!carrier)return;
-            const tracking=prompt("请输入承运商物流单号：");if(!tracking)return;
-            const proof=prompt("请输入交接凭证引用（文件编号/物流回执链接；此处只登记引用，不上传文件）：");if(!proof)return;
-            const stamp=new Date().toISOString();
-            const handoverRef=("HDO-"+p.plan_no+"-"+Date.now()).replace(/[^A-Za-z0-9._-]/g,"-").slice(0,96);
             try{
-              await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-handover",{method:"POST",body:JSON.stringify({
-                handover_ref:handoverRef,carrier_name:carrier.trim(),tracking_number:tracking.trim(),
-                handed_over_at:stamp,evidence_ref:proof.trim(),notes:"由运营工作台登记；凭证原件由用户/承运商系统保管"
-              })});
-            }catch(e){alert("交接凭证登记失败，尚未出库："+e.message);return}
+              const progress=await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-batches");
+              if(progress.legacy_handover){
+                // A legacy immutable handover already exists; reuse it for a retry.
+              }else if(progress.complete){
+                // All immutable dispatch batches are already recorded; retry only the guarded state transition.
+              }else{
+                const batchRef=("DSP-"+p.plan_no+"-"+Date.now()).replace(/[^A-Za-z0-9._-]/g,"-").slice(0,96);
+                const carrier=prompt("请输入本批实际承运商名称：");if(!carrier)return;
+                const tracking=prompt("请输入本批承运商物流单号：");if(!tracking)return;
+                const proof=prompt("请输入本批交接凭证引用（文件编号/物流回执链接；不上传文件）：");if(!proof)return;
+                const lines=[];
+                for(const line of p.lines||[]){
+                  const item=progress.lines.find(row=>row.product_id===line.product_id);
+                  const remaining=item?item.remaining_quantity:line.quantity;
+                  if(remaining<=0)continue;
+                  const raw=prompt("SKU "+line.sku+"：本批实际交接数量（剩余 "+remaining+"，输入 0 表示本批不交接）",String(remaining));
+                  if(raw===null)return;
+                  const quantity=Number(raw);
+                  if(!Number.isInteger(quantity)||quantity<0||quantity>remaining){alert("SKU "+line.sku+" 的本批数量无效，不能超过剩余 "+remaining+"。");return}
+                  if(quantity>0)lines.push({product_id:line.product_id,quantity});
+                }
+                if(!lines.length){alert("本批至少需要登记一个 SKU 的正交接数量。");return}
+                const batch=await api("/api/v1/fbn/inbound-plans/"+p.id+"/dispatch-batches",{method:"POST",body:JSON.stringify({
+                  batch_ref:batchRef,carrier_name:carrier.trim(),tracking_number:tracking.trim(),
+                  handed_over_at:new Date().toISOString(),evidence_ref:proof.trim(),lines,
+                  notes:"由运营工作台登记；凭证原件由用户/承运商系统保管"
+                })});
+                if(!batch.complete){
+                  alert("本批交接凭证已追加。计划数量尚未全部交接，已登记 "+batch.totals.handed_over+" / "+batch.totals.planned+" 件；库存尚未出库，计划保持 Seller Lab 已创建状态。");
+                  loadAdvanced();return;
+                }
+              }
+            }catch(e){alert("交接批次登记失败，尚未出库："+e.message);return}
           }
           try{await api("/api/v1/fbn/inbound-plans/"+p.id+"/transition",{method:"POST",body:JSON.stringify({status:state,seller_lab_asn_ref:ref,seller_lab_asn_evidence_ref:asnEvidence})});loadAdvanced()}
           catch(e){alert("状态更新失败："+e.message+"\n交接凭证可能已登记；请修正问题后复用原凭证，不要重复创建不同交接单。")}

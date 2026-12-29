@@ -231,6 +231,17 @@ class FbnSellerLabAsnEvidence(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class FbnDispatchBatch(Base):
+    __tablename__ = "fbn_dispatch_batches"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, index=True)
+    batch_ref: Mapped[str] = mapped_column(String(96), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    manifest_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("plan_id", "batch_ref", name="uq_fbn_dispatch_batch_ref"),)
+
+
 class FbnDispatchHandover(Base):
     __tablename__ = "fbn_dispatch_handovers"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)

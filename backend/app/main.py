@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1901,6 +1901,27 @@ class FbnDispatchHandoverCreate(BaseModel):
             raise ValueError("handed_over_at 必须包含时区")
         return value
 
+class FbnDispatchBatchLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=100000)
+
+
+class FbnDispatchBatchCreate(BaseModel):
+    batch_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    carrier_name: str = Field(min_length=2, max_length=160)
+    tracking_number: str = Field(min_length=2, max_length=160)
+    handed_over_at: datetime
+    evidence_ref: str = Field(min_length=3, max_length=500)
+    lines: list[FbnDispatchBatchLineInput] = Field(min_length=1, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("handed_over_at")
+    @classmethod
+    def require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("handed_over_at 必须包含时区")
+        return value
+
 
 class FbnDispatchExceptionCreate(BaseModel):
     exception_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
@@ -3429,6 +3450,183 @@ def get_fbn_seller_lab_asn_evidence(plan_id: int, db: Session = Depends(get_db))
     }
 
 
+def _fbn_dispatch_batch_summary(db: Session, plan_id: int) -> dict[str, Any]:
+    plan = db.get(FbnInboundPlan, plan_id)
+    expected_lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id).order_by(FbnInboundPlanLine.product_id)).all()
+    expected = {line.product_id: line.quantity for line in expected_lines}
+    batches = db.scalars(select(FbnDispatchBatch).where(
+        FbnDispatchBatch.plan_id == plan_id).order_by(
+            FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+    totals = {product_id: 0 for product_id in expected}
+    batch_items = []
+    carriers = set()
+    for batch in batches:
+        payload = json.loads(batch.payload_json)
+        carriers.add(payload["carrier_name"])
+        batch_items.append({
+            "batch_ref": batch.batch_ref, "carrier_name": payload["carrier_name"],
+            "tracking_number": payload["tracking_number"],
+            "handed_over_at": payload["handed_over_at"],
+            "evidence_ref": payload["evidence_ref"],
+            "lines": payload["lines"], "created_at": batch.created_at,
+        })
+        for item in payload["lines"]:
+            product_id = int(item["product_id"])
+            if product_id in totals:
+                totals[product_id] += int(item["quantity"])
+    lines = []
+    for product_id, planned in expected.items():
+        product = db.get(Product, product_id)
+        handed = totals[product_id]
+        lines.append({
+            "product_id": product_id, "sku": product.sku if product else str(product_id),
+            "planned_quantity": planned, "handed_over_quantity": handed,
+            "remaining_quantity": planned - handed, "complete": handed == planned,
+        })
+    complete = bool(expected) and all(row["complete"] for row in lines)
+    legacy = db.scalar(select(FbnDispatchHandover).where(
+        FbnDispatchHandover.plan_id == plan_id))
+    return {
+        "plan_id": plan_id, "plan_no": plan.plan_no if plan else None,
+        "status": plan.status if plan else None,
+        "complete": complete, "legacy_handover": bool(legacy and not batches),
+        "append_only": True, "inventory_mutated": False,
+        "totals": {
+            "planned": sum(expected.values()),
+            "handed_over": sum(row["handed_over_quantity"] for row in lines),
+            "remaining": sum(row["remaining_quantity"] for row in lines),
+        },
+        "lines": lines, "batches": batch_items,
+        "data_boundary": "Operator-entered carrier handover batches; inventory is deducted only after the full plan is handed over and the plan transitions to handed_over"
+    }
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-batches",
+         dependencies=[Depends(require_admin)])
+def get_fbn_dispatch_batches(plan_id: int, db: Session = Depends(get_db)):
+    if db.get(FbnInboundPlan, plan_id) is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    return _fbn_dispatch_batch_summary(db, plan_id)
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-batches", status_code=201,
+          dependencies=[Depends(require_admin)])
+def create_fbn_dispatch_batch(plan_id: int, body: FbnDispatchBatchCreate,
+                              response: Response, db: Session = Depends(get_db)):
+    plan = db.scalar(select(FbnInboundPlan).where(
+        FbnInboundPlan.id == plan_id).with_for_update())
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    submitted_ids = [line.product_id for line in body.lines]
+    if len(set(submitted_ids)) != len(submitted_ids):
+        raise HTTPException(status_code=422, detail="同一交接批次中 SKU 不允许重复")
+    payload_lines = sorted([{"product_id": line.product_id, "quantity": line.quantity}
+                            for line in body.lines], key=lambda row: row["product_id"])
+    canonical_payload = {
+        "batch_ref": body.batch_ref,
+        "carrier_name": body.carrier_name.strip(),
+        "tracking_number": body.tracking_number.strip(),
+        "handed_over_at": body.handed_over_at.isoformat(),
+        "evidence_ref": body.evidence_ref.strip(),
+        "lines": payload_lines,
+        "notes": body.notes.strip() if body.notes else None,
+    }
+    canonical = json.dumps(canonical_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    existing = db.scalar(select(FbnDispatchBatch).where(
+        FbnDispatchBatch.plan_id == plan_id, FbnDispatchBatch.batch_ref == body.batch_ref))
+    if existing is not None:
+        if existing.payload_json != canonical:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_DISPATCH_BATCH_CONFLICT",
+                "message": "交接批次编号已用于不同承运信息或 SKU 数量；原始批次不可覆盖"
+            })
+        response.status_code = 200
+        return {**_fbn_dispatch_batch_summary(db, plan_id), "already_recorded": True}
+    if plan.status != "seller_lab_created":
+        raise HTTPException(status_code=409, detail="只有已登记 Seller Lab ASN 的计划可以追加交接批次")
+    if db.scalar(select(FbnDispatchHandover.id).where(FbnDispatchHandover.plan_id == plan_id)):
+        raise HTTPException(status_code=409, detail="该计划已有一次性交接凭证，不能混用分批交接")
+    expected_lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id)).all()
+    expected = {line.product_id: line.quantity for line in expected_lines}
+    if not expected or not set(submitted_ids).issubset(expected):
+        raise HTTPException(status_code=422, detail="交接批次只能包含入仓计划中的 SKU")
+    prior = db.scalars(select(FbnDispatchBatch).where(
+        FbnDispatchBatch.plan_id == plan_id).order_by(
+            FbnDispatchBatch.created_at, FbnDispatchBatch.id)).all()
+    cumulative = {product_id: 0 for product_id in expected}
+    for batch in prior:
+        for item in json.loads(batch.payload_json)["lines"]:
+            cumulative[int(item["product_id"])] += int(item["quantity"])
+    for item in payload_lines:
+        product_id = item["product_id"]
+        if cumulative[product_id] + item["quantity"] > expected[product_id]:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_DISPATCH_BATCH_QUANTITY_EXCEEDED",
+                "product_id": product_id, "planned_quantity": expected[product_id],
+                "already_handed_over": cumulative[product_id], "requested": item["quantity"],
+                "message": "同一 SKU 的累计交接数量不能超过入仓计划数量"
+            })
+        cumulative[product_id] += item["quantity"]
+    record = FbnDispatchBatch(
+        plan_id=plan_id, batch_ref=body.batch_ref,
+        payload_json=canonical,
+        manifest_json=json.dumps(payload_lines, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+    )
+    db.add(record)
+    audit(db, None, "fbn.dispatch_batch.recorded", plan.status, plan.status, {
+        "plan_id": plan_id, "plan_no": plan.plan_no, "batch_ref": body.batch_ref,
+        "carrier_name": body.carrier_name.strip(),
+        "tracking_number": body.tracking_number.strip(),
+        "line_count": len(payload_lines),
+        "handed_over_units": sum(row["quantity"] for row in payload_lines),
+        "evidence_ref": body.evidence_ref.strip(),
+    })
+    complete = all(cumulative[product_id] == expected[product_id] for product_id in expected)
+    if complete:
+        all_batches = prior + [record]
+        payloads = [json.loads(item.payload_json) for item in all_batches]
+        carrier_names = sorted({item["carrier_name"] for item in payloads})
+        latest = max((datetime.fromisoformat(item["handed_over_at"]) for item in payloads))
+        manifest = []
+        for product_id in sorted(expected):
+            product = db.get(Product, product_id)
+            manifest.append({
+                "product_id": product_id, "sku": product.sku if product else str(product_id),
+                "planned_quantity": expected[product_id],
+                "handover_quantity": expected[product_id],
+            })
+        aggregate_payload = json.dumps({
+            "batch_refs": [item["batch_ref"] for item in payloads],
+            "batch_count": len(payloads),
+        }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        db.add(FbnDispatchHandover(
+            plan_id=plan_id, handover_ref=f"BATCHED-{plan_id}",
+            carrier_name=carrier_names[0] if len(carrier_names) == 1 else "Multiple carriers",
+            tracking_number="MULTI-BATCH",
+            handed_over_at=latest.isoformat(),
+            evidence_ref=f"dispatch-batch-ledger:{plan_id}",
+            manifest_json=json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            payload_json=aggregate_payload,
+            notes="Aggregated from immutable incremental dispatch batches; see dispatch-batches endpoint",
+        ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = db.scalar(select(FbnDispatchBatch).where(
+            FbnDispatchBatch.plan_id == plan_id, FbnDispatchBatch.batch_ref == body.batch_ref))
+        if winner is not None and winner.payload_json == canonical:
+            response.status_code = 200
+            return {**_fbn_dispatch_batch_summary(db, plan_id), "already_recorded": True}
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_DISPATCH_BATCH_CONFLICT",
+            "message": "并发交接批次写入冲突，请刷新批次历史后重试"
+        })
+    return {**_fbn_dispatch_batch_summary(db, plan_id), "already_recorded": False}
+
+
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-handover", status_code=201,
           dependencies=[Depends(require_admin)])
 def create_fbn_dispatch_handover(plan_id: int, body: FbnDispatchHandoverCreate,
@@ -3436,6 +3634,8 @@ def create_fbn_dispatch_handover(plan_id: int, body: FbnDispatchHandoverCreate,
     plan = db.get(FbnInboundPlan, plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    if db.scalar(select(FbnDispatchBatch.id).where(FbnDispatchBatch.plan_id == plan_id)):
+        raise HTTPException(status_code=409, detail="该计划已使用分批交接，不能再登记一次性交接")
     canonical = json.dumps({
         "handover_ref": body.handover_ref,
         "carrier_name": body.carrier_name.strip(),
