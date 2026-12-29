@@ -1926,6 +1926,7 @@ class FbnDispatchBatchCreate(BaseModel):
 class FbnDispatchExceptionCreate(BaseModel):
     exception_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
     product_id: int = Field(gt=0)
+    dispatch_batch_ref: str | None = Field(default=None, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
     exception_type: str = Field(pattern=r"^(short_shipment|damaged_in_transit|lost_in_transit|delivery_delay)$")
     quantity: int = Field(ge=0, le=100000)
     occurred_at: datetime
@@ -3727,13 +3728,32 @@ def create_fbn_dispatch_exception(plan_id: int, body: FbnDispatchExceptionCreate
     plan = db.get(FbnInboundPlan, plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
-    handover = db.scalar(select(FbnDispatchHandover).where(
-        FbnDispatchHandover.plan_id == plan_id).with_for_update())
-    if handover is None or plan.status not in {"handed_over", "receiving", "grn_completed"}:
-        raise HTTPException(status_code=409, detail="必须先完成承运交接，才能登记运输异常")
+    batch = None
+    handover = None
+    if body.dispatch_batch_ref:
+        batch = db.scalar(select(FbnDispatchBatch).where(
+            FbnDispatchBatch.plan_id == plan_id,
+            FbnDispatchBatch.batch_ref == body.dispatch_batch_ref
+        ).with_for_update())
+        if batch is None:
+            raise HTTPException(status_code=409, detail="指定交接批次尚未登记，不能关联运输异常")
+        if plan.status not in {"seller_lab_created", "handed_over", "receiving", "grn_completed"}:
+            raise HTTPException(status_code=409, detail="当前计划状态不允许登记交接批次异常")
+        batch_payload = json.loads(batch.payload_json)
+        manifest = [{
+            "product_id": int(row["product_id"]),
+            "handover_quantity": int(row["quantity"]),
+        } for row in batch_payload["lines"]]
+    else:
+        handover = db.scalar(select(FbnDispatchHandover).where(
+            FbnDispatchHandover.plan_id == plan_id).with_for_update())
+        if handover is None or plan.status not in {"handed_over", "receiving", "grn_completed"}:
+            raise HTTPException(status_code=409, detail="必须先登记完整承运交接，或指定已登记的交接批次，才能登记运输异常")
+        manifest = json.loads(handover.manifest_json)
     canonical = json.dumps({
         "exception_ref": body.exception_ref,
         "product_id": body.product_id,
+        "dispatch_batch_ref": body.dispatch_batch_ref,
         "exception_type": body.exception_type,
         "quantity": body.quantity,
         "occurred_at": body.occurred_at.isoformat(),
@@ -3751,29 +3771,52 @@ def create_fbn_dispatch_exception(plan_id: int, body: FbnDispatchExceptionCreate
             })
         response.status_code = 200
         return {**_fbn_dispatch_exception_dict(existing), "already_recorded": True}
-    manifest = json.loads(handover.manifest_json)
-    manifest_line = next((row for row in manifest if row["product_id"] == body.product_id), None)
+    manifest_line = next((row for row in manifest if int(row["product_id"]) == body.product_id), None)
     if manifest_line is None:
-        raise HTTPException(status_code=422, detail="异常商品不属于该次承运交接清单")
+        raise HTTPException(status_code=422, detail="异常商品不属于指定交接清单")
     if body.exception_type != "delivery_delay":
-        recorded_units = db.scalar(select(func.coalesce(
+        plan_line = db.scalar(select(FbnInboundPlanLine).where(
+            FbnInboundPlanLine.plan_id == plan_id,
+            FbnInboundPlanLine.product_id == body.product_id))
+        if plan_line is None:
+            raise HTTPException(status_code=422, detail="异常商品不属于入仓计划")
+        plan_reported = db.scalar(select(func.coalesce(
             func.sum(FbnDispatchExceptionEvent.quantity), 0)).where(
                 FbnDispatchExceptionEvent.plan_id == plan_id,
                 FbnDispatchExceptionEvent.product_id == body.product_id,
                 FbnDispatchExceptionEvent.exception_type.in_(
                     ["short_shipment", "damaged_in_transit", "lost_in_transit"]))) or 0
-        if recorded_units + body.quantity > int(manifest_line["handover_quantity"]):
+        if plan_reported + body.quantity > plan_line.quantity:
             raise HTTPException(status_code=409, detail={
                 "code": "FBN_DISPATCH_EXCEPTION_QUANTITY_EXCEEDED",
-                "message": "累计运输异常数量不能超过该 SKU 的实际交接数量",
-                "handover_quantity": manifest_line["handover_quantity"],
-                "already_reported_quantity": recorded_units,
+                "message": "同一 SKU 跨所有交接批次的累计运输异常数量不能超过入仓计划数量",
+                "planned_quantity": plan_line.quantity,
+                "already_reported_quantity": int(plan_reported),
                 "requested_quantity": body.quantity
             })
+        if batch is not None:
+            batch_reported = db.scalar(select(func.coalesce(
+                func.sum(FbnDispatchExceptionEvent.quantity), 0)).where(
+                    FbnDispatchExceptionEvent.plan_id == plan_id,
+                    FbnDispatchExceptionEvent.product_id == body.product_id,
+                    FbnDispatchExceptionEvent.dispatch_batch_ref == body.dispatch_batch_ref,
+                    FbnDispatchExceptionEvent.exception_type.in_(
+                        ["short_shipment", "damaged_in_transit", "lost_in_transit"]))) or 0
+            batch_limit = int(manifest_line["handover_quantity"])
+            if batch_reported + body.quantity > batch_limit:
+                raise HTTPException(status_code=409, detail={
+                    "code": "FBN_DISPATCH_EXCEPTION_BATCH_QUANTITY_EXCEEDED",
+                    "message": "该交接批次内同一 SKU 的累计运输异常数量不能超过本批交接数量",
+                    "batch_ref": body.dispatch_batch_ref,
+                    "batch_quantity": batch_limit,
+                    "already_reported_quantity": int(batch_reported),
+                    "requested_quantity": body.quantity
+                })
     product = db.get(Product, body.product_id)
     record = FbnDispatchExceptionEvent(
         plan_id=plan_id, product_id=body.product_id,
-        exception_ref=body.exception_ref, exception_type=body.exception_type,
+        exception_ref=body.exception_ref, dispatch_batch_ref=body.dispatch_batch_ref,
+        exception_type=body.exception_type,
         quantity=body.quantity, occurred_at=body.occurred_at.isoformat(),
         evidence_ref=body.evidence_ref.strip(), payload_json=canonical,
         notes=body.notes.strip() if body.notes else None)
@@ -3782,6 +3825,7 @@ def create_fbn_dispatch_exception(plan_id: int, body: FbnDispatchExceptionCreate
         "plan_id": plan_id, "plan_no": plan.plan_no,
         "exception_ref": body.exception_ref, "product_id": body.product_id,
         "sku": product.sku if product else None,
+        "dispatch_batch_ref": body.dispatch_batch_ref,
         "exception_type": body.exception_type, "quantity": body.quantity,
         "evidence_ref": body.evidence_ref.strip()
     })
@@ -3806,6 +3850,7 @@ def _fbn_dispatch_exception_dict(record: FbnDispatchExceptionEvent) -> dict[str,
     return {
         "id": record.id, "plan_id": record.plan_id,
         "product_id": record.product_id, "exception_ref": record.exception_ref,
+        "dispatch_batch_ref": record.dispatch_batch_ref,
         "exception_type": record.exception_type, "quantity": record.quantity,
         "occurred_at": record.occurred_at, "evidence_ref": record.evidence_ref,
         "notes": record.notes, "created_at": record.created_at,
