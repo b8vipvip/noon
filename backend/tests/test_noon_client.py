@@ -274,3 +274,55 @@ def test_content_upsert_fails_closed_when_category_preflight_unavailable(monkeyp
         noon_client.upsert_content_product(payload)
     assert error.value.code == "PRE_SUBMISSION_CHECK_FAILED"
     assert calls == ["/content/v1/categories/attributes/list"]
+
+
+def test_list_warehouses_resumes_from_and_returns_pagination_cursor(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path, payload))
+        if payload["next_token"] == "CURSOR-PAGE-2":
+            return 200, {"warehouses": [{"code": "KSA-WH-2"}], "next_token": ""}
+        return 200, {"warehouses": [{"code": "KSA-WH-1"}], "next_token": "CURSOR-PAGE-2"}
+
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    first = noon_client.list_warehouses("FBN", "CURSOR-PAGE-1")
+    assert first == {
+        "warehouses": [{"code": "KSA-WH-1"}, {"code": "KSA-WH-2"}],
+        "pages": 2, "has_more": False, "next_token": None,
+    }
+    assert calls[0][3] == {
+        "next_token": "CURSOR-PAGE-1",
+        "filters": {"fulfillment_system_code": "FBN"},
+    }
+
+
+def test_list_warehouses_returns_cursor_after_ten_page_safety_limit(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append(payload["next_token"])
+        return 200, {
+            "warehouses": [{"code": f"WH-{len(calls)}"}],
+            "next_token": f"CURSOR-{len(calls) + 1}",
+        }
+
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    result = noon_client.list_warehouses()
+    assert result["pages"] == 10
+    assert len(result["warehouses"]) == 10
+    assert result["has_more"] is True
+    assert result["next_token"] == "CURSOR-11"
+    assert calls[0] == ""
+    assert calls[-1] == "CURSOR-10"
+
+
+def test_list_warehouses_rejects_invalid_upstream_page_shape(monkeypatch):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request",
+        lambda *args, **kwargs: (200, {"warehouses": {"unexpected": "object"}}))
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.list_warehouses()
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
