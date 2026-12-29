@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnDispatchHandover, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1885,6 +1885,21 @@ class FbnInboundPlanTransition(BaseModel):
     seller_lab_asn_ref: str | None = Field(default=None, max_length=128)
     notes: str | None = Field(default=None, max_length=1000)
 
+class FbnDispatchHandoverCreate(BaseModel):
+    handover_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    carrier_name: str = Field(min_length=2, max_length=160)
+    tracking_number: str = Field(min_length=2, max_length=160)
+    handed_over_at: datetime
+    evidence_ref: str = Field(min_length=3, max_length=500)
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("handed_over_at")
+    @classmethod
+    def require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("handed_over_at 必须包含时区")
+        return value
+
 
 class FbnGrnLineInput(BaseModel):
     product_id: int = Field(gt=0)
@@ -3169,6 +3184,113 @@ def resolve_fbn_grn_unidentified(plan_id: int, body: FbnGrnUnidentifiedResolutio
     }
 
 
+def _fbn_dispatch_handover_dict(db: Session, record: FbnDispatchHandover) -> dict[str, Any]:
+    plan = db.get(FbnInboundPlan, record.plan_id)
+    return {
+        "id": record.id, "plan_id": record.plan_id,
+        "plan_no": plan.plan_no if plan else None,
+        "handover_ref": record.handover_ref,
+        "carrier_name": record.carrier_name,
+        "tracking_number": record.tracking_number,
+        "handed_over_at": record.handed_over_at,
+        "evidence_ref": record.evidence_ref,
+        "manifest": json.loads(record.manifest_json),
+        "notes": record.notes, "created_at": record.created_at,
+        "data_boundary": "LOCALLY_RECORDED_CARRIER_HANDOVER_EVIDENCE; not Noon warehouse receipt confirmation"
+    }
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-handover", status_code=201,
+          dependencies=[Depends(require_admin)])
+def create_fbn_dispatch_handover(plan_id: int, body: FbnDispatchHandoverCreate,
+                                 response: Response, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    canonical = json.dumps({
+        "handover_ref": body.handover_ref,
+        "carrier_name": body.carrier_name.strip(),
+        "tracking_number": body.tracking_number.strip(),
+        "handed_over_at": body.handed_over_at.isoformat(),
+        "evidence_ref": body.evidence_ref.strip(),
+        "notes": body.notes.strip() if body.notes else None,
+    }, sort_keys=True, separators=(",", ":"))
+    existing = db.scalar(select(FbnDispatchHandover).where(
+        FbnDispatchHandover.plan_id == plan_id))
+    if existing is not None:
+        if existing.handover_ref != body.handover_ref or existing.payload_json != canonical:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_DISPATCH_HANDOVER_CONFLICT",
+                "message": "该计划已有交接凭证；不同交接信息不可覆盖原始记录"
+            })
+        response.status_code = 200
+        return {**_fbn_dispatch_handover_dict(db, existing), "already_recorded": True}
+    if plan.status != "seller_lab_created":
+        raise HTTPException(status_code=409, detail="必须先登记真实 Seller Lab ASN，才能登记承运交接凭证")
+    if not plan.seller_lab_asn_ref:
+        raise HTTPException(status_code=409, detail="当前计划缺少 Seller Lab ASN 编号")
+    lines = db.scalars(select(FbnInboundPlanLine).where(
+        FbnInboundPlanLine.plan_id == plan_id).order_by(FbnInboundPlanLine.id)).all()
+    if not lines:
+        raise HTTPException(status_code=409, detail="空入仓计划不能登记物流交接")
+    manifest = []
+    for line in lines:
+        product = db.get(Product, line.product_id)
+        manifest.append({
+            "product_id": line.product_id,
+            "sku": product.sku if product else str(line.product_id),
+            "planned_quantity": line.quantity,
+            "handover_quantity": line.quantity,
+        })
+    record = FbnDispatchHandover(
+        plan_id=plan_id, handover_ref=body.handover_ref,
+        carrier_name=body.carrier_name.strip(),
+        tracking_number=body.tracking_number.strip(),
+        handed_over_at=body.handed_over_at.isoformat(),
+        evidence_ref=body.evidence_ref.strip(),
+        manifest_json=json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        payload_json=canonical,
+        notes=body.notes.strip() if body.notes else None,
+    )
+    db.add(record)
+    audit(db, None, "fbn.dispatch_handover.recorded", plan.status, plan.status, {
+        "plan_id": plan_id, "plan_no": plan.plan_no,
+        "handover_ref": body.handover_ref,
+        "carrier_name": body.carrier_name.strip(),
+        "tracking_number": body.tracking_number.strip(),
+        "sku_count": len(manifest),
+        "total_units": sum(row["handover_quantity"] for row in manifest),
+        "evidence_ref": body.evidence_ref.strip()
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = db.scalar(select(FbnDispatchHandover).where(
+            FbnDispatchHandover.plan_id == plan_id))
+        if winner is None or winner.payload_json != canonical:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_DISPATCH_HANDOVER_CONFLICT",
+                "message": "并发交接登记与已有记录冲突；未覆盖原始凭证"
+            })
+        response.status_code = 200
+        return {**_fbn_dispatch_handover_dict(db, winner), "already_recorded": True}
+    return {**_fbn_dispatch_handover_dict(db, record), "already_recorded": False}
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-handover",
+         dependencies=[Depends(require_admin)])
+def get_fbn_dispatch_handover(plan_id: int, db: Session = Depends(get_db)):
+    if db.get(FbnInboundPlan, plan_id) is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    record = db.scalar(select(FbnDispatchHandover).where(
+        FbnDispatchHandover.plan_id == plan_id))
+    return _fbn_dispatch_handover_dict(db, record) if record else {
+        "plan_id": plan_id, "recorded": False,
+        "data_boundary": "No local dispatch handover evidence has been recorded"
+    }
+
+
 @app.post("/api/v1/fbn/inbound-plans/{plan_id}/transition", dependencies=[Depends(require_admin)])
 def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db: Session = Depends(get_db)):
     plan = db.get(FbnInboundPlan, plan_id)
@@ -3234,6 +3356,13 @@ def transition_fbn_inbound_plan(plan_id: int, body: FbnInboundPlanTransition, db
             })
     before = plan.status
     if body.status == "handed_over":
+        handover = db.scalar(select(FbnDispatchHandover).where(
+            FbnDispatchHandover.plan_id == plan_id))
+        if handover is None:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_DISPATCH_HANDOVER_EVIDENCE_REQUIRED",
+                "message": "确认已交仓前必须登记承运商、物流单号、交接时间及交接凭证"
+            })
         for line in lines:
             on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
                                     .where(InventoryMovement.product_id == line.product_id)) or 0)

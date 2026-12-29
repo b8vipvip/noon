@@ -332,3 +332,9 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - `GET /api/v1/fbn/inbound-plans/{plan_id}/procurement-grn-trace` now includes `landed_cost_allocations` for each procurement source. These immutable allocation records are explicitly scoped to the purchase-order line (not an individual FBN source batch), and include allocation reference, currency, basis, quantity, purchase unit cost, shipping/customs/handling allocations, landed total and landed unit cost. This avoids falsely assigning a shared PO-line allocation to one FBN batch.
 
 - `GET /api/v1/reports/fbn-procurement-traceability.csv` adds `landed_cost_allocations_json` on the single row carrying PO-line metrics. It contains immutable allocation references, currency, basis, quantity, purchase unit cost, allocated shipping/customs/handling, landed total and landed unit cost. The field is blank on repeated PO-line rows to prevent spreadsheet SUM/count duplication across FBN plans.
+
+
+### FBN dispatch handover evidence
+- `POST /api/v1/fbn/inbound-plans/{plan_id}/dispatch-handover` records one immutable consolidated carrier handover per plan. Required fields: `handover_ref`, `carrier_name`, `tracking_number`, timezone-aware `handed_over_at`, and `evidence_ref` (an external file/document reference; this endpoint does not upload or verify the referenced file). The server snapshots the plan's SKU quantities into the handover manifest.
+- Replaying the same reference and payload returns the existing record; a different payload or reference for the same plan returns HTTP 409. `GET /api/v1/fbn/inbound-plans/{plan_id}/dispatch-handover` reads the recorded evidence.
+- Transitioning a plan to `handed_over` now requires this evidence before local inventory is decremented. Stock availability is still rechecked transactionally. This is local carrier-handover evidence only; it is not proof of Noon warehouse receipt or a live Noon API confirmation.
