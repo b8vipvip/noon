@@ -155,6 +155,11 @@ section[id]{scroll-margin-top:22px}
 .localized-record:last-child{border-bottom:0}.localized-record-head{display:flex;justify-content:space-between;gap:10px;align-items:center}
 .localized-status{font-size:11px;border:1px solid #e4dac7;border-radius:99px;padding:3px 8px;color:#725b35}
 @media(max-width:700px){.localized-editor{grid-template-columns:1fr}.localized-editor .wide{grid-column:1}}
+.readiness-row{padding:12px 0;border-bottom:1px solid var(--line)}
+.readiness-row:last-child{border-bottom:0}.readiness-row strong{color:var(--green)}
+.readiness-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.readiness-tag{padding:3px 8px;border:1px solid #e6dece;border-radius:99px;font-size:10px;color:#75684f;background:#fbf8f1}
+.readiness-tag.pending{border-color:#e5c8a4;color:#8b5b2d;background:#fff8ee}
 </style>
 </head>
 <body>
@@ -258,6 +263,10 @@ section[id]{scroll-margin-top:22px}
 </div>
 <div id="localizedSummary" class="mini-metrics" aria-live="polite"></div>
 <div id="localizedRecords" style="margin-top:8px">选择商品后查看本地化文案记录。</div>
+<div class="section-head" style="margin-top:22px"><div><h3>市场商品上架准备度</h3><div class="small muted">按所选市场汇总本地商品资料、英文/阿拉伯语文案和内部复核状态；不代表 Noon 审核结果。</div></div><button class="secondary" id="listingReadinessRefresh">刷新准备度</button></div>
+<div id="listingReadinessSummary" class="mini-metrics" aria-live="polite"></div>
+<div id="listingReadinessRecords" class="small muted">读取市场准备度…</div>
+
 <div class="section-head" style="margin-top:18px"><div><h3>FBN ASN 入仓预检</h3><div class="small muted">只做本地资料与库存校验，不会创建或提交 Noon ASN。</div></div></div><div class="row"><select id="fbnSku"><option value="">选择入仓 SKU</option></select><input id="fbnQty" type="number" min="1" max="100000" value="10" placeholder="计划入仓数量"><button id="fbnCheck">检查入仓准备情况</button></div><div id="fbnReadiness" class="small muted" style="margin-top:8px"></div>
 <div class="section-head" style="margin-top:22px"><div><h3>库存概览</h3><div class="small muted">查看本地库存记录。</div></div><button class="secondary" id="inventoryRefresh">刷新库存</button></div><div id="inventory" class="muted">加载中…</div>
 <div class="section-head" style="margin-top:18px"><div><h3>采购单</h3><div class="small muted">跟进采购单审批与收货。</div></div><button class="secondary" id="poRefresh">刷新采购单</button></div><div id="purchaseOrders" class="muted">加载中…</div>
@@ -584,7 +593,7 @@ function renderMiniMetrics(container,items){
     container.append(card);
   }
 }
-async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const dimBox=$("productDimensions");
+async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));loadListingReadiness();const dimBox=$("productDimensions");
 const readyCount=products.filter(p=>Boolean(p.pbarcode&&p.length_cm&&p.width_cm&&p.height_cm&&p.weight_kg)).length;
 const readyPercent=products.length?Math.round(readyCount/products.length*100):0;
 renderMiniMetrics($("productReadinessSummary"),[
@@ -634,8 +643,48 @@ async function loadLocalizedContent(){
  }catch(e){box.textContent="读取本地化文案失败："+e.message}
 }
 $("localizedProduct").onchange=loadLocalizedContent;
-$("localizedCountry").onchange=loadLocalizedContent;
+$("localizedCountry").onchange=()=>{loadLocalizedContent();loadListingReadiness()};
 $("localizedRefresh").onclick=loadLocalizedContent;
+$("listingReadinessRefresh").onclick=loadListingReadiness;
+
+
+async function loadListingReadiness(){
+ const country=$("localizedCountry").value,box=$("listingReadinessRecords");
+ box.textContent="正在读取 "+country.toUpperCase()+" 市场商品准备度…";
+ try{
+  const result=await api("/api/v1/products/listing-readiness?country="+encodeURIComponent(country));
+  const summary=result.summary||{},items=Array.isArray(result.items)?result.items:[];
+  renderMiniMetrics($("listingReadinessSummary"),[
+   {label:"市场商品",value:summary.product_count??items.length,hint:country.toUpperCase()+" 商品主档"},
+   {label:"本地资料完整",value:summary.complete_local_data_count??0,hint:"材质、尺寸、条码与重量"},
+   {label:"英文/阿语文案齐全",value:summary.localized_content_complete_count??0,hint:"两种语言均已登记"},
+   {label:"内部复核完成",value:summary.localized_content_internal_review_complete_count??0,hint:"两种语言均已人工复核"},
+   {label:"待内部复核",value:summary.localized_content_pending_review_count??0,hint:"至少一个语言版本待复核"}
+  ]);
+  box.replaceChildren();
+  if(!items.length){box.textContent="该市场尚无商品 SKU。";return}
+  for(const item of items){
+   const row=document.createElement("div");row.className="readiness-row";
+   const head=document.createElement("div");head.className="localized-record-head";
+   const title=document.createElement("strong");title.textContent=item.sku+" · "+item.name;
+   const local=document.createElement("span");local.className="localized-status";local.textContent=item.local_data_status==="complete"?"本地资料完整":"缺 "+(item.missing_field_count||0)+" 项资料";
+   head.append(title,local);row.append(head);
+   const coverage=item.localized_content_coverage||{};
+   const tags=document.createElement("div");tags.className="readiness-tags";
+   const addTag=(label,pending=false)=>{const tag=document.createElement("span");tag.className="readiness-tag"+(pending?" pending":"");tag.textContent=label;tags.append(tag)};
+   addTag("缺少语言："+((coverage.missing_languages||[]).join(", ")||"无"));
+   addTag("待复核："+((coverage.review_required_languages||[]).join(", ")||"无"),(coverage.review_required_languages||[]).length>0);
+   addTag("已复核："+((coverage.reviewed_languages||[]).join(", ")||"无"));
+   addTag("图片资产 "+(item.image_asset_count||0)+" · 图片内容未验证",true);
+   addTag("官方类目待人工确认",true);
+   addTag("平台合规未验证",true);
+   row.append(tags);
+   if(item.missing_fields?.length){const missing=document.createElement("div");missing.className="small muted";missing.textContent="待补资料："+item.missing_fields.map(x=>x.label).join("、");row.append(missing)}
+   box.append(row);
+  }
+  const note=document.createElement("div");note.className="notice small";note.textContent="此处仅为本地运营资料完整度与内部文案复核统计。即使本地资料完整且内部复核完成，Noon 官方类目映射、图片审核、平台合规与商品 QC 仍须以 Seller Lab / Noon 官方结果为准。";box.append(note);
+ }catch(e){box.textContent="读取市场准备度失败："+e.message}
+}
 $("localizedSave").onclick=async()=>{
  const productId=$("localizedProduct").value,message=$("localizedMessage");
  if(!productId){message.textContent="请先选择商品 SKU";return}
