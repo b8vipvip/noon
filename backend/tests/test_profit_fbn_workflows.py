@@ -4053,3 +4053,26 @@ def test_fbn_dispatch_grn_csv_filters_legacy_unallocated_exception_summary_by_sk
     assert next(row for row in filtered_rows
                 if row["row_type"] == "unallocated_exception_summary")[
                     "unallocated_exception_quantity"] == "1"
+
+
+def test_fbn_sku_code_filters_reject_casefold_ambiguous_product_codes(client):
+    upper = make_product(client, "FBN-CASE-AMBIGUOUS")
+    lower = make_product(client, "fbn-case-ambiguous")
+    assert upper["id"] != lower["id"]
+    queue = client.get(
+        "/api/v1/fbn/warehouse-snapshot-exceptions?sku=FBN-CASE-AMBIGUOUS",
+        headers=headers())
+    assert queue.status_code == 409
+    assert queue.json()["detail"]["code"] == "SKU_CODE_AMBIGUOUS"
+
+    snapshot_export = client.get(
+        "/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv?sku=fbn-case-ambiguous",
+        headers=headers())
+    assert snapshot_export.status_code == 409
+    assert snapshot_export.json()["detail"]["code"] == "SKU_CODE_AMBIGUOUS"
+
+    dispatch_export = client.get(
+        "/api/v1/reports/fbn-dispatch-grn-reconciliation.csv?sku=FBN-CASE-AMBIGUOUS",
+        headers=headers())
+    assert dispatch_export.status_code == 409
+    assert dispatch_export.json()["detail"]["code"] == "SKU_CODE_AMBIGUOUS"
