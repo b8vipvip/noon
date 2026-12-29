@@ -298,8 +298,8 @@ An `investigating` or `confirmed` review remains open and is not a completed
 reconciliation. Source warehouse snapshots remain immutable.
 
 Optional filters:
-- `product_id` narrows the queue to a single SKU while retaining snapshot provenance and append-only review history.
-- `GET /api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv` accepts `product_id` as well as `country` and `snapshot_id` for a SKU-scoped audit export. Non-positive IDs return HTTP 422.
+- `product_id` narrows the queue to a single SKU by database ID; `sku` performs an exact case-insensitive match against the operator-facing SKU code. Unknown SKU codes return an empty result. Both retain snapshot provenance and append-only review history.
+- `GET /api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv` accepts `product_id` or exact `sku` in addition to `country` and `snapshot_id` for a SKU-scoped audit export. Non-positive IDs and blank/overlong SKU codes return HTTP 422.
 
 
 ## Procurement-to-GRN reconciliation status
@@ -401,7 +401,7 @@ owned by an individual inbound plan. The endpoint remains read-only.
 
 ### Dispatch-to-GRN reconciliation CSV
 - `GET /api/v1/reports/fbn-dispatch-grn-reconciliation.csv` exports one row per dispatch-batch/SKU reconciliation, with dispatched, short-shipment, lost, damaged, expected-delivery and GRN accepted/rejected/unidentified quantities plus the resulting delta/status.
-- Optional filters: `plan_id`, `country=sa|ae`, and `product_id`. Non-positive IDs return HTTP 422; an unknown plan returns HTTP 404; a country/plan mismatch returns HTTP 422.
+- Optional filters: `plan_id`, `country=sa|ae`, `product_id`, or exact case-insensitive `sku` code. Non-positive IDs and blank/overlong SKU codes return HTTP 422; an unknown plan returns HTTP 404; a country/plan mismatch returns HTTP 422.
 - Legacy one-time handovers are exported at plan/SKU grain. Unallocated exception events are emitted as a separate `unallocated_exception_summary` row; when `product_id` is supplied, that summary is filtered to the same SKU.
 - Batch rows are never combined with aggregate handover rows, preventing duplicate quantity totals. The export is read-only and does not mutate dispatch, inventory, GRN or Noon account data.
 

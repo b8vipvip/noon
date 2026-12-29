@@ -346,8 +346,8 @@ section[id]{scroll-margin-top:22px}
 <select id="fbnQueueStatus"><option value="open">未解决（含调查中）</option><option value="resolved">已解决</option><option value="unreviewed">尚无处理记录</option><option value="reviewed">已有处理记录</option><option value="all">全部异常</option></select>
 <label class="small muted" for="fbnQueueType">异常类型</label>
 <select id="fbnQueueType"><option value="">全部类型</option><option value="on_hand_decreased">现有库存下降</option><option value="reserved_quantity_increased">预留数量增加</option><option value="damaged_quantity_increased">残损数量增加</option><option value="reserved_plus_damaged_exceeds_on_hand">预留与残损超出现有库存</option></select>
-<label class="small muted" for="fbnQueueProductId">SKU 商品 ID</label>
-<input id="fbnQueueProductId" type="number" min="1" step="1" placeholder="全部 SKU" style="max-width:130px">
+<label class="small muted" for="fbnQueueSku">SKU 编码</label>
+<input id="fbnQueueSku" type="text" maxlength="128" placeholder="全部 SKU" style="max-width:170px">
 <button class="secondary" id="fbnQueueRefresh">刷新异常队列</button>
 </div>
 <div id="fbnQueueSummary" class="mini-metrics" style="margin-top:10px" aria-live="polite"></div>
@@ -372,14 +372,14 @@ section[id]{scroll-margin-top:22px}
 <select id="fbnExceptionCountry"><option value="">全部市场</option><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select>
 <label class="small muted" for="fbnExceptionSnapshotId">快照 ID（可选）</label>
 <input id="fbnExceptionSnapshotId" type="number" min="1" step="1" placeholder="全部快照">
-<label class="small muted" for="fbnExceptionProductId">SKU 商品 ID（可选）</label>
-<input id="fbnExceptionProductId" type="number" min="1" step="1" placeholder="全部 SKU">
+<label class="small muted" for="fbnExceptionSku">SKU 编码（可选）</label>
+<input id="fbnExceptionSku" type="text" maxlength="128" placeholder="全部 SKU">
 </div>
 <div class="row" style="margin-top:8px">
 <label class="small muted" for="fbnDispatchExportPlanId">入仓计划 ID（可选）</label>
 <input id="fbnDispatchExportPlanId" type="number" min="1" step="1" placeholder="全部计划" style="max-width:130px">
-<label class="small muted" for="fbnDispatchExportProductId">SKU 商品 ID（可选）</label>
-<input id="fbnDispatchExportProductId" type="number" min="1" step="1" placeholder="全部 SKU" style="max-width:130px">
+<label class="small muted" for="fbnDispatchExportSku">SKU 编码（可选）</label>
+<input id="fbnDispatchExportSku" type="text" maxlength="128" placeholder="全部 SKU" style="max-width:170px">
 </div>
 <div id="reportMsg" class="small muted" style="margin-top:8px">本地 CSV 导出仅读取运营数据，不会更改 Noon 店铺资料。</div>
 <div class="section-head" style="margin-top:18px"><h3>Noon 官方报表导出</h3><button class="secondary" id="loadNoonReportCategories">读取可用报表类别</button></div>
@@ -1388,16 +1388,16 @@ let fbnQueueCursor=null;
 async function loadFbnSnapshotExceptionQueue(reset=true){
   const box=$("fbnQueueItems"),msg=$("fbnQueueMsg"),country=$("fbnQueueCountry").value,
     state=$("fbnQueueStatus").value,type=$("fbnQueueType").value,
-    productRaw=$("fbnQueueProductId").value.trim(),summary=$("fbnQueueSummary"),
+    skuRaw=$("fbnQueueSku").value.trim(),summary=$("fbnQueueSummary"),
     button=$("fbnQueueRefresh"),more=$("fbnQueueLoadMore");
-  if(productRaw&&!/^[1-9]\d*$/.test(productRaw)){
-    msg.textContent="SKU 商品 ID 必须为正整数。";return;
+  if(skuRaw.length>128){
+    msg.textContent="SKU 编码不能超过 128 个字符。";return;
   }
   if(reset){fbnQueueCursor=null;box.replaceChildren();}
   const params=new URLSearchParams({review_status:state,limit:"200"});
   if(country)params.set("country",country);
   if(type)params.set("exception_type",type);
-  if(productRaw)params.set("product_id",productRaw);
+  if(skuRaw)params.set("sku",skuRaw);
   if(!reset&&fbnQueueCursor){
     params.set("cursor_as_of",fbnQueueCursor.snapshot_as_of);
     params.set("cursor_id",String(fbnQueueCursor.snapshot_id));
@@ -1464,7 +1464,7 @@ $("fbnQueueLoadMore").onclick=()=>loadFbnSnapshotExceptionQueue(false);
 $("fbnQueueCountry").onchange=()=>loadFbnSnapshotExceptionQueue(true);
 $("fbnQueueStatus").onchange=()=>loadFbnSnapshotExceptionQueue(true);
 $("fbnQueueType").onchange=()=>loadFbnSnapshotExceptionQueue(true);
-$("fbnQueueProductId").onchange=()=>loadFbnSnapshotExceptionQueue(true);
+$("fbnQueueSku").onchange=()=>loadFbnSnapshotExceptionQueue(true);
 
 function profitPayload(){
   const value=id=>$(id).value.trim();
@@ -1534,30 +1534,29 @@ $("exportFbnSnapshots").onclick=()=>downloadReport("/api/v1/reports/fbn-warehous
 $("exportFbnReturns").onclick=()=>downloadReport("/api/v1/reports/fbn-rejected-returns.csv","noon-fbn-rejected-returns.csv");
 $("exportFbnExceptionReviews").onclick=()=>{
   const country=$("fbnExceptionCountry").value,snapshotRaw=$("fbnExceptionSnapshotId").value.trim(),
-    productRaw=$("fbnExceptionProductId").value.trim();
-  if(snapshotRaw&&!/^[1-9]\d*$/.test(snapshotRaw)){$("reportMsg").textContent="快照 ID 必须为正整数。";return}
-  if(productRaw&&!/^[1-9]\d*$/.test(productRaw)){$("reportMsg").textContent="SKU 商品 ID 必须为正整数。";return}
+    skuRaw=$("fbnExceptionSku").value.trim();
+  if(snapshotRaw&&!/^[1-9]\\d*$/.test(snapshotRaw)){$("reportMsg").textContent="快照 ID 必须为正整数。";return}
+  if(skuRaw.length>128){$("reportMsg").textContent="SKU 编码不能超过 128 个字符。";return}
   const params=new URLSearchParams();
   if(country)params.set("country",country);
   if(snapshotRaw)params.set("snapshot_id",snapshotRaw);
-  if(productRaw)params.set("product_id",productRaw);
+  if(skuRaw)params.set("sku",skuRaw);
   const query=params.toString();
   downloadReport("/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv"+(query?"?"+query:""),
     "noon-fbn-snapshot-exception-reviews.csv");
 };
 $("exportFbnDispatchGrn").onclick=()=>{
   const planRaw=$("fbnDispatchExportPlanId").value.trim(),
-    productRaw=$("fbnDispatchExportProductId").value.trim();
-  if(planRaw&&!/^[1-9]\d*$/.test(planRaw)){$("reportMsg").textContent="入仓计划 ID 必须为正整数。";return}
-  if(productRaw&&!/^[1-9]\d*$/.test(productRaw)){$("reportMsg").textContent="SKU 商品 ID 必须为正整数。";return}
+    skuRaw=$("fbnDispatchExportSku").value.trim();
+  if(planRaw&&!/^[1-9]\\d*$/.test(planRaw)){$("reportMsg").textContent="入仓计划 ID 必须为正整数。";return}
+  if(skuRaw.length>128){$("reportMsg").textContent="SKU 编码不能超过 128 个字符。";return}
   const params=new URLSearchParams();
   if(planRaw)params.set("plan_id",planRaw);
-  if(productRaw)params.set("product_id",productRaw);
+  if(skuRaw)params.set("sku",skuRaw);
   const query=params.toString();
   downloadReport("/api/v1/reports/fbn-dispatch-grn-reconciliation.csv"+(query?"?"+query:""),
     "noon-fbn-dispatch-grn-reconciliation.csv");
 };
-
 $("exportProfitScenarios").onclick=()=>downloadReport("/api/v1/reports/profit-scenarios.csv","noon-profit-scenarios.csv");
 
 let noonReportCategoriesCache=[];

@@ -3896,6 +3896,16 @@ def test_fbn_snapshot_exception_queue_and_audit_export_filter_by_product(client)
     assert items[0]["sku"] == "FBN-SKU-FILTER-A"
     assert items[0]["review_history"][0]["resolution_ref"] == "SKU-FILTER-REVIEW-A"
 
+    by_sku = client.get(
+        f"{queue}?review_status=all&exception_type=on_hand_decreased&sku=FBN-SKU-FILTER-A",
+        headers=headers(),
+    )
+    assert by_sku.status_code == 200, by_sku.text
+    assert len(by_sku.json()["items"]) == 1
+    assert by_sku.json()["items"][0]["product_id"] == product_a["id"]
+    assert client.get(f"{queue}?sku=missing-sku", headers=headers()).json()["items"] == []
+    assert client.get(f"{queue}?sku=%20", headers=headers()).status_code == 422
+
     export = client.get(
         f"/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv?product_id={product_a['id']}",
         headers=headers(),
@@ -3905,6 +3915,15 @@ def test_fbn_snapshot_exception_queue_and_audit_export_filter_by_product(client)
     assert len(rows) == 1
     assert rows[0]["sku"] == "FBN-SKU-FILTER-A"
     assert rows[0]["resolution_ref"] == "SKU-FILTER-REVIEW-A"
+
+    sku_export = client.get(
+        "/api/v1/reports/fbn-warehouse-snapshot-exception-reviews.csv?sku=FBN-SKU-FILTER-A",
+        headers=headers(),
+    )
+    assert sku_export.status_code == 200, sku_export.text
+    sku_rows = list(csv.DictReader(io.StringIO(sku_export.content.decode("utf-8-sig"))))
+    assert len(sku_rows) == 1
+    assert sku_rows[0]["sku"] == "FBN-SKU-FILTER-A"
 
     assert client.get(f"{queue}?product_id=0", headers=headers()).status_code == 422
     assert client.get(
@@ -3979,6 +3998,14 @@ def test_fbn_dispatch_grn_reconciliation_csv_exports_batch_sku_rows_and_filters(
     filtered_rows = list(csv.DictReader(io.StringIO(filtered.content.decode("utf-8-sig"))))
     assert len(filtered_rows) == 1
     assert filtered_rows[0]["sku"] == "FBN-DISPATCH-CSV-A"
+    sku_filtered = client.get(
+        f"{url}?plan_id={plan['id']}&sku=FBN-DISPATCH-CSV-A", headers=headers())
+    assert sku_filtered.status_code == 200, sku_filtered.text
+    sku_rows = list(csv.DictReader(io.StringIO(sku_filtered.content.decode("utf-8-sig"))))
+    assert len(sku_rows) == 1
+    assert sku_rows[0]["sku"] == "FBN-DISPATCH-CSV-A"
+    assert client.get(f"{url}?sku=missing-sku", headers=headers()).status_code == 200
+    assert client.get(f"{url}?sku=%20", headers=headers()).status_code == 422
     assert client.get(f"{url}?product_id=0", headers=headers()).status_code == 422
     assert client.get(f"{url}?plan_id=999999", headers=headers()).status_code == 404
     assert client.get(f"{url}?country=uk", headers=headers()).status_code == 422
