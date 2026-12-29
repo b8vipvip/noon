@@ -5,7 +5,7 @@ import pytest
 from decimal import Decimal
 from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -2398,6 +2398,9 @@ def test_procurement_grn_trace_flags_legacy_under_and_over_accounted_rows():
                     plan_id=plan.id, product_id=product.id, quantity=3
                 ))
             db.flush()
+            # Simulate legacy/corrupted warehouse records that bypassed the
+            # database CHECK constraint; normal writes must continue enforcing it.
+            db.execute(text("PRAGMA ignore_check_constraints=ON"))
             db.add_all([
                 FbnGrnReconciliationLine(
                     plan_id=plan.id, product_id=products[0].id, planned_quantity=3,
