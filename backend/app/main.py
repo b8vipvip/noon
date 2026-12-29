@@ -2715,6 +2715,15 @@ def _fbn_procurement_source_rows(db: Session, rows: list[FbnInboundPlanProcureme
         order = db.get(PurchaseOrder, row.purchase_order_id)
         po_line = db.get(PurchaseOrderLine, row.purchase_order_line_id)
         supplier = db.get(Supplier, order.supplier_id) if order else None
+        cost_allocations = db.execute(
+            select(PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine)
+            .join(PurchaseOrderLandedCostLine,
+                  PurchaseOrderLandedCostLine.allocation_id == PurchaseOrderLandedCostAllocation.id)
+            .where(PurchaseOrderLandedCostAllocation.purchase_order_id == row.purchase_order_id,
+                   PurchaseOrderLandedCostLine.purchase_order_line_id == row.purchase_order_line_id)
+            .order_by(PurchaseOrderLandedCostAllocation.created_at,
+                      PurchaseOrderLandedCostAllocation.id)
+        ).all()
         result.append({
             "id": row.id, "source_ref": row.source_ref,
             "inbound_plan_line_id": row.plan_line_id,
@@ -2729,7 +2738,24 @@ def _fbn_procurement_source_rows(db: Session, rows: list[FbnInboundPlanProcureme
             "landed_costed_quantity": po_line.landed_costed_quantity if po_line else None,
             "unlanded_received_quantity": (
                 po_line.received_quantity - po_line.landed_costed_quantity if po_line else None
-            ), "created_at": row.created_at
+            ),
+            # These are immutable PO-line allocations. They are exposed as source
+            # evidence, not attributed to this FBN batch: a PO line may feed
+            # multiple FBN plans and allocations are not batch-specific.
+            "landed_cost_allocation_scope": "purchase_order_line",
+            "landed_cost_allocations": [{
+                "allocation_ref": allocation.allocation_ref,
+                "currency": allocation.currency,
+                "allocation_basis": allocation.allocation_basis,
+                "quantity": allocation_line.quantity,
+                "purchase_unit_cost": str(allocation_line.purchase_unit_cost),
+                "allocated_shipping": str(allocation_line.allocated_shipping),
+                "allocated_customs": str(allocation_line.allocated_customs),
+                "allocated_handling": str(allocation_line.allocated_handling),
+                "landed_total": str(allocation_line.landed_total),
+                "landed_unit_cost": str(allocation_line.landed_unit_cost),
+            } for allocation, allocation_line in cost_allocations],
+            "created_at": row.created_at
         })
     return result
 
