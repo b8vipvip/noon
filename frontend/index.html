@@ -795,10 +795,29 @@ async function loadGrnReconciliation(){
   const id=Number($("grnPlanSelect").value),form=$("grnReconciliationForm"),summary=$("grnPlanSummary"),result=$("grnReconciliationResult"),submit=$("grnSubmit"),msg=$("grnMsg");
   form.replaceChildren();result.replaceChildren();submit.hidden=true;msg.textContent="";
   if(!Number.isInteger(id)||id<1){summary.textContent="请选择一个入仓批次。";return}
-  summary.textContent="正在读取入仓计划与 GRN 记录…";
+  summary.textContent="正在读取入仓计划与 GRN 批次记录…";
   try{
-    const [plan,grn]=await Promise.all([api("/api/v1/fbn/inbound-plans/"+id),api("/api/v1/fbn/inbound-plans/"+id+"/grn-reconciliation")]);
+    const [plan,grn,batchStatus]=await Promise.all([
+      api("/api/v1/fbn/inbound-plans/"+id),
+      api("/api/v1/fbn/inbound-plans/"+id+"/grn-reconciliation"),
+      api("/api/v1/fbn/inbound-plans/"+id+"/grn-batches")
+    ]);
     summary.textContent=plan.plan_no+" · "+plan.country.toUpperCase()+" · "+plan.status+" · ASN "+(plan.seller_lab_asn_ref||"未登记");
+    const renderBatchHistory=()=>{
+      if(!batchStatus.batches.length)return;
+      const history=document.createElement("div");history.className="small muted";
+      const heading=document.createElement("strong");heading.textContent="分批 GRN 历史（"+batchStatus.batches.length+" 批）";history.append(heading);
+      for(const batch of batchStatus.batches){
+        const entry=document.createElement("div");
+        entry.textContent=batch.batch_ref+" · "+new Date(batch.created_at).toLocaleString()+" · "+
+          batch.lines.map(line=>{
+            const sku=plan.lines.find(item=>item.product_id===line.product_id)?.sku||("商品 #"+line.product_id);
+            return sku+"：接收 "+line.accepted_quantity+" / 拒收 "+line.rejected_quantity+" / 未识别 "+line.unidentified_quantity;
+          }).join("；");
+        history.append(entry);
+      }
+      result.append(history);
+    };
     if(grn.lines.length){
       const totals=grn.totals||{};
       const grid=document.createElement("div");grid.className="grn-summary-grid";
@@ -809,7 +828,8 @@ async function loadGrnReconciliation(){
         cell.append(small,strong);grid.append(cell);
       }
       result.append(grid);
-      const title=document.createElement("div");title.className="small muted";title.textContent=grn.complete?"GRN 明细已登记（原始提交只读）":"GRN 明细记录不完整，请人工核查后再继续";result.append(title);
+      const title=document.createElement("div");title.className="small muted";title.textContent=grn.complete?"GRN 明细已登记（原始提交只读；分批记录不可覆盖）":"GRN 明细记录不完整，请人工核查后再继续";result.append(title);
+      renderBatchHistory();
       for(const line of grn.lines){
         const row=document.createElement("div");row.className="task";
         const label=document.createElement("strong");label.textContent=(plan.lines.find(item=>item.product_id===line.product_id)?.sku||("商品 #"+line.product_id))+" · 计划 "+line.planned_quantity;
@@ -852,13 +872,26 @@ async function loadGrnReconciliation(){
       return;
     }
     if(plan.status!=="receiving"){msg.textContent="该批次尚未进入 receiving，或尚不允许登记 GRN。";return}
-    const heading=document.createElement("div");heading.className="small muted";heading.textContent="逐 SKU 填写仓库实际收货数量；系统不会预填接收数量。";form.append(heading);
+    const totals=batchStatus.totals||{};
+    const grid=document.createElement("div");grid.className="grn-summary-grid";
+    for(const [label,value] of [["计划数量",totals.planned],["已登记",totals.accounted],["剩余待登记",totals.remaining]]){
+      const cell=document.createElement("div");cell.className="grn-summary-cell";
+      const small=document.createElement("small");small.textContent=label;
+      const strong=document.createElement("strong");strong.textContent=String(value??0);
+      cell.append(small,strong);result.append(grid);grid.append(cell);
+    }
+    result.append(grid);renderBatchHistory();
+    const heading=document.createElement("div");heading.className="small muted";heading.textContent="分批登记仓库实际接收、拒收及未识别数量；每次只填本批数量，累计达到计划数量后自动生成只读 GRN 汇总。";form.append(heading);
+    const batchRef=document.createElement("input");batchRef.placeholder="本次 GRN 批次编号（必填）";batchRef.maxLength=96;batchRef.dataset.grnBatchRef="true";form.append(batchRef);
     for(const line of plan.lines){
-      const row=document.createElement("div");row.className="grn-line-editor";row.dataset.productId=String(line.product_id);
-      const name=document.createElement("div");name.className="grn-line-name";name.textContent=line.sku+" · 计划 "+line.quantity;row.append(name);
-      for(const [key,label] of [["accepted","接收"],["rejected","拒收"],["unidentified","未识别"]]){
+      const progress=batchStatus.lines.find(item=>item.product_id===line.product_id);
+      const remaining=progress?progress.remaining_quantity:line.quantity;
+      if(remaining<=0)continue;
+      const row=document.createElement("div");row.className="grn-line-editor";row.dataset.productId=String(line.product_id);row.dataset.remainingQuantity=String(remaining);
+      const name=document.createElement("div");name.className="grn-line-name";name.textContent=line.sku+" · 剩余可登记 "+remaining;row.append(name);
+      for(const [key,label] of [["accepted","本批接收"],["rejected","本批拒收"],["unidentified","本批未识别"]]){
         const wrap=document.createElement("div");const caption=document.createElement("label");caption.className="small muted";caption.textContent=label;
-        const input=document.createElement("input");input.type="number";input.min="0";input.max=String(line.quantity);input.step="1";input.placeholder="数量";input.dataset.grnField=key;wrap.append(caption,input);row.append(wrap);
+        const input=document.createElement("input");input.type="number";input.min="0";input.max=String(remaining);input.step="1";input.placeholder="数量";input.dataset.grnField=key;wrap.append(caption,input);row.append(wrap);
       }
       const noteWrap=document.createElement("div");const noteLabel=document.createElement("label");noteLabel.className="small muted";noteLabel.textContent="备注";const note=document.createElement("input");note.maxLength=500;note.placeholder="可选";note.dataset.grnField="notes";noteWrap.append(noteLabel,note);row.append(noteWrap);
       form.append(row);
@@ -869,18 +902,24 @@ async function loadGrnReconciliation(){
 $("grnLoad").onclick=loadGrnReconciliation;
 $("grnPlanSelect").addEventListener("change",loadGrnReconciliation);
 $("grnSubmit").onclick=async()=>{
-  const id=Number($("grnPlanSelect").value),msg=$("grnMsg"),rows=[...$("grnReconciliationForm").querySelectorAll(".grn-line-editor")];
-  if(!Number.isInteger(id)||id<1||!rows.length){msg.textContent="请先加载处于 receiving 状态的入仓计划。";return}
+  const id=Number($("grnPlanSelect").value),msg=$("grnMsg"),form=$("grnReconciliationForm"),rows=[...form.querySelectorAll(".grn-line-editor")];
+  const batchRef=form.querySelector('[data-grn-batch-ref="true"]')?.value.trim()||"";
+  if(!Number.isInteger(id)||id<1||!rows.length){msg.textContent="请先加载处于 receiving 状态且仍有待登记数量的入仓计划。";return}
+  if(!/^[A-Za-z0-9._-]{3,96}$/.test(batchRef)){msg.textContent="请填写 3–96 位有效 GRN 批次编号。";return}
   const lines=[];
   for(const row of rows){
     const get=key=>row.querySelector('[data-grn-field="'+key+'"]').value.trim();
-    const accepted=Number(get("accepted")),rejected=Number(get("rejected")),unidentified=Number(get("unidentified"));
-    const planned=Number(row.querySelector(".grn-line-name").textContent.match(/计划 (\d+)/)?.[1]);
-    if([accepted,rejected,unidentified,planned].some(n=>!Number.isInteger(n)||n<0)||accepted+rejected+unidentified!==planned){msg.textContent="每个 SKU 的接收、拒收、未识别数量之和必须等于计划数量。";return}
-    lines.push({product_id:Number(row.dataset.productId),accepted_quantity:accepted,rejected_quantity:rejected,unidentified_quantity:unidentified,notes:get("notes")||null});
+    const accepted=get("accepted")===""?0:Number(get("accepted"));
+    const rejected=get("rejected")===""?0:Number(get("rejected"));
+    const unidentified=get("unidentified")===""?0:Number(get("unidentified"));
+    const remaining=Number(row.dataset.remainingQuantity);
+    const accounted=accepted+rejected+unidentified;
+    if([accepted,rejected,unidentified,remaining].some(n=>!Number.isInteger(n)||n<0)||accounted>remaining){msg.textContent="每个 SKU 本批登记数量不能超过剩余待登记数量。";return}
+    if(accounted>0)lines.push({product_id:Number(row.dataset.productId),accepted_quantity:accepted,rejected_quantity:rejected,unidentified_quantity:unidentified,notes:get("notes")||null});
   }
-  msg.textContent="正在登记不可覆盖的 GRN 原始对账…";
-  try{await api("/api/v1/fbn/inbound-plans/"+id+"/grn-reconciliation",{method:"POST",body:JSON.stringify({lines})});msg.textContent="GRN 对账已登记；请核对差异，完成未识别数量处理后再推进批次状态。";await loadGrnReconciliation();await loadAdvanced()}
+  if(!lines.length){msg.textContent="请至少填写一个 SKU 的本批接收、拒收或未识别数量。";return}
+  msg.textContent="正在追加不可覆盖的 GRN 批次…";
+  try{const result=await api("/api/v1/fbn/inbound-plans/"+id+"/grn-batches",{method:"POST",body:JSON.stringify({batch_ref:batchRef,lines})});msg.textContent=result.complete?"GRN 批次已登记，累计数量已完整，可核对后完成状态转换。":"GRN 批次已追加；仍有 "+result.totals.remaining+" 件待登记。";await loadGrnReconciliation();await loadAdvanced()}
   catch(e){msg.textContent="登记失败："+e.message}
 };
 const snapshotExceptionLabels={
