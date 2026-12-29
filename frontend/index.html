@@ -1507,8 +1507,8 @@ $("exportFbnExceptionReviews").onclick=()=>{
 $("exportFbnDispatchGrn").onclick=()=>{
   const planRaw=$("fbnDispatchExportPlanId").value.trim(),
     productRaw=$("fbnDispatchExportProductId").value.trim();
-  if(planRaw&&!/^[1-9]\\d*$/.test(planRaw)){$("reportMsg").textContent="入仓计划 ID 必须为正整数。";return}
-  if(productRaw&&!/^[1-9]\\d*$/.test(productRaw)){$("reportMsg").textContent="SKU 商品 ID 必须为正整数。";return}
+  if(planRaw&&!/^[1-9]\d*$/.test(planRaw)){$("reportMsg").textContent="入仓计划 ID 必须为正整数。";return}
+  if(productRaw&&!/^[1-9]\d*$/.test(productRaw)){$("reportMsg").textContent="SKU 商品 ID 必须为正整数。";return}
   const params=new URLSearchParams();
   if(planRaw)params.set("plan_id",planRaw);
   if(productRaw)params.set("product_id",productRaw);
