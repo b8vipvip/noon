@@ -2773,3 +2773,120 @@ def test_fbn_dispatch_handover_requires_created_asn_and_timezone(client):
         f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-handover",
         headers=headers(), json=naive)
     assert rejected.status_code == 422
+
+
+def test_fbn_dispatch_exceptions_are_append_only_idempotent_and_bounded_by_handover(client):
+    product = make_product(client, "FBN-CARRIER-EXCEPTION")
+    _seed_fbn_inventory(client, product["id"], 4, "FBN-CARRIER-EXCEPTION-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-CARRIER-EXCEPTION-001",
+        "lines": [{"product_id": product["id"], "quantity": 4}],
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    payload = {
+        "exception_ref": "CARRIER-SHORT-001",
+        "product_id": product["id"],
+        "exception_type": "short_shipment",
+        "quantity": 2,
+        "occurred_at": "2026-12-29T12:00:00+08:00",
+        "evidence_ref": "carrier/case-short-001.pdf",
+        "notes": "Two units not present at delivery"
+    }
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json=payload)
+    assert first.status_code == 201, first.text
+    replay = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json=payload)
+    assert replay.status_code == 200
+    assert replay.json()["already_recorded"] is True
+    conflict = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={**payload, "quantity": 1})
+    assert conflict.status_code == 409
+    excessive = {**payload, "exception_ref": "CARRIER-SHORT-002", "quantity": 3}
+    rejected = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json=excessive)
+    assert rejected.status_code == 409
+    listing = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers())
+    assert listing.status_code == 200
+    assert len(listing.json()["items"]) == 1
+    assert listing.json()["unit_exception_quantity"] == 2
+    assert listing.json()["inventory_mutated"] is False
+    reconciliation = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-reconciliation",
+        headers=headers()).json()
+    assert reconciliation["lines"][0]["expected_delivery_after_exceptions"] == 2
+    assert reconciliation["lines"][0]["status"] == "awaiting_grn"
+    inventory = client.get("/api/v1/inventory/movements", headers=headers(),
+        params={"product_id": product["id"]}).json()
+    assert sum(row["quantity_delta"] for row in inventory["items"]) == 0
+
+
+def test_fbn_dispatch_exception_requires_handover_and_valid_sku(client):
+    product = make_product(client, "FBN-CARRIER-EXCEPTION-GATE")
+    _seed_fbn_inventory(client, product["id"], 2, "FBN-CARRIER-EXCEPTION-GATE-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-CARRIER-EXCEPTION-GATE-001",
+        "lines": [{"product_id": product["id"], "quantity": 2}],
+    }).json()
+    payload = {
+        "exception_ref": "CARRIER-EXCEPTION-GATE-001",
+        "product_id": product["id"], "exception_type": "lost_in_transit",
+        "quantity": 1, "occurred_at": "2026-12-29T12:00:00+08:00",
+        "evidence_ref": "carrier/loss.pdf"
+    }
+    before_handover = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json=payload)
+    assert before_handover.status_code == 409
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    outside_manifest = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={**payload, "product_id": product["id"] + 99999})
+    assert outside_manifest.status_code == 422
+
+
+def test_fbn_delivery_delay_is_zero_quantity_and_grn_variance_is_per_sku(client):
+    product = make_product(client, "FBN-CARRIER-DELAY")
+    _seed_fbn_inventory(client, product["id"], 3, "FBN-CARRIER-DELAY-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-CARRIER-DELAY-001",
+        "lines": [{"product_id": product["id"], "quantity": 3}],
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    payload = {
+        "exception_ref": "CARRIER-DELAY-001", "product_id": product["id"],
+        "exception_type": "delivery_delay", "quantity": 0,
+        "occurred_at": "2026-12-29T12:00:00+08:00",
+        "evidence_ref": "carrier/delay-update.pdf"
+    }
+    delayed = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json=payload)
+    assert delayed.status_code == 201, delayed.text
+    damaged = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={
+            **payload, "exception_ref": "CARRIER-DAMAGE-001",
+            "exception_type": "damaged_in_transit", "quantity": 1,
+            "evidence_ref": "carrier/damage-report.pdf"
+        })
+    assert damaged.status_code == 201, damaged.text
+    invalid = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+        headers=headers(), json={**payload, "exception_ref": "CARRIER-DELAY-INVALID", "quantity": 1})
+    assert invalid.status_code == 422
+    grn = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-reconciliation",
+        headers=headers(), json={"lines": [{
+            "product_id": product["id"], "accepted_quantity": 2,
+            "rejected_quantity": 1, "unidentified_quantity": 0
+        }]})
+    assert grn.status_code == 201, grn.text
+    reconciliation = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-reconciliation",
+        headers=headers()).json()
+    assert reconciliation["lines"][0]["grn_accounted_quantity"] == 3
+    assert reconciliation["lines"][0]["reported_exception_quantity"] == 1
+    assert reconciliation["lines"][0]["reported_damaged_quantity"] == 1
+    assert reconciliation["lines"][0]["reported_short_or_lost_quantity"] == 0
+    # Damage may still be delivered and recorded as rejected in the GRN;
+    # it must not be treated as a missing shipment.
+    assert reconciliation["lines"][0]["expected_delivery_after_exceptions"] == 3
+    assert reconciliation["lines"][0]["grn_vs_expected_delivery_delta"] == 0
+    assert reconciliation["lines"][0]["status"] == "matched"

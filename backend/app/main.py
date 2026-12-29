@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnDispatchHandover, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 
 
@@ -1901,6 +1901,33 @@ class FbnDispatchHandoverCreate(BaseModel):
         return value
 
 
+class FbnDispatchExceptionCreate(BaseModel):
+    exception_ref: str = Field(min_length=3, max_length=96, pattern=r"^[A-Za-z0-9._-]+$")
+    product_id: int = Field(gt=0)
+    exception_type: str = Field(pattern=r"^(short_shipment|damaged_in_transit|lost_in_transit|delivery_delay)$")
+    quantity: int = Field(ge=0, le=100000)
+    occurred_at: datetime
+    evidence_ref: str = Field(min_length=3, max_length=500)
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("occurred_at")
+    @classmethod
+    def require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("occurred_at 必须包含时区")
+        return value
+
+    @field_validator("quantity")
+    @classmethod
+    def quantity_matches_exception_type(cls, value: int, info):
+        kind = info.data.get("exception_type")
+        if kind == "delivery_delay" and value != 0:
+            raise ValueError("delivery_delay 的数量必须为 0")
+        if kind in {"short_shipment", "damaged_in_transit", "lost_in_transit"} and value <= 0:
+            raise ValueError("数量类物流异常必须填写正数")
+        return value
+
+
 class FbnGrnLineInput(BaseModel):
     product_id: int = Field(gt=0)
     accepted_quantity: int = Field(ge=0, le=100000)
@@ -3288,6 +3315,177 @@ def get_fbn_dispatch_handover(plan_id: int, db: Session = Depends(get_db)):
     return _fbn_dispatch_handover_dict(db, record) if record else {
         "plan_id": plan_id, "recorded": False,
         "data_boundary": "No local dispatch handover evidence has been recorded"
+    }
+
+
+@app.post("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-exceptions", status_code=201,
+          dependencies=[Depends(require_admin)])
+def create_fbn_dispatch_exception(plan_id: int, body: FbnDispatchExceptionCreate,
+                                  response: Response, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    handover = db.scalar(select(FbnDispatchHandover).where(
+        FbnDispatchHandover.plan_id == plan_id).with_for_update())
+    if handover is None or plan.status not in {"handed_over", "receiving", "grn_completed"}:
+        raise HTTPException(status_code=409, detail="必须先完成承运交接，才能登记运输异常")
+    canonical = json.dumps({
+        "exception_ref": body.exception_ref,
+        "product_id": body.product_id,
+        "exception_type": body.exception_type,
+        "quantity": body.quantity,
+        "occurred_at": body.occurred_at.isoformat(),
+        "evidence_ref": body.evidence_ref.strip(),
+        "notes": body.notes.strip() if body.notes else None,
+    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    existing = db.scalar(select(FbnDispatchExceptionEvent).where(
+        FbnDispatchExceptionEvent.plan_id == plan_id,
+        FbnDispatchExceptionEvent.exception_ref == body.exception_ref))
+    if existing is not None:
+        if existing.payload_json != canonical:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_DISPATCH_EXCEPTION_CONFLICT",
+                "message": "同一异常编号已登记不同内容，原始记录不可覆盖"
+            })
+        response.status_code = 200
+        return {**_fbn_dispatch_exception_dict(existing), "already_recorded": True}
+    manifest = json.loads(handover.manifest_json)
+    manifest_line = next((row for row in manifest if row["product_id"] == body.product_id), None)
+    if manifest_line is None:
+        raise HTTPException(status_code=422, detail="异常商品不属于该次承运交接清单")
+    if body.exception_type != "delivery_delay":
+        recorded_units = db.scalar(select(func.coalesce(
+            func.sum(FbnDispatchExceptionEvent.quantity), 0)).where(
+                FbnDispatchExceptionEvent.plan_id == plan_id,
+                FbnDispatchExceptionEvent.product_id == body.product_id,
+                FbnDispatchExceptionEvent.exception_type.in_(
+                    ["short_shipment", "damaged_in_transit", "lost_in_transit"]))) or 0
+        if recorded_units + body.quantity > int(manifest_line["handover_quantity"]):
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_DISPATCH_EXCEPTION_QUANTITY_EXCEEDED",
+                "message": "累计运输异常数量不能超过该 SKU 的实际交接数量",
+                "handover_quantity": manifest_line["handover_quantity"],
+                "already_reported_quantity": recorded_units,
+                "requested_quantity": body.quantity
+            })
+    product = db.get(Product, body.product_id)
+    record = FbnDispatchExceptionEvent(
+        plan_id=plan_id, product_id=body.product_id,
+        exception_ref=body.exception_ref, exception_type=body.exception_type,
+        quantity=body.quantity, occurred_at=body.occurred_at.isoformat(),
+        evidence_ref=body.evidence_ref.strip(), payload_json=canonical,
+        notes=body.notes.strip() if body.notes else None)
+    db.add(record)
+    audit(db, None, "fbn.dispatch_exception.recorded", plan.status, plan.status, {
+        "plan_id": plan_id, "plan_no": plan.plan_no,
+        "exception_ref": body.exception_ref, "product_id": body.product_id,
+        "sku": product.sku if product else None,
+        "exception_type": body.exception_type, "quantity": body.quantity,
+        "evidence_ref": body.evidence_ref.strip()
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = db.scalar(select(FbnDispatchExceptionEvent).where(
+            FbnDispatchExceptionEvent.plan_id == plan_id,
+            FbnDispatchExceptionEvent.exception_ref == body.exception_ref))
+        if winner is None or winner.payload_json != canonical:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_DISPATCH_EXCEPTION_CONFLICT",
+                "message": "并发异常登记与已有记录冲突；未覆盖原始记录"
+            })
+        response.status_code = 200
+        return {**_fbn_dispatch_exception_dict(winner), "already_recorded": True}
+    return {**_fbn_dispatch_exception_dict(record), "already_recorded": False}
+
+
+def _fbn_dispatch_exception_dict(record: FbnDispatchExceptionEvent) -> dict[str, Any]:
+    return {
+        "id": record.id, "plan_id": record.plan_id,
+        "product_id": record.product_id, "exception_ref": record.exception_ref,
+        "exception_type": record.exception_type, "quantity": record.quantity,
+        "occurred_at": record.occurred_at, "evidence_ref": record.evidence_ref,
+        "notes": record.notes, "created_at": record.created_at,
+        "data_boundary": "LOCALLY_RECORDED_CARRIER_EXCEPTION; not independently verified"
+    }
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-exceptions",
+         dependencies=[Depends(require_admin)])
+def list_fbn_dispatch_exceptions(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    rows = db.scalars(select(FbnDispatchExceptionEvent).where(
+        FbnDispatchExceptionEvent.plan_id == plan_id).order_by(
+            FbnDispatchExceptionEvent.created_at, FbnDispatchExceptionEvent.id)).all()
+    return {
+        "plan_id": plan_id, "plan_no": plan.plan_no,
+        "items": [_fbn_dispatch_exception_dict(row) for row in rows],
+        "unit_exception_quantity": sum(row.quantity for row in rows
+            if row.exception_type in {"short_shipment", "damaged_in_transit", "lost_in_transit"}),
+        "delivery_delay_events": sum(1 for row in rows if row.exception_type == "delivery_delay"),
+        "append_only": True,
+        "inventory_mutated": False,
+        "data_boundary": "Events are operator-entered evidence references; no carrier verification or automatic stock adjustment"
+    }
+
+
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-reconciliation",
+         dependencies=[Depends(require_admin)])
+def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(FbnInboundPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
+    handover = db.scalar(select(FbnDispatchHandover).where(
+        FbnDispatchHandover.plan_id == plan_id))
+    if handover is None:
+        return {"plan_id": plan_id, "recorded": False, "status": "awaiting_handover"}
+    manifest = json.loads(handover.manifest_json)
+    exceptions = db.scalars(select(FbnDispatchExceptionEvent).where(
+        FbnDispatchExceptionEvent.plan_id == plan_id)).all()
+    short_or_lost_by_product: dict[int, int] = {}
+    damaged_by_product: dict[int, int] = {}
+    for row in exceptions:
+        if row.exception_type in {"short_shipment", "lost_in_transit"}:
+            short_or_lost_by_product[row.product_id] = short_or_lost_by_product.get(row.product_id, 0) + row.quantity
+        elif row.exception_type == "damaged_in_transit":
+            # Damage does not prove non-delivery: damaged units may still be
+            # included in GRN as rejected or unidentified. Keep it visible,
+            # but do not subtract it from the expected delivered quantity.
+            damaged_by_product[row.product_id] = damaged_by_product.get(row.product_id, 0) + row.quantity
+    grn_rows = db.scalars(select(FbnGrnReconciliationLine).where(
+        FbnGrnReconciliationLine.plan_id == plan_id)).all()
+    grn_by_product = {row.product_id: row for row in grn_rows}
+    lines = []
+    for item in manifest:
+        product_id = int(item["product_id"])
+        short_or_lost_units = short_or_lost_by_product.get(product_id, 0)
+        damaged_units = damaged_by_product.get(product_id, 0)
+        expected_after_exceptions = int(item["handover_quantity"]) - short_or_lost_units
+        grn = grn_by_product.get(product_id)
+        accounted = (grn.accepted_quantity + grn.rejected_quantity + grn.unidentified_quantity) if grn else None
+        delta = accounted - expected_after_exceptions if accounted is not None else None
+        lines.append({
+            **item,
+            "reported_exception_quantity": short_or_lost_units + damaged_units,
+            "reported_short_or_lost_quantity": short_or_lost_units,
+            "reported_damaged_quantity": damaged_units,
+            "expected_delivery_after_exceptions": expected_after_exceptions,
+            "grn_accounted_quantity": accounted,
+            "grn_vs_expected_delivery_delta": delta,
+            "status": "awaiting_grn" if accounted is None else ("matched" if delta == 0 else "variance")
+        })
+    return {
+        "plan_id": plan_id, "plan_no": plan.plan_no, "status": plan.status,
+        "handover_ref": handover.handover_ref, "carrier_name": handover.carrier_name,
+        "tracking_number": handover.tracking_number, "manifest": manifest,
+        "exception_event_count": len(exceptions),
+        "reported_exception_quantity": sum(short_or_lost_by_product.values()) + sum(damaged_by_product.values()),
+        "lines": lines,
+        "inventory_mutated": False,
+        "data_boundary": "Comparison of locally recorded carrier exceptions against GRN; discrepancies require manual evidence review and do not automatically change stock or GRN"
     }
 
 

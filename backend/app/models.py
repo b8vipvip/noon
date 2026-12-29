@@ -236,6 +236,26 @@ class FbnDispatchHandover(Base):
     __table_args__ = (UniqueConstraint("plan_id", "handover_ref", name="uq_fbn_dispatch_handover_ref"),)
 
 
+class FbnDispatchExceptionEvent(Base):
+    __tablename__ = "fbn_dispatch_exception_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    exception_ref: Mapped[str] = mapped_column(String(96), nullable=False)
+    exception_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    occurred_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    evidence_ref: Mapped[str] = mapped_column(String(500), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        UniqueConstraint("plan_id", "exception_ref", name="uq_fbn_dispatch_exception_ref"),
+        CheckConstraint("quantity >= 0"),
+        CheckConstraint("exception_type IN ('short_shipment', 'damaged_in_transit', 'lost_in_transit', 'delivery_delay')"),
+    )
+
+
 class FbnInboundPlanProcurementSource(Base):
     __tablename__ = "fbn_inbound_plan_procurement_sources"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
