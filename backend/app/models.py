@@ -133,6 +133,30 @@ class ProductLocalizedContent(Base):
     )
 
 
+class ProductImageAsset(Base):
+    """Manually registered product image URL; this service does not fetch remote URLs."""
+    __tablename__ = "product_image_assets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    asset_ref: Mapped[str] = mapped_column(String(96), nullable=False)
+    image_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    alt_text: Mapped[str] = mapped_column(String(300), nullable=False)
+    country: Mapped[str] = mapped_column(String(3), nullable=False, default="all")
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="gallery")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("product_id", "asset_ref", name="uq_product_image_asset_ref"),
+        CheckConstraint("country IN ('all', 'sa', 'ae')"),
+        CheckConstraint("role IN ('primary', 'gallery')"),
+        CheckConstraint("status IN ('active', 'inactive')"),
+        CheckConstraint("sort_order >= 0"),
+    )
+
+
 class PurchaseOrder(Base):
     __tablename__ = "purchase_orders"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
