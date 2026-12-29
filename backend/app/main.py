@@ -3535,7 +3535,7 @@ def create_fbn_grn_batch(plan_id: int, body: FbnGrnBatchCreate,
                 raise HTTPException(status_code=409, detail={
                     "code": "FBN_GRN_DISPATCH_BATCH_QUANTITY_EXCEEDED",
                     "dispatch_batch_ref": body.dispatch_batch_ref,
-                    "product_id": flagged_product_id,
+                    "product_id": product_id,
                     "dispatched_quantity": dispatch_line_limits[product_id],
                     "already_received_for_dispatch_batch": dispatch_cumulative[product_id],
                     "requested": batch_requested,
