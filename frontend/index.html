@@ -717,13 +717,23 @@ renderMiniMetrics($("fbnStatusSummary"),[
           tracePanel.append(statusGrid);
           const dispatchTitle=document.createElement("strong");dispatchTitle.textContent="承运交接与 GRN 差异核对";
           const dispatchNote=document.createElement("div");dispatchNote.className="small muted";
-          dispatchNote.textContent=dispatch.recorded===false?"尚未登记承运交接凭证。":"承运商 "+(dispatch.carrier_name||"未知")+" · 运单 "+(dispatch.tracking_number||"未知")+" · 数量类异常 "+(dispatch.reported_exception_quantity||0)+" 件 · 异常事件 "+(dispatch.exception_event_count||0)+" 条";
+          dispatchNote.textContent=dispatch.recorded===false?"尚未登记承运交接凭证。":dispatch.handover_complete===false?"分批交接进度 · 已登记 "+(dispatch.batch_reconciliation||[]).length+" 批 · 未关联异常 "+(dispatch.unallocated_exception_quantity||0)+" 件":"承运商 "+(dispatch.carrier_name||"多承运商/未知")+" · 运单 "+(dispatch.tracking_number||"多批次")+" · 数量类异常 "+(dispatch.reported_exception_quantity||0)+" 件 · 异常事件 "+(dispatch.exception_event_count||0)+" 条";
           tracePanel.append(dispatchTitle,dispatchNote);
           const dispatchTypes={short_shipment:"运输短少",damaged_in_transit:"运输损坏",lost_in_transit:"运输丢失",delivery_delay:"运输延误"};
           for(const event of exceptions.items||[]){
             const item=document.createElement("div");item.className="small muted";
             item.textContent=(dispatchTypes[event.exception_type]||event.exception_type)+" · "+(event.quantity||0)+" 件 · "+event.exception_ref+" · 凭证 "+event.evidence_ref+" · "+(event.notes||"无备注");
             tracePanel.append(item);
+          }
+          for(const batch of dispatch.batch_reconciliation||[]){
+            const batchTitle=document.createElement("div");batchTitle.className="small";
+            const batchStrong=document.createElement("strong");batchStrong.textContent="交接批次 "+batch.batch_ref+" · "+batch.carrier_name+" · 运单 "+batch.tracking_number;
+            batchTitle.append(batchStrong);tracePanel.append(batchTitle);
+            for(const line of batch.lines||[]){
+              const item=document.createElement("div");item.className="small muted";
+              item.textContent=line.sku+" · 本批交接 "+line.dispatched_quantity+" · 短少 "+line.short_shipment_quantity+" · 丢失 "+line.lost_in_transit_quantity+" · 损坏 "+line.damaged_in_transit_quantity+" · 预计到仓 "+line.expected_delivery_quantity+" · GRN 已记 "+(line.grn_accounted_quantity===null?"待登记":line.grn_accounted_quantity)+" · 差异 "+(line.grn_vs_expected_delta===null?"—":line.grn_vs_expected_delta)+" · "+(line.status==="matched"?"数量一致":line.status==="variance"?"存在差异":"待 GRN");
+              tracePanel.append(item);
+            }
           }
           for(const line of dispatch.lines||[]){
             const item=document.createElement("div");item.className="small muted";
