@@ -393,3 +393,18 @@ def test_connection_does_not_return_raw_whoami_identity(monkeypatch):
     assert "operator@example.test" not in str(result)
     assert "Private Name" not in str(result)
     assert calls == [("session", "GET", "/identity/v1/whoami")]
+
+
+def test_list_warehouses_rejects_repeated_pagination_cursor(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append(payload["next_token"])
+        return 200, {"warehouses": [{"code": "WH-1"}], "next_token": "CURSOR-SAME"}
+
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.list_warehouses()
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+    assert calls == ["", "CURSOR-SAME"]

@@ -168,7 +168,12 @@ def list_warehouses(
     if fulfillment_system_code:
         payload["filters"]["fulfillment_system_code"] = fulfillment_system_code
     warehouses, cursor, pages = [], payload["next_token"], 0
+    seen_cursors = set()
     while pages < 10:
+        if cursor:
+            if cursor in seen_cursors:
+                raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Warehouse API 重复返回分页游标")
+            seen_cursors.add(cursor)
         payload["next_token"] = cursor
         _, result = _request(opener, "POST", "/warehouse-platform/v1/warehouses/list", payload)
         page = result.get("warehouses", [])
