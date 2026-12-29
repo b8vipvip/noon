@@ -3971,8 +3971,6 @@ def list_fbn_dispatch_exceptions(plan_id: int, db: Session = Depends(get_db)):
     }
 
 
-@app.get("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-reconciliation",
-         dependencies=[Depends(require_admin)])
 def _fbn_dispatch_batch_reconciliation(db: Session, plan_id: int):
     batches = db.scalars(select(FbnDispatchBatch).where(
         FbnDispatchBatch.plan_id == plan_id).order_by(
@@ -4060,6 +4058,8 @@ def _fbn_dispatch_batch_reconciliation(db: Session, plan_id: int):
     }
 
 
+@app.get("/api/v1/fbn/inbound-plans/{plan_id}/dispatch-reconciliation",
+         dependencies=[Depends(require_admin)])
 def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db)):
     plan = db.get(FbnInboundPlan, plan_id)
     if plan is None:
