@@ -260,15 +260,31 @@ def _seed_fbn_inventory(client, product_id, quantity, adjustment_no):
     assert approved.status_code == 200, approved.text
 
 
+def _record_fbn_dispatch_handover(client, plan_id, ref="FBN-HANDOVER-EVIDENCE-001"):
+    return client.post(f"/api/v1/fbn/inbound-plans/{plan_id}/dispatch-handover",
+        headers=headers(), json={
+            "handover_ref": ref,
+            "carrier_name": "Test Carrier",
+            "tracking_number": "TRACK-" + ref,
+            "handed_over_at": "2026-12-29T12:00:00+08:00",
+            "evidence_ref": "proofs/" + ref + ".pdf",
+            "notes": "Carrier pickup record"
+        })
+
+
 def _move_fbn_plan_to_receiving(client, plan_id):
     for status, extra in [
         ("ready_for_seller_lab", {}),
         ("seller_lab_created", {"seller_lab_asn_ref": "ASN-GRN-TEST-001"}),
-        ("handed_over", {}),
-        ("receiving", {}),
     ]:
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan_id}/transition",
                                headers=headers(), json={"status": status, **extra})
+        assert response.status_code == 200, response.text
+    evidence = _record_fbn_dispatch_handover(client, plan_id)
+    assert evidence.status_code == 201, evidence.text
+    for status in ("handed_over", "receiving"):
+        response = client.post(f"/api/v1/fbn/inbound-plans/{plan_id}/transition",
+                               headers=headers(), json={"status": status})
         assert response.status_code == 200, response.text
 
 
@@ -474,6 +490,8 @@ def test_fbn_handover_decrements_local_stock_and_releases_plan_reservation(clien
     created = client.post(f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
         headers=headers(), json={"status": "seller_lab_created", "seller_lab_asn_ref": "ASN-HANDOVER-001"})
     assert created.status_code == 200
+    evidence = _record_fbn_dispatch_handover(client, first["id"], "FBN-HANDOVER-STOCK-EVIDENCE")
+    assert evidence.status_code == 201, evidence.text
     handed_over = client.post(f"/api/v1/fbn/inbound-plans/{first['id']}/transition",
         headers=headers(), json={"status": "handed_over"})
     assert handed_over.status_code == 200, handed_over.text
@@ -502,6 +520,8 @@ def test_fbn_handover_rechecks_stock_before_committing_ledger_movement(client):
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
             headers=headers(), json={"status": status, **extra})
         assert response.status_code == 200, response.text
+    evidence = _record_fbn_dispatch_handover(client, plan["id"], "FBN-HANDOVER-RECHECK-EVIDENCE")
+    assert evidence.status_code == 201, evidence.text
     # Simulate a stock decrease after readiness was approved but before handover.
     changed = client.post("/api/v1/inventory/adjustments", headers=headers(), json={
         "adjustment_no": "FBN-HANDOVER-RECHECK-LOSS", "product_id": product["id"],
@@ -529,6 +549,8 @@ def test_fbn_handover_and_manual_adjustment_share_stock_guard(client):
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
             headers=headers(), json={"status": status, **extra})
         assert response.status_code == 200, response.text
+    evidence = _record_fbn_dispatch_handover(client, plan["id"], "FBN-LOCK-EVIDENCE")
+    assert evidence.status_code == 201, evidence.text
     adjustment = client.post("/api/v1/inventory/adjustments", headers=headers(), json={
         "adjustment_no": "FBN-LOCK-LOSS", "product_id": product["id"],
         "quantity_delta": -2, "reason": "Counted shortage"
@@ -553,6 +575,8 @@ def test_manual_adjustment_before_handover_blocks_insufficient_fbn_transfer(clie
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
             headers=headers(), json={"status": status, **extra})
         assert response.status_code == 200, response.text
+    evidence = _record_fbn_dispatch_handover(client, plan["id"], "FBN-LOCK-REVERSE-EVIDENCE")
+    assert evidence.status_code == 201, evidence.text
     adjustment = client.post("/api/v1/inventory/adjustments", headers=headers(), json={
         "adjustment_no": "FBN-LOCK-REVERSE-LOSS", "product_id": product["id"],
         "quantity_delta": -2, "reason": "Counted shortage before handover"
@@ -2678,3 +2702,50 @@ def test_fbn_procurement_traceability_csv_exports_cost_allocation_details_once(c
     }]
     assert all(not row["landed_cost_allocations_json"] for row in source_rows
                if row["purchase_order_line_metrics_row"] != "True")
+
+
+def test_fbn_handover_requires_immutable_carrier_evidence_and_is_idempotent(client):
+    product = make_product(client, "FBN-DISPATCH-EVIDENCE")
+    _seed_fbn_inventory(client, product["id"], 3, "FBN-DISPATCH-EVIDENCE-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-DISPATCH-EVIDENCE-001",
+        "lines": [{"product_id": product["id"], "quantity": 3}],
+    }).json()
+    ready = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "ready_for_seller_lab"})
+    assert ready.status_code == 200
+    created = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "seller_lab_created", "seller_lab_asn_ref": "ASN-DISPATCH-001"})
+    assert created.status_code == 200
+    blocked = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "FBN_DISPATCH_HANDOVER_EVIDENCE_REQUIRED"
+    inventory = client.get("/api/v1/inventory/movements", headers=headers(),
+        params={"product_id": product["id"]}).json()
+    assert not any(row["movement_type"] == "fbn_handover" for row in inventory["items"])
+    evidence = _record_fbn_dispatch_handover(client, plan["id"], "FBN-DISPATCH-EVIDENCE-REF")
+    assert evidence.status_code == 201, evidence.text
+    payload = evidence.json()
+    assert payload["manifest"] == [{
+        "product_id": product["id"], "sku": "FBN-DISPATCH-EVIDENCE",
+        "planned_quantity": 3, "handover_quantity": 3,
+    }]
+    assert payload["handed_over_at"] == "2026-12-29T12:00:00+08:00"
+    replay = _record_fbn_dispatch_handover(client, plan["id"], "FBN-DISPATCH-EVIDENCE-REF")
+    assert replay.status_code == 200
+    assert replay.json()["already_recorded"] is True
+    conflict = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-handover",
+        headers=headers(), json={
+            "handover_ref": "FBN-DISPATCH-EVIDENCE-REF", "carrier_name": "Other Carrier",
+            "tracking_number": "OTHER", "handed_over_at": "2026-12-29T12:00:00+08:00",
+            "evidence_ref": "proofs/other.pdf"
+        })
+    assert conflict.status_code == 409
+    fetched = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-handover",
+        headers=headers())
+    assert fetched.status_code == 200
+    assert fetched.json()["handover_ref"] == "FBN-DISPATCH-EVIDENCE-REF"
+    handed = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert handed.status_code == 200, handed.text
