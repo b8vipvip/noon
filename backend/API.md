@@ -324,3 +324,5 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - `GET /api/v1/noon/content/products/submission-claims`（管理员）列出 SKU 预占状态、Noon `sku_parent`、请求摘要和最近错误，供超时后的人工对账使用；该接口不提供自动释放未知预占的操作。
 
 - 商品创建会先读取 Noon 官方类目属性 schema，并在调用商品创建接口前校验所有 `is_mandatory` 属性及其非空值。类目 schema 读取失败时 fail closed，不发送商品创建请求；该预检错误可安全重试。缺少必填属性时返回 `INVALID_PRODUCT`，释放本地 SKU 预占供修正后重试。
+
+- `POST /api/v1/fbn/asn-readiness` is a new-plan preflight: it subtracts quantities reserved by other plans in `ready_for_seller_lab` or `seller_lab_created` from local on-hand stock and returns `reserved_by_active_plans` plus `available_for_new_plan`. It remains a local preflight only and never creates a Noon ASN or warehouse reservation.

@@ -1201,6 +1201,11 @@ def check_fbn_asn_readiness(body: FbnAsnReadinessRequest, db: Session = Depends(
             continue
         on_hand = int(db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_delta), 0))
                                 .where(InventoryMovement.product_id == product.id)) or 0)
+        reserved = int(db.scalar(select(func.coalesce(func.sum(FbnInboundPlanLine.quantity), 0))
+            .join(FbnInboundPlan, FbnInboundPlan.id == FbnInboundPlanLine.plan_id)
+            .where(FbnInboundPlanLine.product_id == product.id,
+                   FbnInboundPlan.status.in_(("ready_for_seller_lab", "seller_lab_created")))) or 0)
+        available = on_hand - reserved
         errors, warnings = [], []
         if not product.pbarcode:
             errors.append("缺少 PBarcode")
@@ -1208,11 +1213,15 @@ def check_fbn_asn_readiness(body: FbnAsnReadinessRequest, db: Session = Depends(
             product.length_cm, product.width_cm, product.height_cm, product.weight_kg
         )):
             errors.append("缺少有效的长宽高或重量")
-        if on_hand < requested.quantity:
-            warnings.append(f"本地可用库存 {on_hand}，低于计划入仓数量 {requested.quantity}")
+        if available < requested.quantity:
+            warnings.append(
+                f"新计划可用库存 {available}（账面库存 {on_hand}，已被其他 FBN 计划预留 {reserved}），"
+                f"低于计划入仓数量 {requested.quantity}"
+            )
         results.append({
             "product_id": product.id, "partner_sku": product.sku, "name": product.name,
             "quantity": requested.quantity, "local_on_hand": on_hand,
+            "reserved_by_active_plans": reserved, "available_for_new_plan": available,
             "pbarcode": product.pbarcode,
             "dimensions_cm": {
                 "length": str(product.length_cm) if product.length_cm is not None else None,

@@ -2455,3 +2455,33 @@ def test_procurement_grn_trace_flags_legacy_under_and_over_accounted_rows():
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+def test_quick_asn_readiness_subtracts_active_plan_reservations(client):
+    product = make_product(client, "FBN-QUICK-RESERVATION")
+    _seed_fbn_inventory(client, product["id"], 10, "FBN-QUICK-RESERVATION-STOCK")
+    draft = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-QUICK-RESERVATION-001",
+        "lines": [{"product_id": product["id"], "quantity": 7}],
+    }).json()
+    before_reservation = client.post("/api/v1/fbn/asn-readiness", headers=headers(), json={
+        "items": [{"product_id": product["id"], "quantity": 4}],
+    })
+    assert before_reservation.status_code == 200
+    assert before_reservation.json()["items"][0]["available_for_new_plan"] == 10
+    assert before_reservation.json()["ready"] is True
+
+    reserved = client.post(f"/api/v1/fbn/inbound-plans/{draft['id']}/transition",
+        headers=headers(), json={"status": "ready_for_seller_lab"})
+    assert reserved.status_code == 200, reserved.text
+    after_reservation = client.post("/api/v1/fbn/asn-readiness", headers=headers(), json={
+        "items": [{"product_id": product["id"], "quantity": 4}],
+    })
+    assert after_reservation.status_code == 200
+    line = after_reservation.json()["items"][0]
+    assert line["local_on_hand"] == 10
+    assert line["reserved_by_active_plans"] == 7
+    assert line["available_for_new_plan"] == 3
+    assert line["ready"] is False
+    assert "已被其他 FBN 计划预留 7" in line["warnings"][0]
+    assert after_reservation.json()["ready"] is False
