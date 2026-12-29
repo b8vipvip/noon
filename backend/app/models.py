@@ -227,7 +227,7 @@ class FbnDispatchHandover(Base):
     handover_ref: Mapped[str] = mapped_column(String(96), nullable=False, unique=True, index=True)
     carrier_name: Mapped[str] = mapped_column(String(160), nullable=False)
     tracking_number: Mapped[str] = mapped_column(String(160), nullable=False)
-    handed_over_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    handed_over_at: Mapped[str] = mapped_column(String(40), nullable=False)
     evidence_ref: Mapped[str] = mapped_column(String(500), nullable=False)
     manifest_json: Mapped[str] = mapped_column(Text, nullable=False)
     payload_json: Mapped[str] = mapped_column(Text, nullable=False)
