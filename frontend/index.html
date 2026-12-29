@@ -856,7 +856,7 @@ async function loadSnapshotReviewExceptions(){
     const deltaByProduct=new Map((delta.deltas||[]).map(item=>[item.product_id,item]));
     box.replaceChildren();
     const summary=document.createElement("div");summary.className="notice small";
-    summary.textContent="异常 "+result.summary.total+" 项 · 已审核 "+result.summary.reviewed+" · 待审核 "+result.summary.unreviewed+" · 历史记录追加式保存";
+    summary.textContent="异常 "+result.summary.total+" 项 · 未解决 "+(result.summary.open??result.summary.unreviewed)+" · 已解决 "+(result.summary.resolved??0)+" · 尚无处理记录 "+result.summary.unreviewed+" · 历史记录追加式保存";
     box.append(summary);
     const unmatched=document.createElement("div");unmatched.className="small muted";
     unmatched.textContent="未匹配商品：前一快照 "+result.unmatched_previous_product_ids.length+" 个 · 当前快照 "+result.unmatched_current_product_ids.length+" 个。未匹配 SKU 不会被推断为零库存。";
@@ -866,7 +866,9 @@ async function loadSnapshotReviewExceptions(){
       const row=document.createElement("div");row.className="task";row.style.display="block";
       const heading=document.createElement("div");heading.className="row";
       const title=document.createElement("strong");title.textContent=(item.sku||("商品 #"+item.product_id))+" · "+(snapshotExceptionLabels[item.exception_type]||item.exception_type);
-      const status=document.createElement("span");status.className="status";status.textContent=snapshotOutcomeLabels[item.status]||"待审核";
+      const status=document.createElement("span");status.className="status";
+      status.textContent=item.work_status==="resolved"?"已解决":
+        item.status==="unreviewed"?"待处理":"未解决 · "+(snapshotOutcomeLabels[item.status]||item.status);
       heading.append(title,status);row.append(heading);
       const comparison=document.createElement("div");comparison.className="small muted";
       const skuDelta=deltaByProduct.get(item.product_id);
