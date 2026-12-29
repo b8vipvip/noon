@@ -1,4 +1,6 @@
 import sqlite3
+import os
+import stat
 
 import pytest
 from sqlalchemy import MetaData, create_engine, event, select
@@ -260,3 +262,25 @@ def test_postgresql_target_preflight_rejects_missing_search_path_schema():
     connection.execute.side_effect = [first, MagicMock()]
     with pytest.raises(RuntimeError, match="no active schema"):
         inspect_postgresql_target(target)
+
+
+def test_backup_permissions_are_private_even_when_source_is_world_readable(tmp_path):
+    source = tmp_path / "source-permissive.sqlite3"
+    connection = sqlite3.connect(source)
+    connection.execute("CREATE TABLE sample (id INTEGER PRIMARY KEY, value TEXT)")
+    connection.execute("INSERT INTO sample VALUES (1, 'supplier-private-data')")
+    connection.commit()
+    connection.close()
+    os.chmod(source, 0o644)
+
+    backup_dir = tmp_path / "backups"
+    backup_dir.mkdir(mode=0o777)
+    os.chmod(backup_dir, 0o777)
+    backup = make_backup(source, backup_dir)
+
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    assert stat.S_IMODE(backup_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(source.stat().st_mode) == 0o644
+    connection = sqlite3.connect(backup)
+    assert connection.execute("SELECT value FROM sample").fetchone()[0] == "supplier-private-data"
+    connection.close()
