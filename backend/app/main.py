@@ -3740,7 +3740,8 @@ def get_fbn_dispatch_handover(plan_id: int, db: Session = Depends(get_db)):
           dependencies=[Depends(require_admin)])
 def create_fbn_dispatch_exception(plan_id: int, body: FbnDispatchExceptionCreate,
                                   response: Response, db: Session = Depends(get_db)):
-    plan = db.get(FbnInboundPlan, plan_id)
+    plan = db.scalar(select(FbnInboundPlan).where(
+        FbnInboundPlan.id == plan_id).with_for_update())
     if plan is None:
         raise HTTPException(status_code=404, detail="FBN 入仓计划不存在")
     batch = None
