@@ -312,3 +312,11 @@ Line statuses are `awaiting_grn`, `in_progress`, `attention`, `blocked`,
 or `reconciled`. Procurement received and landed-costed quantities remain
 cumulative PO-line metrics and are not interpreted as quantities exclusively
 owned by an individual inbound plan. The endpoint remains read-only.
+
+
+### Noon 商品创建幂等保护
+
+- `POST /api/v1/noon/content/products/upsert` 会先为每个 Partner SKU 写入唯一持久化预占记录，再调用 Noon Content API；提交成功后记录 `sku_parent` 和 `submitted` 状态。
+- `INVALID_*` 和 `NOT_CONFIGURED` 属于确定未创建的本地预检/配置失败，会释放预占，允许修正后重试。
+- `UPSTREAM_UNAVAILABLE`、其他上游错误及进程中断可能发生在 Noon 已创建商品之后；此时预占保留为 `unknown`，相同 SKU 后续请求返回 409，禁止盲目重复创建。必须先在 Noon 卖家后台或 Content API 按 SKU 对账，再由管理员执行明确的恢复流程。
+- 预占在外部请求前独立提交；即使外部创建成功后本地审计提交失败，预占仍存在，可防止重复创建。此机制是本地防重复保护，不代表 Noon API 提供了原生幂等键。
