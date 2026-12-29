@@ -337,3 +337,41 @@ def test_list_warehouses_rejects_non_string_next_token(monkeypatch):
     with pytest.raises(noon_client.NoonApiError) as error:
         noon_client.list_warehouses()
     assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+
+
+def test_request_rejects_non_object_json_response():
+    class FakeResponse:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b"[]"
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            return FakeResponse()
+
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client._request(FakeOpener(), "GET", "/identity/v1/whoami")
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+
+
+def test_request_rejects_oversized_json_response():
+    class FakeResponse:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b" " * limit
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            return FakeResponse()
+
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client._request(FakeOpener(), "GET", "/identity/v1/whoami")
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"

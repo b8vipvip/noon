@@ -126,8 +126,13 @@ def _request(opener, method: str, path: str, payload: dict | None = None, header
     request = Request(BASE_URL + path, data=body, method=method, headers=request_headers)
     try:
         with opener.open(request, timeout=20) as response:
-            content = response.read(2 * 1024 * 1024)
-            return response.status, json.loads(content.decode("utf-8")) if content else {}
+            content = response.read(2 * 1024 * 1024 + 1)
+            if len(content) > 2 * 1024 * 1024:
+                raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon API 响应超过允许大小")
+            decoded = json.loads(content.decode("utf-8")) if content else {}
+            if not isinstance(decoded, dict):
+                raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon API 返回了非对象 JSON 响应")
+            return response.status, decoded
     except HTTPError as exc:
         raise NoonApiError("UPSTREAM_HTTP_" + str(exc.code), "Noon API 返回 HTTP " + str(exc.code)) from None
     except (URLError, TimeoutError):
