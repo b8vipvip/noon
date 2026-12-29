@@ -842,10 +842,11 @@ async function loadGrnReconciliation(){
   if(!Number.isInteger(id)||id<1){summary.textContent="请选择一个入仓批次。";return}
   summary.textContent="正在读取入仓计划与 GRN 批次记录…";
   try{
-    const [plan,grn,batchStatus]=await Promise.all([
+    const [plan,grn,batchStatus,dispatchStatus]=await Promise.all([
       api("/api/v1/fbn/inbound-plans/"+id),
       api("/api/v1/fbn/inbound-plans/"+id+"/grn-reconciliation"),
-      api("/api/v1/fbn/inbound-plans/"+id+"/grn-batches")
+      api("/api/v1/fbn/inbound-plans/"+id+"/grn-batches"),
+      api("/api/v1/fbn/inbound-plans/"+id+"/dispatch-batches")
     ]);
     summary.textContent=plan.plan_no+" · "+plan.country.toUpperCase()+" · "+plan.status+" · ASN "+(plan.seller_lab_asn_ref||"未登记");
     const renderBatchHistory=()=>{
@@ -854,7 +855,7 @@ async function loadGrnReconciliation(){
       const heading=document.createElement("strong");heading.textContent="分批 GRN 历史（"+batchStatus.batches.length+" 批）";history.append(heading);
       for(const batch of batchStatus.batches){
         const entry=document.createElement("div");
-        entry.textContent=batch.batch_ref+" · "+new Date(batch.created_at).toLocaleString()+" · "+
+        entry.textContent=batch.batch_ref+(batch.dispatch_batch_ref?" · 承运批次 "+batch.dispatch_batch_ref:"")+" · "+new Date(batch.created_at).toLocaleString()+" · "+
           batch.lines.map(line=>{
             const sku=plan.lines.find(item=>item.product_id===line.product_id)?.sku||("商品 #"+line.product_id);
             return sku+"：接收 "+line.accepted_quantity+" / 拒收 "+line.rejected_quantity+" / 未识别 "+line.unidentified_quantity;
@@ -927,6 +928,22 @@ async function loadGrnReconciliation(){
     }
     result.append(grid);renderBatchHistory();
     const heading=document.createElement("div");heading.className="small muted";heading.textContent="分批登记仓库实际接收、拒收及未识别数量；每次只填本批数量，累计达到计划数量后自动生成只读 GRN 汇总。";form.append(heading);
+    let dispatchBatchSelect=null;
+    if(dispatchStatus.batches?.length){
+      const dispatchWrap=document.createElement("div");dispatchWrap.className="grn-resolution";
+      const dispatchLabel=document.createElement("label");dispatchLabel.className="small muted";dispatchLabel.textContent="关联实际承运交接批次（必选）";
+      dispatchBatchSelect=document.createElement("select");dispatchBatchSelect.dataset.grnDispatchBatchRef="true";
+      dispatchBatchSelect.add(new Option("请选择对应的承运交接批次",""));
+      for(const batch of dispatchStatus.batches){
+        const details=batch.lines.map(line=>{
+          const sku=plan.lines.find(item=>item.product_id===line.product_id)?.sku||("商品 #"+line.product_id);
+          return sku+" × "+line.quantity;
+        }).join("；");
+        dispatchBatchSelect.add(new Option(batch.batch_ref+" · "+details,batch.batch_ref));
+      }
+      dispatchWrap.append(dispatchLabel,dispatchBatchSelect);form.append(dispatchWrap);
+      const dispatchNote=document.createElement("div");dispatchNote.className="small muted";dispatchNote.textContent="每个 GRN 批次必须对应实际承运交接批次；系统将按该承运批次逐 SKU 限制累计收货数量。";form.append(dispatchNote);
+    }
     const batchRef=document.createElement("input");batchRef.placeholder="本次 GRN 批次编号（必填）";batchRef.maxLength=96;batchRef.dataset.grnBatchRef="true";form.append(batchRef);
     for(const line of plan.lines){
       const progress=batchStatus.lines.find(item=>item.product_id===line.product_id);
@@ -949,6 +966,8 @@ $("grnPlanSelect").addEventListener("change",loadGrnReconciliation);
 $("grnSubmit").onclick=async()=>{
   const id=Number($("grnPlanSelect").value),msg=$("grnMsg"),form=$("grnReconciliationForm"),rows=[...form.querySelectorAll(".grn-line-editor")];
   const batchRef=form.querySelector('[data-grn-batch-ref="true"]')?.value.trim()||"";
+  const dispatchBatchRef=form.querySelector('[data-grn-dispatch-batch-ref="true"]')?.value||null;
+  if(form.querySelector('[data-grn-dispatch-batch-ref="true"]')&&!dispatchBatchRef){msg.textContent="请选择本批实际对应的承运交接批次。";return}
   if(!Number.isInteger(id)||id<1||!rows.length){msg.textContent="请先加载处于 receiving 状态且仍有待登记数量的入仓计划。";return}
   if(!/^[A-Za-z0-9._-]{3,96}$/.test(batchRef)){msg.textContent="请填写 3–96 位有效 GRN 批次编号。";return}
   const lines=[];
@@ -964,7 +983,7 @@ $("grnSubmit").onclick=async()=>{
   }
   if(!lines.length){msg.textContent="请至少填写一个 SKU 的本批接收、拒收或未识别数量。";return}
   msg.textContent="正在追加不可覆盖的 GRN 批次…";
-  try{const result=await api("/api/v1/fbn/inbound-plans/"+id+"/grn-batches",{method:"POST",body:JSON.stringify({batch_ref:batchRef,lines})});msg.textContent=result.complete?"GRN 批次已登记，累计数量已完整，可核对后完成状态转换。":"GRN 批次已追加；仍有 "+result.totals.remaining+" 件待登记。";await loadGrnReconciliation();await loadAdvanced()}
+  try{const result=await api("/api/v1/fbn/inbound-plans/"+id+"/grn-batches",{method:"POST",body:JSON.stringify({batch_ref:batchRef,dispatch_batch_ref:dispatchBatchRef,lines})});msg.textContent=result.complete?"GRN 批次已登记，累计数量已完整，可核对后完成状态转换。":"GRN 批次已追加；仍有 "+result.totals.remaining+" 件待登记。";await loadGrnReconciliation();await loadAdvanced()}
   catch(e){msg.textContent="登记失败："+e.message}
 };
 const snapshotExceptionLabels={
