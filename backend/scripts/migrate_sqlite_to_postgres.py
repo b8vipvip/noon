@@ -192,6 +192,53 @@ def assert_supported_source_objects(source_engine) -> None:
         )
 
 
+def inspect_postgresql_target(target_engine) -> dict[str, Any]:
+    """Capture safe PostgreSQL target facts and reject objects in every user schema."""
+    if target_engine.dialect.name != "postgresql":
+        raise RuntimeError("Target environment inspection requires PostgreSQL")
+    with target_engine.connect() as connection:
+        details = dict(connection.execute(text("""
+            SELECT current_database() AS database_name,
+                   current_user AS role_name,
+                   current_schema() AS schema_name,
+                   current_setting('server_version') AS server_version,
+                   current_setting('server_version_num') AS server_version_num,
+                   current_setting('server_encoding') AS server_encoding,
+                   current_setting('TimeZone') AS timezone,
+                   current_setting('transaction_isolation') AS transaction_isolation
+        """)).mappings().one())
+        objects = connection.execute(text("""
+            SELECT n.nspname AS schema_name, c.relname AS object_name,
+                   c.relkind AS object_kind
+            FROM pg_class AS c
+            JOIN pg_namespace AS n ON n.oid = c.relnamespace
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+              AND n.nspname NOT LIKE 'pg_toast%'
+              AND n.nspname NOT LIKE 'pg_temp_%'
+              AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+            ORDER BY n.nspname, c.relname
+            LIMIT 20
+        """)).mappings().all()
+    if str(details.get("server_encoding", "")).upper() != "UTF8":
+        raise RuntimeError(
+            "PostgreSQL target must use UTF8 encoding for multilingual Noon product data"
+        )
+    if not details.get("schema_name"):
+        raise RuntimeError("PostgreSQL target has no active schema in search_path")
+    if objects:
+        labels = ", ".join(
+            f"{row['schema_name']}.{row['object_name']} (kind={row['object_kind']})"
+            for row in objects
+        )
+        raise RuntimeError(
+            "PostgreSQL target contains objects in a user schema; refusing migration: "
+            + labels
+        )
+    # Only non-secret server/database facts are written to the audit manifest.
+    return {key: str(value) if value is not None else None
+            for key, value in details.items()}
+
+
 def assert_empty_target(target_engine) -> None:
     """Refuse targets containing tables or views; never merge into unknown state."""
     inspector = inspect(target_engine)
@@ -354,9 +401,11 @@ def main() -> int:
         }
 
         try:
+            target_environment = inspect_postgresql_target(target_engine)
             assert_empty_target(target_engine)
         except RuntimeError as exc:
             raise SystemExit(str(exc)) from exc
+        report["target_environment"] = target_environment
 
         if args.dry_run:
             report["result"] = "preflight_ok_no_target_writes"
