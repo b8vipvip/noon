@@ -24,8 +24,8 @@
 6. 目标必须为空；源 SQLite 不会被修改。
 7. 生产目标写入必须同时提供 `--confirm-target-write` 和可审计的 `--change-reference`。
 8. PostgreSQL 预检会记录数据库名、角色、当前 schema、服务端版本、编码、时区和事务隔离级别；只接受 UTF8，并扫描所有非系统 schema，拒绝任何已有表、视图、物化视图、序列或外部表，避免默认 schema 之外的对象被漏检。记录不包含连接串或密码。
-8. `--report-file` 会创建权限为 0600 的 JSON manifest，记录备份路径、字节数、备份 SHA-256、UTC 时间、逐表行数/摘要/验证结果；文件采用 create-only，禁止覆盖已有报告。
-9. `--dry-run` 只做备份、完整性检查、外键/对象检查、目标空库预检和源摘要计算，不向 PostgreSQL 写入。
+9. `--report-file` 会创建权限为 0600 的 JSON manifest，记录备份路径、字节数、备份 SHA-256、UTC 时间、逐表行数/摘要/验证结果；文件采用 create-only，禁止覆盖已有报告。
+10. `--dry-run` 只做备份、完整性检查、外键/对象检查、目标空库预检和源摘要计算，不向 PostgreSQL 写入。
 
 ## 3. 维护窗口前预检（不切流量）
 
