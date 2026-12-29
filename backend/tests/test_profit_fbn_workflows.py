@@ -1865,6 +1865,14 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert detail_line["procurement_sources"][0]["purchase_order_no"] == "FBN-TRACE-PO-001"
     replay = client.post(endpoint, headers=headers(), json=payload)
     assert replay.status_code == 200 and replay.json()["already_recorded"] is True
+    before_grn = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-grn-trace",
+        headers=headers())
+    assert before_grn.status_code == 200, before_grn.text
+    assert before_grn.json()["lines"][0]["grn_reconciliation_status"] == "not_recorded"
+    assert before_grn.json()["lines"][0]["reconciliation_status"] == "awaiting_grn"
+    assert before_grn.json()["lines"][0]["risk_flags"] == ["grn_not_recorded"]
+    assert before_grn.json()["reconciliation_summary"]["awaiting_grn"] == 1
     listed = client.get(endpoint, headers=headers())
     assert listed.status_code == 200 and len(listed.json()["lines"]) == len(quantities)
     exported = client.get(
@@ -1914,6 +1922,14 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
     assert combined_line["grn_accounted_quantity"] == 6
     assert combined_line["grn_rejected_returned_quantity"] == 1
     assert combined_line["grn_rejected_quantity_not_yet_returned"] == 0
+    assert combined_line["grn_reconciliation_status"] == "balanced"
+    assert combined_line["reconciliation_status"] == "reconciled"
+    assert combined_line["risk_flags"] == []
+    assert combined.json()["reconciliation_summary"] == {
+        "line_count": 1, "awaiting_grn": 0, "in_progress": 0,
+        "attention": 0, "blocked": 0, "reconciled": 1,
+        "scope": "inbound_plan_lines"
+    }
     assert combined_line["grn_resolution_refs"] == ["FBN-TRACE-GRN-RES-01"]
     assert combined_line["grn_rejected_return_refs"] == ["FBN-TRACE-GRN-RETURN-01"]
     assert combined_line["procurement_sources"][0]["purchase_order_no"] == "FBN-TRACE-PO-001"
