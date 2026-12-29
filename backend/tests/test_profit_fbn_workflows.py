@@ -128,12 +128,24 @@ def test_fbn_inbound_plan_has_manual_seller_lab_lifecycle(client):
     missing_ref = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
                               headers=headers(), json={"status": "seller_lab_created"})
     assert missing_ref.status_code == 422
+    missing_evidence = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "seller_lab_created",
+                                  "seller_lab_asn_ref": "REAL-SELLER-LAB-ASN-001"})
+    assert missing_evidence.status_code == 422
     recorded = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
                            headers=headers(), json={"status": "seller_lab_created",
                                                      "seller_lab_asn_ref": "REAL-SELLER-LAB-ASN-001",
                                                      "seller_lab_asn_evidence_ref": "seller-lab/asn-001.png"})
     assert recorded.status_code == 200
     assert recorded.json()["seller_lab_asn_ref"] == "REAL-SELLER-LAB-ASN-001"
+    evidence = client.get(f"/api/v1/fbn/inbound-plans/{plan['id']}/seller-lab-asn", headers=headers())
+    assert evidence.status_code == 200
+    assert evidence.json()["seller_lab_asn_ref"] == "REAL-SELLER-LAB-ASN-001"
+    assert evidence.json()["evidence_ref"] == "seller-lab/asn-001.png"
+    assert evidence.json()["manifest"] == [{
+        "product_id": product["id"], "sku": product["sku"], "planned_quantity": 10
+    }]
+    assert "not independently verified" in evidence.json()["data_boundary"]
 
 
 def test_fbn_inbound_plan_rejects_duplicate_skus_and_illegal_transitions(client):
