@@ -3894,8 +3894,8 @@ def list_fbn_warehouse_snapshot_exception_queue(
     """Return a cross-snapshot exception work queue without mutating source snapshots."""
     if country is not None and country not in ("sa", "ae"):
         raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
-    if review_status not in ("unreviewed", "reviewed", "all"):
-        raise HTTPException(status_code=422, detail="review_status 仅支持 unreviewed、reviewed 或 all")
+    if review_status not in ("unreviewed", "reviewed", "open", "resolved", "all"):
+        raise HTTPException(status_code=422, detail="review_status 仅支持 unreviewed、reviewed、open、resolved 或 all")
     valid_exception_types = {
         "reserved_plus_damaged_exceeds_on_hand", "on_hand_decreased",
         "damaged_quantity_increased", "reserved_quantity_increased"
@@ -3958,7 +3958,14 @@ def list_fbn_warehouse_snapshot_exception_queue(
                     continue
                 latest = latest_by_key.get((product_id, exception_name))
                 state = "reviewed" if latest is not None else "unreviewed"
-                if review_status != "all" and state != review_status:
+                # A review entry is not necessarily a resolution. Keep the
+                # historical review_status contract and expose actionable state.
+                resolved_outcomes = {"corrected_at_source", "accepted_variance", "false_positive"}
+                work_status = (
+                    "resolved" if latest is not None and latest.outcome in resolved_outcomes
+                    else "open"
+                )
+                if review_status not in ("all", state, work_status):
                     continue
                 items.append({
                     "snapshot_id": snapshot.id,
@@ -3969,6 +3976,7 @@ def list_fbn_warehouse_snapshot_exception_queue(
                     "sku": product.sku if product else None,
                     "exception_type": exception_name,
                     "review_status": state,
+                    "work_status": work_status,
                     "latest_outcome": latest.outcome if latest else None,
                     "resolution_ref": latest.resolution_ref if latest else None,
                     "evidence_ref": latest.evidence_ref if latest else None,
@@ -3981,18 +3989,20 @@ def list_fbn_warehouse_snapshot_exception_queue(
         item["snapshot_as_of"], item["snapshot_id"], item["sku"] or "",
         item["exception_type"]
     ), reverse=True)
-    counts = {"unreviewed": 0, "reviewed": 0}
+    counts = {"unreviewed": 0, "reviewed": 0, "open": 0, "resolved": 0}
     by_market: dict[str, int] = {}
     by_type: dict[str, int] = {}
     for item in items:
         counts[item["review_status"]] += 1
+        counts[item["work_status"]] += 1
         by_market[item["country"]] = by_market.get(item["country"], 0) + 1
         by_type[item["exception_type"]] = by_type.get(item["exception_type"], 0) + 1
     return {
         "items": items,
         "summary": {
             "total": len(items), "unreviewed": counts["unreviewed"],
-            "reviewed": counts["reviewed"], "by_market": by_market,
+            "reviewed": counts["reviewed"], "open": counts["open"],
+            "resolved": counts["resolved"], "by_market": by_market,
             "by_exception_type": by_type
         },
         "source_snapshots_are_immutable": True,
