@@ -2282,6 +2282,21 @@ def test_fbn_cross_snapshot_exception_queue_filters_review_state_and_market(clie
         "CROSS-QUEUE-REVIEW-001", "CROSS-QUEUE-REVIEW-002"
     ]
     assert reviewed.json()["items"][0]["review_history"][0]["outcome"] == "investigating"
+    assert reviewed.json()["items"][0]["work_status"] == "resolved"
+
+    # Historical review is distinct from a terminal reconciliation outcome.
+    unresolved = client.get(endpoint + "?review_status=open", headers=headers())
+    assert unresolved.status_code == 200, unresolved.text
+    assert {(item["exception_type"], item["work_status"]) for item in unresolved.json()["items"]} == {
+        ("reserved_quantity_increased", "open"),
+        ("damaged_quantity_increased", "open"),
+    }
+    resolved = client.get(endpoint + "?review_status=resolved", headers=headers())
+    assert resolved.status_code == 200, resolved.text
+    assert len(resolved.json()["items"]) == 1
+    assert resolved.json()["items"][0]["latest_outcome"] == "corrected_at_source"
+    assert resolved.json()["summary"]["resolved"] == 1
+    assert resolved.json()["summary"]["open"] == 0
 
     all_items = client.get(endpoint + "?review_status=all", headers=headers()).json()["items"]
     assert len(all_items) == 3
