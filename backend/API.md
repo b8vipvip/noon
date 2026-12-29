@@ -377,3 +377,11 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - Quantity exceptions (short shipment, damage, loss) are bounded both by the selected batch's SKU quantity and by the plan-wide SKU quantity across all batch-linked and legacy exception events. Delivery-delay events remain quantity zero.
 - When no batch reference is supplied, the existing full-plan handover gate and plan-wide quantity ceiling remain in force.
 - The `dispatch_batch_ref` column is added through an idempotent startup migration for existing SQLite/PostgreSQL databases and indexed for lookup. Events remain append-only and do not mutate inventory or GRN.
+
+
+### Dispatch-linked incremental GRN
+- `FbnGrnBatchCreate` accepts optional `dispatch_batch_ref`. When a plan uses incremental carrier dispatch batches, every GRN batch must link to one existing dispatch batch; legacy plans without dispatch batches continue to use unlinked GRN batches.
+- A linked GRN batch may contain only SKUs present in the selected dispatch batch. Cumulative accepted + rejected + unidentified quantities for each SKU cannot exceed that dispatch batch's handed-over quantity; the existing plan-wide quantity ceiling remains active as a second guard.
+- A plan cannot mix linked and unlinked GRN batches. Exact replay preserves the original canonical payload; historical unlinked GRN batches remain idempotent.
+- `GET /api/v1/fbn/inbound-plans/{plan_id}/grn-batches` includes the associated `dispatch_batch_ref` for each receipt batch, enabling batch-level carrier-to-warehouse traceability.
+- Existing `fbn_grn_batches` tables receive an additive startup migration for the nullable dispatch batch reference and lookup index.

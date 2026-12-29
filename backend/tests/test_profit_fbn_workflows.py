@@ -11,8 +11,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
 from app.main import (FbnInboundPlanTransition, app, ensure_dispatch_batch_ref_column,
-                      get_fbn_grn_reconciliation, get_fbn_procurement_grn_trace,
-                      transition_fbn_inbound_plan)
+                      ensure_grn_dispatch_batch_ref_column, get_fbn_grn_reconciliation,
+                      get_fbn_procurement_grn_trace, transition_fbn_inbound_plan)
 from app.models import FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, Product
 
 
@@ -3180,4 +3180,109 @@ def test_dispatch_exception_batch_reference_migration_adds_column_to_existing_ta
             "fbn_dispatch_exception_events")}
         assert "dispatch_batch_ref" in columns
         assert "ix_fbn_dispatch_exception_events_dispatch_batch_ref" in indexes
+    engine.dispose()
+
+
+
+def test_fbn_grn_batches_link_to_dispatch_batches_and_enforce_per_dispatch_sku_limits(client):
+    product = make_product(client, "FBN-GRN-DISPATCH-LINK")
+    _seed_fbn_inventory(client, product["id"], 5, "FBN-GRN-DISPATCH-LINK-STOCK")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-GRN-DISPATCH-LINK-001",
+        "lines": [{"product_id": product["id"], "quantity": 5}],
+    }).json()
+    for status, extra in [
+        ("ready_for_seller_lab", {}),
+        ("seller_lab_created", {
+            "seller_lab_asn_ref": "ASN-GRN-DISPATCH-LINK-001",
+            "seller_lab_asn_evidence_ref": "seller-lab/ASN-GRN-DISPATCH-LINK-001.png",
+        }),
+    ]:
+        moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+            headers=headers(), json={"status": status, **extra})
+        assert moved.status_code == 200, moved.text
+
+    for batch_ref, quantity in [("DISPATCH-GRN-LINK-001", 2), ("DISPATCH-GRN-LINK-002", 3)]:
+        dispatch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-batches",
+            headers=headers(), json={
+                "batch_ref": batch_ref, "carrier_name": "Carrier",
+                "tracking_number": "TRACK-" + batch_ref,
+                "handed_over_at": "2026-12-29T10:00:00+08:00",
+                "evidence_ref": "proofs/" + batch_ref + ".png",
+                "lines": [{"product_id": product["id"], "quantity": quantity}],
+            })
+        assert dispatch.status_code == 201, dispatch.text
+    moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "handed_over"})
+    assert moved.status_code == 200, moved.text
+    moved = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "receiving"})
+    assert moved.status_code == 200, moved.text
+
+    first_payload = {
+        "batch_ref": "GRN-DISPATCH-LINK-001",
+        "dispatch_batch_ref": "DISPATCH-GRN-LINK-001",
+        "lines": [{"product_id": product["id"], "accepted_quantity": 2,
+                   "rejected_quantity": 0, "unidentified_quantity": 0}],
+    }
+    first = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json=first_payload)
+    assert first.status_code == 201, first.text
+    assert first.json()["complete"] is False
+    assert first.json()["batches"][0]["dispatch_batch_ref"] == "DISPATCH-GRN-LINK-001"
+
+    over_batch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json={
+            "batch_ref": "GRN-DISPATCH-LINK-OVER",
+            "dispatch_batch_ref": "DISPATCH-GRN-LINK-001",
+            "lines": [{"product_id": product["id"], "accepted_quantity": 1,
+                       "rejected_quantity": 0, "unidentified_quantity": 0}],
+        })
+    assert over_batch.status_code == 409
+    no_link = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json={
+            "batch_ref": "GRN-DISPATCH-LINK-NOREF",
+            "lines": [{"product_id": product["id"], "accepted_quantity": 1,
+                       "rejected_quantity": 0, "unidentified_quantity": 0}],
+        })
+    assert no_link.status_code == 409
+    missing_dispatch = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json={
+            "batch_ref": "GRN-DISPATCH-LINK-MISSING",
+            "dispatch_batch_ref": "NO-SUCH-DISPATCH-BATCH",
+            "lines": [{"product_id": product["id"], "accepted_quantity": 1,
+                       "rejected_quantity": 0, "unidentified_quantity": 0}],
+        })
+    assert missing_dispatch.status_code == 409
+
+    second = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/grn-batches",
+        headers=headers(), json={
+            "batch_ref": "GRN-DISPATCH-LINK-002",
+            "dispatch_batch_ref": "DISPATCH-GRN-LINK-002",
+            "lines": [{"product_id": product["id"], "accepted_quantity": 3,
+                       "rejected_quantity": 0, "unidentified_quantity": 0}],
+        })
+    assert second.status_code == 201, second.text
+    assert second.json()["complete"] is True
+    assert second.json()["totals"]["accepted"] == 5
+    assert {row["dispatch_batch_ref"] for row in second.json()["batches"]} == {
+        "DISPATCH-GRN-LINK-001", "DISPATCH-GRN-LINK-002"
+    }
+    completed = client.post(f"/api/v1/fbn/inbound-plans/{plan['id']}/transition",
+        headers=headers(), json={"status": "grn_completed"})
+    assert completed.status_code == 200, completed.text
+
+
+def test_grn_dispatch_batch_reference_migration_adds_column_to_existing_table():
+    from sqlalchemy import inspect as sa_inspect
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE fbn_grn_batches (id INTEGER PRIMARY KEY, batch_ref VARCHAR(96))"
+        )
+        ensure_grn_dispatch_batch_ref_column(connection)
+        columns = {row["name"] for row in sa_inspect(connection).get_columns("fbn_grn_batches")}
+        indexes = {row["name"] for row in sa_inspect(connection).get_indexes("fbn_grn_batches")}
+        assert "dispatch_batch_ref" in columns
+        assert "ix_fbn_grn_batches_dispatch_batch_ref" in indexes
     engine.dispose()
