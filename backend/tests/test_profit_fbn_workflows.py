@@ -3983,3 +3983,47 @@ def test_fbn_dispatch_grn_reconciliation_csv_exports_batch_sku_rows_and_filters(
     assert client.get(f"{url}?product_id=0", headers=headers()).status_code == 422
     assert client.get(f"{url}?plan_id=999999", headers=headers()).status_code == 404
     assert client.get(f"{url}?country=uk", headers=headers()).status_code == 422
+
+
+def test_fbn_dispatch_grn_csv_filters_legacy_unallocated_exception_summary_by_sku(client):
+    product_a = make_product(client, "FBN-DISPATCH-CSV-LEGACY-A")
+    product_b = make_product(client, "FBN-DISPATCH-CSV-LEGACY-B")
+    _seed_fbn_inventory(client, product_a["id"], 2, "FBN-DISPATCH-CSV-LEGACY-STOCK-A")
+    _seed_fbn_inventory(client, product_b["id"], 2, "FBN-DISPATCH-CSV-LEGACY-STOCK-B")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-DISPATCH-CSV-LEGACY-001",
+        "lines": [
+            {"product_id": product_a["id"], "quantity": 2},
+            {"product_id": product_b["id"], "quantity": 2},
+        ],
+    }).json()
+    _move_fbn_plan_to_receiving(client, plan["id"])
+    for product, suffix in ((product_a, "A"), (product_b, "B")):
+        created = client.post(
+            f"/api/v1/fbn/inbound-plans/{plan['id']}/dispatch-exceptions",
+            headers=headers(), json={
+                "exception_ref": f"LEGACY-DISPATCH-CSV-{suffix}",
+                "product_id": product["id"], "exception_type": "lost_in_transit",
+                "quantity": 1, "occurred_at": "2026-12-29T12:00:00+08:00",
+                "evidence_ref": f"proofs/legacy-dispatch-{suffix}.pdf",
+            })
+        assert created.status_code == 201, created.text
+
+    url = "/api/v1/reports/fbn-dispatch-grn-reconciliation.csv"
+    all_rows = list(csv.DictReader(io.StringIO(
+        client.get(f"{url}?plan_id={plan['id']}", headers=headers()).content.decode("utf-8-sig"))))
+    summary = next(row for row in all_rows if row["row_type"] == "unallocated_exception_summary")
+    assert summary["unallocated_exception_event_count"] == "2"
+    assert summary["unallocated_exception_quantity"] == "2"
+
+    filtered = client.get(
+        f"{url}?plan_id={plan['id']}&product_id={product_a['id']}", headers=headers())
+    assert filtered.status_code == 200, filtered.text
+    filtered_rows = list(csv.DictReader(io.StringIO(filtered.content.decode("utf-8-sig"))))
+    assert len(filtered_rows) == 2
+    assert next(row for row in filtered_rows
+                if row["row_type"] == "unallocated_exception_summary")[
+                    "unallocated_exception_event_count"] == "1"
+    assert next(row for row in filtered_rows
+                if row["row_type"] == "unallocated_exception_summary")[
+                    "unallocated_exception_quantity"] == "1"
