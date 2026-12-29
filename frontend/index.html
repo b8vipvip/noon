@@ -697,7 +697,7 @@ renderMiniMetrics($("fbnStatusSummary"),[
             const risks=document.createElement("div");risks.className="small muted";
             risks.textContent=(item.risk_flags||[]).map(flag=>riskLabels[flag]||flag).join("；")||"当前未发现对账风险";
             body.append(title,facts,grnLine,state,risks);
-            for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.source_ref||"未编号")+" · "+(source.purchase_order_no||"PO")+" · 供应商 "+(source.supplier_name||"未知")+" · 分配 "+source.quantity+" · PO 状态 "+(source.purchase_order_status||"未知")+" · PO 累计收货 "+(source.received_quantity||0)+" · PO 累计成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
+            for(const source of item.procurement_sources||[]){const line=document.createElement("div");line.className="small muted";line.textContent="采购来源 "+(source.purchase_order_no||"PO")+" · 来源批次 "+(source.source_ref||"未编号")+" · 供应商 "+(source.supplier_name||"未知")+" · 分配 "+source.quantity+" · PO 状态 "+(source.purchase_order_status||"未知")+" · PO 累计收货 "+(source.received_quantity||0)+" · PO 累计成本分摊 "+(source.landed_costed_quantity||0);body.append(line)}
             const refs=document.createElement("div");refs.className="small muted";refs.textContent="GRN 处理引用："+(item.grn_resolution_refs||[]).join("、")+" · 拒收退回："+(item.grn_rejected_return_refs||[]).join("、");
             body.append(refs);detail.append(body);tracePanel.append(detail);
           }
