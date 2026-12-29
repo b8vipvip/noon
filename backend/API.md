@@ -351,3 +351,12 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - Transitioning an FBN plan to `seller_lab_created` requires both the actual Seller Lab ASN reference and an external evidence reference (for example, a screenshot archive or document ID).
 - The transition stores an immutable SKU/quantity manifest snapshot and the evidence reference in `fbn_seller_lab_asn_evidence`; `GET /api/v1/fbn/inbound-plans/{plan_id}/seller-lab-asn` reads it.
 - The evidence reference is operator-entered and the underlying file is not uploaded or independently verified. This is not a live Noon API confirmation.
+
+
+### Incremental FBN GRN batches
+- `POST /api/v1/fbn/inbound-plans/{plan_id}/grn-batches` appends one immutable GRN batch. Each batch has a unique `batch_ref` within the plan and may include a subset of planned SKUs.
+- Per-SKU accepted + rejected + unidentified quantities must be positive for each included SKU and cumulative totals across all batches cannot exceed the original inbound-plan quantity. Exact replays are idempotent; reusing a batch reference with different content returns HTTP 409.
+- `GET /api/v1/fbn/inbound-plans/{plan_id}/grn-batches` returns append-only batch history, cumulative per-SKU quantities and remaining quantities.
+- When every planned SKU reaches its exact planned quantity, the server atomically creates the legacy GRN submission/reconciliation projection. Existing GRN read APIs and the `grn_completed` gate continue to work against this final projection.
+- Once a plan has started incremental GRN, the one-shot `grn-reconciliation` endpoint cannot be mixed into the same plan. Existing plans may continue using the one-shot endpoint when no batch ledger exists.
+- Batch records are operator-entered records and do not independently verify Noon warehouse events or mutate inventory.
