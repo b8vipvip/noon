@@ -165,10 +165,12 @@ def list_warehouses(
         payload["next_token"] = cursor
         _, result = _request(opener, "POST", "/warehouse-platform/v1/warehouses/list", payload)
         page = result.get("warehouses", [])
-        if not isinstance(page, list):
+        if not isinstance(page, list) or any(not isinstance(item, dict) for item in page):
             raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Warehouse API 未返回有效仓库列表")
         warehouses.extend(page)
         cursor = result.get("next_token") or ""
+        if not isinstance(cursor, str):
+            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Warehouse API 返回了无效分页游标")
         pages += 1
         if not cursor:
             break
