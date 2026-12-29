@@ -1389,6 +1389,22 @@ def noon_content_product_upsert(body: dict[str, Any], db: Session = Depends(get_
         }) from None
 
 
+@app.get("/api/v1/noon/content/products/submission-claims", dependencies=[Depends(require_admin)])
+def noon_content_submission_claims(db: Session = Depends(get_db)):
+    claims = db.scalars(select(NoonContentSubmissionClaim).order_by(
+        NoonContentSubmissionClaim.updated_at.desc()
+    )).all()
+    return {"claims": [{
+        "partner_sku": item.partner_sku,
+        "status": item.status,
+        "sku_parent": item.sku_parent,
+        "payload_sha256": item.payload_sha256,
+        "last_error": item.last_error,
+        "created_at": item.created_at,
+        "updated_at": item.updated_at,
+    } for item in claims]}
+
+
 @app.post("/api/v1/noon/content/products/status", dependencies=[Depends(require_admin)])
 def noon_content_product_status(body: NoonContentStatusQuery):
     try:
