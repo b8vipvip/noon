@@ -211,7 +211,9 @@ def inspect_postgresql_target(target_engine) -> dict[str, Any]:
                    current_setting('server_version_num') AS server_version_num,
                    current_setting('server_encoding') AS server_encoding,
                    current_setting('TimeZone') AS timezone,
-                   current_setting('transaction_isolation') AS transaction_isolation
+                   current_setting('transaction_isolation') AS transaction_isolation,
+                   current_setting('transaction_read_only') AS transaction_read_only,
+                   has_schema_privilege(current_user, current_schema(), 'CREATE') AS schema_create_allowed
         """)).mappings().one())
         objects = connection.execute(text("""
             SELECT n.nspname AS schema_name, c.relname AS object_name,
@@ -231,6 +233,12 @@ def inspect_postgresql_target(target_engine) -> dict[str, Any]:
         )
     if not details.get("schema_name"):
         raise RuntimeError("PostgreSQL target has no active schema in search_path")
+    if str(details.get("transaction_read_only", "")).lower() == "on":
+        raise RuntimeError("PostgreSQL target session is read-only; migration writes are disabled")
+    if not details.get("schema_create_allowed"):
+        raise RuntimeError(
+            "PostgreSQL migration role lacks CREATE privilege on the active target schema"
+        )
     if objects:
         labels = ", ".join(
             f"{row['schema_name']}.{row['object_name']} (kind={row['object_kind']})"
