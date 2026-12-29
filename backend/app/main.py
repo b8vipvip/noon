@@ -3112,12 +3112,14 @@ def record_fbn_warehouse_snapshot_exception(
           dependencies=[Depends(require_admin)])
 def export_fbn_warehouse_snapshot_exception_reviews_csv(
     country: str | None = None, snapshot_id: int | None = None,
-    db: Session = Depends(get_db)
+    product_id: int | None = None, db: Session = Depends(get_db)
 ):
     if country is not None and country not in ("sa", "ae"):
         raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
     if snapshot_id is not None and snapshot_id < 1:
         raise HTTPException(status_code=422, detail="snapshot_id 必须为正整数")
+    if product_id is not None and product_id < 1:
+        raise HTTPException(status_code=422, detail="product_id 必须为正整数")
     if snapshot_id is not None:
         snapshot = db.get(FbnWarehouseSnapshot, snapshot_id)
         if snapshot is None:
@@ -3134,6 +3136,8 @@ def export_fbn_warehouse_snapshot_exception_reviews_csv(
         query = query.where(FbnWarehouseSnapshot.id == snapshot_id)
     if country is not None:
         query = query.where(FbnWarehouseSnapshot.country == country)
+    if product_id is not None:
+        query = query.where(FbnWarehouseSnapshotExceptionEvent.product_id == product_id)
     records = db.execute(query.order_by(
         FbnWarehouseSnapshot.country, FbnWarehouseSnapshot.as_of,
         FbnWarehouseSnapshot.id, FbnWarehouseSnapshotExceptionEvent.created_at,
@@ -3531,7 +3535,7 @@ def create_fbn_grn_batch(plan_id: int, body: FbnGrnBatchCreate,
                 raise HTTPException(status_code=409, detail={
                     "code": "FBN_GRN_DISPATCH_BATCH_QUANTITY_EXCEEDED",
                     "dispatch_batch_ref": body.dispatch_batch_ref,
-                    "product_id": product_id,
+                    "product_id": flagged_product_id,
                     "dispatched_quantity": dispatch_line_limits[product_id],
                     "already_received_for_dispatch_batch": dispatch_cumulative[product_id],
                     "requested": batch_requested,
@@ -5702,15 +5706,17 @@ def refresh_noon_report_export(export_code: str, db: Session = Depends(get_db)):
 @app.get("/api/v1/fbn/warehouse-snapshot-exceptions", dependencies=[Depends(require_admin)])
 def list_fbn_warehouse_snapshot_exception_queue(
     country: str | None = None, review_status: str = "unreviewed",
-    exception_type: str | None = None, limit: int = 100,
-    cursor_as_of: datetime | None = None, cursor_id: int | None = None,
-    db: Session = Depends(get_db)
+    exception_type: str | None = None, product_id: int | None = None,
+    limit: int = 100, cursor_as_of: datetime | None = None,
+    cursor_id: int | None = None, db: Session = Depends(get_db)
 ):
     """Return a cross-snapshot exception work queue without mutating source snapshots."""
     if country is not None and country not in ("sa", "ae"):
         raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
     if review_status not in ("unreviewed", "reviewed", "open", "resolved", "all"):
         raise HTTPException(status_code=422, detail="review_status 仅支持 unreviewed、reviewed、open、resolved 或 all")
+    if product_id is not None and product_id < 1:
+        raise HTTPException(status_code=422, detail="product_id 必须为正整数")
     valid_exception_types = {
         "reserved_plus_damaged_exceeds_on_hand", "on_hand_decreased",
         "damaged_quantity_increased", "reserved_quantity_increased"
@@ -5766,12 +5772,14 @@ def list_fbn_warehouse_snapshot_exception_queue(
                 "actor": event.actor,
                 "created_at": event.created_at,
             })
-        for product_id, exception_types in sorted(flags.items()):
-            product = db.get(Product, product_id)
+        for flagged_product_id, exception_types in sorted(flags.items()):
+            if product_id is not None and product_id != flagged_product_id:
+                continue
+            product = db.get(Product, flagged_product_id)
             for exception_name in exception_types:
                 if exception_type is not None and exception_type != exception_name:
                     continue
-                latest = latest_by_key.get((product_id, exception_name))
+                latest = latest_by_key.get((flagged_product_id, exception_name))
                 state = "reviewed" if latest is not None else "unreviewed"
                 # A review entry is not necessarily a resolution. Keep the
                 # historical review_status contract and expose actionable state.
