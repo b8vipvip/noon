@@ -2823,6 +2823,7 @@ def test_fbn_dispatch_exceptions_are_append_only_idempotent_and_bounded_by_hando
 
 def test_fbn_dispatch_exception_requires_handover_and_valid_sku(client):
     product = make_product(client, "FBN-CARRIER-EXCEPTION-GATE")
+    _seed_fbn_inventory(client, product["id"], 2, "FBN-CARRIER-EXCEPTION-GATE-STOCK")
     plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
         "plan_no": "FBN-CARRIER-EXCEPTION-GATE-001",
         "lines": [{"product_id": product["id"], "quantity": 2}],
