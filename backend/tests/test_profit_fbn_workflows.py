@@ -260,7 +260,8 @@ def _seed_fbn_inventory(client, product_id, quantity, adjustment_no):
     assert approved.status_code == 200, approved.text
 
 
-def _record_fbn_dispatch_handover(client, plan_id, ref="FBN-HANDOVER-EVIDENCE-001"):
+def _record_fbn_dispatch_handover(client, plan_id, ref=None):
+    ref = ref or f"FBN-HANDOVER-EVIDENCE-{plan_id}"
     return client.post(f"/api/v1/fbn/inbound-plans/{plan_id}/dispatch-handover",
         headers=headers(), json={
             "handover_ref": ref,
