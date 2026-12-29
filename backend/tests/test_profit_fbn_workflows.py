@@ -289,7 +289,7 @@ def _record_fbn_dispatch_handover(client, plan_id, ref=None):
 def _move_fbn_plan_to_receiving(client, plan_id):
     for status, extra in [
         ("ready_for_seller_lab", {}),
-        ("seller_lab_created", {"seller_lab_asn_ref": "ASN-GRN-TEST-001", "seller_lab_asn_evidence_ref": "seller-lab/ASN-GRN-TEST-001.png"}),
+        ("seller_lab_created", {"seller_lab_asn_ref": f"ASN-GRN-TEST-{plan_id}", "seller_lab_asn_evidence_ref": f"seller-lab/ASN-GRN-TEST-{plan_id}.png"}),
     ]:
         response = client.post(f"/api/v1/fbn/inbound-plans/{plan_id}/transition",
                                headers=headers(), json={"status": status, **extra})
