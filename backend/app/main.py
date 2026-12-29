@@ -2923,6 +2923,8 @@ def create_fbn_grn_batch(plan_id: int, body: FbnGrnBatchCreate,
         raise HTTPException(status_code=409, detail="只有 receiving 状态的入仓计划可以追加 GRN 批次")
     if db.scalar(select(FbnGrnSubmission.id).where(FbnGrnSubmission.plan_id == plan_id)):
         raise HTTPException(status_code=409, detail="该计划已使用一次性 GRN 提交，不能混用分批 GRN")
+    if db.scalar(select(FbnGrnReconciliationLine.id).where(FbnGrnReconciliationLine.plan_id == plan_id)):
+        raise HTTPException(status_code=409, detail="GRN 汇总明细已存在但没有可核对的批次提交，请先人工核查")
     plan_lines = db.scalars(select(FbnInboundPlanLine).where(
         FbnInboundPlanLine.plan_id == plan_id)).all()
     expected = {line.product_id: line.quantity for line in plan_lines}
