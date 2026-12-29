@@ -15,7 +15,8 @@
 - `PUT /api/v1/noon/credentials`: accepts the Noon service-account JSON fields `key_id`, `project_code`, `private_key` over HTTPS. Requires admin Bearer authentication.
 - Credentials are encrypted with Fernet and stored under `/var/lib/noon-ops/noon-credentials.enc`; the encryption key is generated on first save and stored separately at `/var/lib/noon-ops/noon-credentials.fernet`. Both files use mode 0600 and are owned by the API service account.
 - `POST /api/v1/noon/test-connection`: signs a short-lived RS256 JWT and checks the authenticated `/identity/v1/whoami` endpoint.
-- `POST /api/v1/noon/warehouses/list`: read-only warehouse listing with a maximum of 10 pages per request.
+- `POST /api/v1/noon/warehouses/list`: read-only Warehouse Platform listing with a maximum of 10 pages per request. Optional body fields are `fulfillment_system_code` and `next_token`; the response returns `warehouses`, `pages`, `has_more` and the continuation `next_token`. Submit that cursor in the next request to continue pagination.
+- Warehouse listing is informational only. It does not prove that a listed warehouse accepts FBN inbound inventory or expose an FBN appointment/ASN workflow; continue to use Seller Lab for actual FBN fulfillment-center selection and inbound operations.
 - Product catalog creation is enabled only through the explicit Noon Content API submit endpoint; price, stock, order and shipment writes remain disabled.
 
 - `POST /api/v1/noon/pricing/get`: read-only BatchGetPricing for 1–100 partner SKU + country pairs (`sa`, `ae`, `eg`); each item status must be checked independently.
@@ -397,6 +398,12 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - Damage remains visible but is not subtracted from expected delivery; only short shipment and loss reduce expected delivery. Delay events are counted separately.
 - Exception events without a `dispatch_batch_ref` remain visible as unallocated plan-level events and are not silently assigned to a batch.
 - The comparison is read-only and does not alter inventory or GRN; mismatches require operator evidence review.
+
+### Dispatch-to-GRN reconciliation CSV
+- `GET /api/v1/reports/fbn-dispatch-grn-reconciliation.csv` exports one row per dispatch-batch/SKU reconciliation, with dispatched, short-shipment, lost, damaged, expected-delivery and GRN accepted/rejected/unidentified quantities plus the resulting delta/status.
+- Optional filters: `plan_id`, `country=sa|ae`, and `product_id`. Non-positive IDs return HTTP 422; an unknown plan returns HTTP 404; a country/plan mismatch returns HTTP 422.
+- Legacy one-time handovers are exported at plan/SKU grain. Unallocated exception events are emitted as a separate `unallocated_exception_summary` row; when `product_id` is supplied, that summary is filtered to the same SKU.
+- Batch rows are never combined with aggregate handover rows, preventing duplicate quantity totals. The export is read-only and does not mutate dispatch, inventory, GRN or Noon account data.
 
 
 ### GRN-batch-linked rejected-goods returns
