@@ -2485,3 +2485,71 @@ def test_quick_asn_readiness_subtracts_active_plan_reservations(client):
     assert line["ready"] is False
     assert "已被其他 FBN 计划预留 7" in line["warnings"][0]
     assert after_reservation.json()["ready"] is False
+
+
+def test_fbn_procurement_trace_summary_reports_unmapped_plan_lines(client):
+    product = make_product(client, "FBN-PROCUREMENT-SUMMARY-UNMAPPED")
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-PROCUREMENT-SUMMARY-UNMAPPED",
+        "lines": [{"product_id": product["id"], "quantity": 10}],
+    })
+    assert plan.status_code == 201, plan.text
+    response = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan.json()['id']}/procurement-grn-trace",
+        headers=headers())
+    assert response.status_code == 200, response.text
+    summary = response.json()["procurement_summary"]
+    assert summary == {
+        "line_count": 1,
+        "complete_lines": 0,
+        "partial_lines": 0,
+        "unmapped_lines": 1,
+        "over_mapped_lines": 0,
+        "planned_quantity": 10,
+        "mapped_quantity": 0,
+        "unmapped_quantity": 10,
+        "status": "incomplete",
+        "scope": "inbound_plan_lines",
+        "boundary": "Internal PO-to-FBN traceability only; not proof of supplier payment, export clearance, carrier handover, or Noon warehouse receipt.",
+    }
+
+
+def test_fbn_procurement_trace_summary_reports_partial_source_coverage(client):
+    product = make_product(client, "FBN-PROCUREMENT-SUMMARY-PARTIAL")
+    supplier = client.post("/api/v1/suppliers", headers=headers(), json={
+        "name": "FBN summary supplier", "country": "China"
+    }).json()
+    order = client.post("/api/v1/purchase-orders", headers=headers(), json={
+        "order_no": "FBN-PROCUREMENT-SUMMARY-PO", "supplier_id": supplier["id"],
+        "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "5.00"}],
+    }).json()
+    assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
+        headers=headers()).status_code == 200
+    po_line_id = order["lines"][0]["id"]
+    received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
+        headers={**headers(), "Idempotency-Key": "FBN-PROCUREMENT-SUMMARY-RECEIPT"},
+        json={"lines": [{"purchase_order_line_id": po_line_id, "quantity": 6}]})
+    assert received.status_code == 200, received.text
+    plan = client.post("/api/v1/fbn/inbound-plans", headers=headers(), json={
+        "plan_no": "FBN-PROCUREMENT-SUMMARY-PARTIAL",
+        "lines": [{"product_id": product["id"], "quantity": 10}],
+    }).json()
+    mapped = client.post(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-sources",
+        headers=headers(), json={"source_ref": "SUPPLIER-BATCH-001", "lines": [{
+            "inbound_plan_line_id": plan["lines"][0]["id"],
+            "purchase_order_line_id": po_line_id, "quantity": 6,
+        }]})
+    assert mapped.status_code == 200, mapped.text
+    response = client.get(
+        f"/api/v1/fbn/inbound-plans/{plan['id']}/procurement-grn-trace",
+        headers=headers())
+    assert response.status_code == 200, response.text
+    summary = response.json()["procurement_summary"]
+    assert summary["status"] == "incomplete"
+    assert summary["complete_lines"] == 0
+    assert summary["partial_lines"] == 1
+    assert summary["unmapped_lines"] == 0
+    assert summary["planned_quantity"] == 10
+    assert summary["mapped_quantity"] == 6
+    assert summary["unmapped_quantity"] == 4
