@@ -264,6 +264,7 @@ class FbnDispatchExceptionEvent(Base):
     plan_id: Mapped[int] = mapped_column(Integer, ForeignKey("fbn_inbound_plans.id"), nullable=False, index=True)
     product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     exception_ref: Mapped[str] = mapped_column(String(96), nullable=False)
+    dispatch_batch_ref: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
     exception_type: Mapped[str] = mapped_column(String(32), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     occurred_at: Mapped[str] = mapped_column(String(40), nullable=False)
