@@ -1208,6 +1208,26 @@ def list_product_listing_readiness(
                     if not any(row["country"] == country and row["language"] == language
                                for row in localized_index.get(product.id, []))
                 ],
+                "reviewed_languages": [
+                    row["language"] for row in localized_index.get(product.id, [])
+                    if row["country"] == country and row["language"] in ("en", "ar")
+                    and row["status"] == "reviewed"
+                ],
+                "review_required_languages": [
+                    language for language in ("en", "ar")
+                    if any(row["country"] == country and row["language"] == language
+                           for row in localized_index.get(product.id, []))
+                    and not any(row["country"] == country and row["language"] == language
+                                and row["status"] == "reviewed"
+                                for row in localized_index.get(product.id, []))
+                ],
+                "internal_review_complete": (
+                    all(any(row["country"] == country and row["language"] == language
+                            and row["status"] == "reviewed"
+                            for row in localized_index.get(product.id, []))
+                        for language in ("en", "ar"))
+                ),
+                "platform_approval_status": "not_verified",
             },
         })
     complete = sum(1 for item in items if item["local_data_status"] == "complete")
@@ -1216,6 +1236,18 @@ def list_product_listing_readiness(
         "summary": {
             "product_count": len(items), "complete_local_data_count": complete,
             "incomplete_local_data_count": len(items) - complete,
+            "localized_content_complete_count": sum(
+                1 for item in items
+                if not item["localized_content_coverage"]["missing_languages"]
+            ),
+            "localized_content_internal_review_complete_count": sum(
+                1 for item in items
+                if item["localized_content_coverage"]["internal_review_complete"]
+            ),
+            "localized_content_pending_review_count": sum(
+                1 for item in items
+                if item["localized_content_coverage"]["review_required_languages"]
+            ),
         },
         "scope": "local_product_master_completeness_only",
         "limitations": [
