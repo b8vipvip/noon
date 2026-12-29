@@ -3113,7 +3113,8 @@ def record_fbn_warehouse_snapshot_exception(
           dependencies=[Depends(require_admin)])
 def export_fbn_warehouse_snapshot_exception_reviews_csv(
     country: str | None = None, snapshot_id: int | None = None,
-    product_id: int | None = None, db: Session = Depends(get_db)
+    product_id: int | None = None, sku: str | None = None,
+    db: Session = Depends(get_db)
 ):
     if country is not None and country not in ("sa", "ae"):
         raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
@@ -3121,6 +3122,10 @@ def export_fbn_warehouse_snapshot_exception_reviews_csv(
         raise HTTPException(status_code=422, detail="snapshot_id 必须为正整数")
     if product_id is not None and product_id < 1:
         raise HTTPException(status_code=422, detail="product_id 必须为正整数")
+    if sku is not None:
+        sku = sku.strip()
+        if not sku or len(sku) > 128:
+            raise HTTPException(status_code=422, detail="sku 必须为 1–128 个字符")
     if snapshot_id is not None:
         snapshot = db.get(FbnWarehouseSnapshot, snapshot_id)
         if snapshot is None:
@@ -3139,6 +3144,8 @@ def export_fbn_warehouse_snapshot_exception_reviews_csv(
         query = query.where(FbnWarehouseSnapshot.country == country)
     if product_id is not None:
         query = query.where(FbnWarehouseSnapshotExceptionEvent.product_id == product_id)
+    if sku is not None:
+        query = query.where(func.lower(Product.sku) == sku.lower())
     records = db.execute(query.order_by(
         FbnWarehouseSnapshot.country, FbnWarehouseSnapshot.as_of,
         FbnWarehouseSnapshot.id, FbnWarehouseSnapshotExceptionEvent.created_at,
@@ -4684,12 +4691,24 @@ def get_fbn_dispatch_reconciliation(plan_id: int, db: Session = Depends(get_db))
           dependencies=[Depends(require_admin)])
 def export_fbn_dispatch_grn_reconciliation_csv(
     plan_id: int | None = None, country: str | None = None,
-    product_id: int | None = None, db: Session = Depends(get_db)
+    product_id: int | None = None, sku: str | None = None,
+    db: Session = Depends(get_db)
 ):
     """Export one row per dispatch-batch/SKU reconciliation without mutating source ledgers."""
     for value, name in ((plan_id, "plan_id"), (product_id, "product_id")):
         if value is not None and value < 1:
             raise HTTPException(status_code=422, detail=f"{name} 必须为正整数")
+    if sku is not None:
+        sku = sku.strip()
+        if not sku or len(sku) > 128:
+            raise HTTPException(status_code=422, detail="sku 必须为 1–128 个字符")
+        sku_product_id = db.scalar(select(Product.id).where(func.lower(Product.sku) == sku.lower()))
+        if sku_product_id is None:
+            product_id = -1
+        elif product_id is not None and product_id != sku_product_id:
+            raise HTTPException(status_code=422, detail="sku 与 product_id 不匹配")
+        else:
+            product_id = sku_product_id
     if country is not None and country not in ("sa", "ae"):
         raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
     if plan_id is not None:
@@ -5805,6 +5824,7 @@ def refresh_noon_report_export(export_code: str, db: Session = Depends(get_db)):
 def list_fbn_warehouse_snapshot_exception_queue(
     country: str | None = None, review_status: str = "unreviewed",
     exception_type: str | None = None, product_id: int | None = None,
+    sku: str | None = None,
     limit: int = 100, cursor_as_of: datetime | None = None,
     cursor_id: int | None = None, db: Session = Depends(get_db)
 ):
@@ -5815,6 +5835,17 @@ def list_fbn_warehouse_snapshot_exception_queue(
         raise HTTPException(status_code=422, detail="review_status 仅支持 unreviewed、reviewed、open、resolved 或 all")
     if product_id is not None and product_id < 1:
         raise HTTPException(status_code=422, detail="product_id 必须为正整数")
+    if sku is not None:
+        sku = sku.strip()
+        if not sku or len(sku) > 128:
+            raise HTTPException(status_code=422, detail="sku 必须为 1–128 个字符")
+        sku_product_id = db.scalar(select(Product.id).where(func.lower(Product.sku) == sku.lower()))
+        if sku_product_id is None:
+            product_id = -1
+        elif product_id is not None and product_id != sku_product_id:
+            raise HTTPException(status_code=422, detail="sku 与 product_id 不匹配")
+        else:
+            product_id = sku_product_id
     valid_exception_types = {
         "reserved_plus_damaged_exceeds_on_hand", "on_hand_decreased",
         "damaged_quantity_increased", "reserved_quantity_increased"
