@@ -1342,7 +1342,7 @@ async function loadFbnSnapshotExceptionQueue(reset=true){
     state=$("fbnQueueStatus").value,type=$("fbnQueueType").value,
     productRaw=$("fbnQueueProductId").value.trim(),summary=$("fbnQueueSummary"),
     button=$("fbnQueueRefresh"),more=$("fbnQueueLoadMore");
-  if(productRaw&&!/^[1-9]\\d*$/.test(productRaw)){
+  if(productRaw&&!/^[1-9]\d*$/.test(productRaw)){
     msg.textContent="SKU 商品 ID 必须为正整数。";return;
   }
   if(reset){fbnQueueCursor=null;box.replaceChildren();}
@@ -1487,8 +1487,8 @@ $("exportFbnReturns").onclick=()=>downloadReport("/api/v1/reports/fbn-rejected-r
 $("exportFbnExceptionReviews").onclick=()=>{
   const country=$("fbnExceptionCountry").value,snapshotRaw=$("fbnExceptionSnapshotId").value.trim(),
     productRaw=$("fbnExceptionProductId").value.trim();
-  if(snapshotRaw&&!/^[1-9]\\d*$/.test(snapshotRaw)){$("reportMsg").textContent="快照 ID 必须为正整数。";return}
-  if(productRaw&&!/^[1-9]\\d*$/.test(productRaw)){$("reportMsg").textContent="SKU 商品 ID 必须为正整数。";return}
+  if(snapshotRaw&&!/^[1-9]\d*$/.test(snapshotRaw)){$("reportMsg").textContent="快照 ID 必须为正整数。";return}
+  if(productRaw&&!/^[1-9]\d*$/.test(productRaw)){$("reportMsg").textContent="SKU 商品 ID 必须为正整数。";return}
   const params=new URLSearchParams();
   if(country)params.set("country",country);
   if(snapshotRaw)params.set("snapshot_id",snapshotRaw);
