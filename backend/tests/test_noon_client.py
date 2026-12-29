@@ -375,3 +375,21 @@ def test_request_rejects_oversized_json_response():
     with pytest.raises(noon_client.NoonApiError) as error:
         noon_client._request(FakeOpener(), "GET", "/identity/v1/whoami")
     assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+
+
+def test_connection_does_not_return_raw_whoami_identity(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((session, method, path))
+        return 200, {"email": "operator@example.test", "person_name": "Private Name", "id": "private-id"}
+
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    result = noon_client.test_connection()
+    assert result == {
+        "authenticated": True, "project_code": "PRJ688067", "identity_verified": True,
+    }
+    assert "operator@example.test" not in str(result)
+    assert "Private Name" not in str(result)
+    assert calls == [("session", "GET", "/identity/v1/whoami")]
