@@ -2328,18 +2328,23 @@ def list_fbn_warehouse_snapshot_exceptions(snapshot_id: int, db: Session = Depen
         product = db.get(Product, product_id)
         for exception_type in exception_types:
             history = history_by_key.get((product_id, exception_type), [])
+            latest_outcome = history[-1]["outcome"] if history else None
+            resolved_outcomes = {"corrected_at_source", "accepted_variance", "false_positive"}
             items.append({
                 "product_id": product_id, "sku": product.sku if product else None,
                 "exception_type": exception_type,
-                "status": history[-1]["outcome"] if history else "unreviewed",
+                "status": latest_outcome or "unreviewed",
+                "work_status": "resolved" if latest_outcome in resolved_outcomes else "open",
                 "history": history
             })
     delta = _fbn_snapshot_delta(db, snapshot)
     status_counts: dict[str, int] = {"unreviewed": 0}
+    work_status_counts: dict[str, int] = {"open": 0, "resolved": 0}
     exception_type_counts: dict[str, int] = {}
     for item in items:
         status = item["status"]
         status_counts[status] = status_counts.get(status, 0) + 1
+        work_status_counts[item["work_status"]] += 1
         exception_type_counts[item["exception_type"]] = (
             exception_type_counts.get(item["exception_type"], 0) + 1
         )
@@ -2350,6 +2355,9 @@ def list_fbn_warehouse_snapshot_exceptions(snapshot_id: int, db: Session = Depen
             "total": len(items),
             "reviewed": len(items) - status_counts.get("unreviewed", 0),
             "unreviewed": status_counts.get("unreviewed", 0),
+            "open": work_status_counts["open"],
+            "resolved": work_status_counts["resolved"],
+            "by_work_status": work_status_counts,
             "by_status": status_counts,
             "by_exception_type": exception_type_counts
         },

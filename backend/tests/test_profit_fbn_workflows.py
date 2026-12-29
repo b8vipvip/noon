@@ -2049,6 +2049,10 @@ def test_fbn_warehouse_snapshot_exception_reviews_are_append_only_audited_and_id
     assert summary["reviewed"] == 1
     assert summary["unreviewed"] == 2
     assert summary["by_status"] == {"unreviewed": 2, "investigating": 1}
+    assert summary["open"] == 3
+    assert summary["resolved"] == 0
+    assert summary["by_work_status"] == {"open": 3, "resolved": 0}
+    assert all(row["work_status"] == "open" for row in listed.json()["exceptions"])
     assert summary["by_exception_type"] == {
         "on_hand_decreased": 1,
         "reserved_quantity_increased": 1,
@@ -2074,6 +2078,24 @@ def test_fbn_warehouse_snapshot_exception_reviews_are_append_only_audited_and_id
                       headers=headers()).status_code == 422
     assert client.get(export_url + "?country=invalid", headers=headers()).status_code == 422
     assert client.get(export_url).status_code in (401, 403)
+
+    # A later terminal outcome resolves the active exception without mutating
+    # the earlier append-only investigation event.
+    resolved_event = client.post(endpoint, headers=headers(), json={
+        **payload, "resolution_ref": "NOON-EXCEPTION-REVIEW-RESOLVED-002",
+        "outcome": "corrected_at_source",
+        "notes": "Warehouse source export corrected; variance reconciled."
+    })
+    assert resolved_event.status_code == 201, resolved_event.text
+    resolved_view = client.get(endpoint, headers=headers()).json()
+    resolved_item = next(row for row in resolved_view["exceptions"]
+                         if row["exception_type"] == "on_hand_decreased")
+    assert resolved_item["status"] == "corrected_at_source"
+    assert resolved_item["work_status"] == "resolved"
+    assert len(resolved_item["history"]) == 2
+    assert resolved_view["summary"]["open"] == 2
+    assert resolved_view["summary"]["resolved"] == 1
+    assert resolved_view["summary"]["by_work_status"] == {"open": 2, "resolved": 1}
 
 
 def test_fbn_warehouse_snapshot_exception_review_rejects_unmatched_sku(client):
