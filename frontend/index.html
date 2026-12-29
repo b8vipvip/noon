@@ -563,6 +563,7 @@ async function loadNoonWarehouses(reset=true){
     })});
     const warehouses=Array.isArray(result.warehouses)?result.warehouses:[];
     for(const warehouse of warehouses){
+      if(!warehouse||typeof warehouse!=="object")continue;
       const row=document.createElement("div");row.className="task";
       const title=document.createElement("strong");
       title.textContent=warehouse.warehouse_name||warehouse.name||warehouse.warehouse_code||warehouse.code||warehouse.id||"Noon Warehouse";
