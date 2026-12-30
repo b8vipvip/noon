@@ -5961,6 +5961,105 @@ def reconcile_noon_fbn_inventory_report_catalog(
         })
         aggregate["qty"] += item["qty"]
 
+    # Compare only with a snapshot whose stored calendar date exactly matches
+    # the report close_date. Missing rows remain unknown, never silently zero.
+    snapshot_candidates = db.scalars(select(FbnWarehouseSnapshot).where(
+        FbnWarehouseSnapshot.country == stage.country
+    ).order_by(FbnWarehouseSnapshot.as_of.desc(), FbnWarehouseSnapshot.id.desc())).all()
+    matching_snapshots = [
+        row for row in snapshot_candidates
+        if row.as_of.date() == stage.close_date
+    ]
+    snapshot_comparison: dict[str, Any] = {
+        "status": "no_snapshot_for_close_date",
+        "date_match_rule": "stored as_of calendar date must equal report close_date; no implicit timezone conversion",
+        "snapshot": None, "comparable_product_count": 0,
+        "snapshot_only_product_count": 0, "items": [],
+    }
+    if matching_snapshots:
+        snapshot = matching_snapshots[0]
+        snapshot_lines = db.scalars(select(FbnWarehouseSnapshotLine).where(
+            FbnWarehouseSnapshotLine.snapshot_id == snapshot.id
+        ).order_by(FbnWarehouseSnapshotLine.product_id)).all()
+        snapshot_by_product = {line.product_id: line for line in snapshot_lines}
+        # Only exact, documented semantic equivalents are compared. Other Noon
+        # inventory types (e.g. researching/NDR/CIR) are deliberately not mapped
+        # onto the narrower local on-hand/reserved/damaged snapshot fields.
+        report_field_by_type = {
+            "saleable live": "available",
+            "reserved": "reserved",
+            "damaged": "damaged",
+        }
+        report_by_product: dict[int, dict[str, int]] = {}
+        for item in parsed["rows"]:
+            psku = str(item.get("psku_canonical") or "").strip().casefold()
+            pbarcode = str(item.get("pbarcode_canonical") or "").strip().casefold()
+            psku_product = by_sku.get(psku) if psku else None
+            barcode_product = by_barcode.get(pbarcode) if pbarcode else None
+            if psku_product and barcode_product and psku_product.id != barcode_product.id:
+                continue
+            product = psku_product or barcode_product
+            field = report_field_by_type.get(str(item["inventory_type"]).strip().casefold())
+            if product is None or field is None:
+                continue
+            report_by_product.setdefault(product.id, {}).setdefault(field, 0)
+            report_by_product[product.id][field] += item["qty"]
+
+        comparison_items = []
+        comparable_products = set()
+        snapshot_only_products = set(snapshot_by_product) - set(report_by_product)
+        for product_id in sorted(set(report_by_product) | set(snapshot_by_product)):
+            report_values = report_by_product.get(product_id, {})
+            local = snapshot_by_product.get(product_id)
+            product = db.get(Product, product_id)
+            local_values = ({
+                "available": local.on_hand_quantity - local.reserved_quantity - local.damaged_quantity,
+                "reserved": local.reserved_quantity,
+                "damaged": local.damaged_quantity,
+            } if local else {})
+            variances = {}
+            for field, report_qty in report_values.items():
+                local_qty = local_values.get(field)
+                variances[field] = {
+                    "report_quantity": report_qty,
+                    "snapshot_quantity": local_qty,
+                    "delta_report_minus_snapshot": report_qty - local_qty if local_qty is not None else None,
+                    "status": "compared" if local_qty is not None else "not_listed_in_snapshot",
+                }
+            if report_values and local:
+                comparable_products.add(product_id)
+            comparison_items.append({
+                "product_id": product_id, "sku": product.sku if product else None,
+                "product_name": product.name if product else None,
+                "status": (
+                    "compared" if report_values and local else
+                    "not_listed_in_snapshot" if report_values else "not_listed_in_report"
+                ),
+                "variances": variances,
+            })
+        snapshot_comparison = {
+            "status": "compared",
+            "date_match_rule": "stored as_of calendar date must equal report close_date; no implicit timezone conversion",
+            "snapshot": {
+                "id": snapshot.id, "snapshot_ref": snapshot.snapshot_ref,
+                "as_of": snapshot.as_of.isoformat(), "source_ref": snapshot.source_ref,
+            },
+            "comparable_product_count": len(comparable_products),
+            "snapshot_only_product_count": len(snapshot_only_products),
+            "items": comparison_items[:500],
+            "items_truncated": len(comparison_items) > 500,
+            "comparison_fields": {
+                "saleable live": "available = on_hand - reserved - damaged",
+                "reserved": "reserved_quantity",
+                "damaged": "damaged_quantity",
+            },
+            "unmapped_inventory_types": sorted({
+                str(item["inventory_type"]) for item in parsed["rows"]
+                if str(item["inventory_type"]).strip().casefold() not in report_field_by_type
+            }),
+            "missing_rows_are_unknown_not_zero": True,
+        }
+
     return {
         "report_ref": stage.report_ref, "country": stage.country,
         "close_date": stage.close_date.isoformat(), "source_sha256": stage.source_sha256,
