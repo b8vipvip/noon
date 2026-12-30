@@ -1,0 +1,155 @@
+# Noon Global China Directship 首发路径与准备清单（2026-12-30）
+
+## 1. 目标与范围
+
+本项目卖家主体为中国大陆公司，首发市场 KSA，产品为 Shemagh / Ghutrah。Noon 官方 Global China Directship 指南为现有 FBN 方案之外新增了一个更适合低库存试销的候选路径。
+
+官方指南：
+- Global China Directship 概览与配置：https://helpcenter.noon.partners/en/category/global-selling/overview-of-noon-global-china-selling-and-step-by-step-setup-guide
+- Global Selling Invoicing Profile：https://helpcenter.noon.partners/en/category/global-selling/how-to-setup-the-invoicing-profile-for-global-selling
+- KSA Seller Terms：https://helpcenter.noon.partners/en/category/onboarding-and-registration/ksa-seller-terms-and-conditions-tandcs
+
+本文件只做官方规则整理和内部准备，不代表该卖家账号已经开通 Global China，也不构成税务/法律意见。
+
+## 2. Global China Directship 的官方流程
+
+Noon Global China 指南说明，中国卖家可以向 KSA/UAE 消费者销售，不需要当地商业注册、贸易许可或当地 VAT setup（这是该 Global China 项目的指南描述，仍须以卖家账号实际项目条款为准）。卖家负责国内备货、商品包装及将订单交至 Noon 深圳/香港集货点；Noon 管理集货点之后的国际空运、清关及最后一公里配送。
+
+Transfer Price 官方公式：
+`Transfer Price = Product Cost + Target Profit + Domestic Shipping to noon hubs`
+
+官方指南特别说明：该 Transfer Price 不另加国际运费、目的国关税或目的国 VAT（由 Noon 管理并向客户收取）。最终售价应低于 SAR/AED 1,000。中国 origin 卖家可以使用 noon Ads，但不能参加 deal/discount promotions。
+
+### 七步 Seller Lab 流程
+
+1. Store Management → Legal：创建 Cross-Border Invoicing Profile。
+2. 为 China 或 Hong Kong origin 创建/关联 Legal Entity，并关联收款 Payment Method；签署对应 Agreement。
+3. Fulfilled by Partner → Warehouse → Create Directship Warehouse，选择 China 或 Hong Kong。
+4. 设置 processing days（最多 5 天）；配置 International Logistics → KSA Marketplace → Non-Bulky Items（如同时销售 UAE，另加 UAE delivery model）。
+5. 前向交接仅 Drop-off；反向退货交接仅 Pick。
+6. 每个颜色/尺码变体使用独立、可扫描的一维条码；条码绑定后不可删除。
+7. 上传实际包装重量、尺寸、原产地 cn/hk 和 HS code；设置 KSA transfer price（USD）及库存；收到订单后在 Directship 页面处理，打印 AWB 并交至 Noon 指定国内集货点。
+
+官方指南还列明：
+- 单件重量上限：Global Product Update 每件不超过 2kg。
+- 计费重量：实重与体积重取较高者。
+- 体积重：长 × 宽 × 高 / 5000（cm / kg）。
+- 页面库存单品更新会同步 KSA/UAE；批量 FBP Stock 更新必须分别提供 ae、sa 行。
+- 产品包装内侧要有产品条码，外包装贴 AWB。
+- 指南列出的国内集货点为东莞与香港；实际交货地址/时间必须以账号 Seller Lab 的最新 AWB 和项目指引为准，不得直接将文档中的地址当作发货授权。
+
+## 3. 必须澄清的合同与 VAT 边界
+
+存在需要 Noon 书面澄清的规则差异：
+
+- Global China Directship 专项指南称无需当地商业注册、贸易许可或当地 VAT setup，并称 Noon 管理目的国清关、关税和 VAT。
+- KSA Seller Terms 的一般条款将非沙特注册法律实体的 VAT registration as non-resident business 列入 Onboarding Documents，并将卖家收集、申报、缴纳 VAT 的责任写入一般条款。
+- 两份文件可能适用于不同项目/交易模型，不能把专项 Global China 指南扩展为所有 KSA FBN/FBP 模式的豁免，也不能忽略账号实际签署的项目合同。
+
+在 Seller Lab 进行任何价格/库存/发货写入前，应通过官方 Seller Support 书面确认：
+1. 中国大陆公司当前 Seller ID 是否获批 Global China Directship（而非仅 International Seller/FBN）。
+2. KSA marketplace 是否已经启用 China origin delivery model。
+3. 对 Global China Directship 订单，Noon 是否作为目的国清关/进口 VAT 与销售 VAT 的责任主体；卖家需要提供哪些中国出口文件、商业发票和收款发票。
+4. KSA Seller Terms 中非居民 VAT registration 条款对 Global China Directship 是否有专项豁免或替代安排，要求 Noon 引用具体项目合同条款。
+5. Transfer Price 的结算币种、汇率、结算时间、妥投/退货/拒收/丢件扣款和退款规则。
+6. 产品类目、Shemagh/Ghutrah、纺织品法规/SABER 要求是否由 Noon 清关流程覆盖；供应商和卖家仍需提供何种纺织品合规资料。
+7. 广告、促销限制、退货地址、逆向物流费用和产品责任如何适用。
+
+## 4. Global China 与 FBN / 本地采购 FBN 比较
+
+| 项目 | Global China Directship | 中国供货 → KSA FBN | 沙特本地采购 → KSA FBN |
+|---|---|---|---|
+| 库存位置 | 中国卖家仓/集货点履约 | Noon KSA 仓 | Noon KSA 仓 |
+| 订单发货 | 订单后交至中国 Noon 集货点 | 当地仓直接发货 | 当地仓直接发货 |
+| 国际运输 | 按专项指南由 Noon 管理 | 卖家/进口商安排入仓 | 通常无跨境头程 |
+| 进口清关/关税 | 专项指南称由 Noon 管理 | 需确定 IOR、关税与 VAT | 采购若为 KSA 本地货，仍核对本地发票和原产地 |
+| 仓储费 | 不按 FBN 本地库存模型计 | 有 FBN 仓储费用 | 有 FBN 仓储费用 |
+| 目的国销售 VAT | 专项指南称由 Noon 管理并向客户收取；须核对合同 | 依卖家/IOR/合同与税务结构确认 | 依卖家身份与合同确认 |
+| 时效 | 跨境订单履约 | 本地库存较快 | 本地库存较快 |
+| 库存风险 | 低，库存留在中国 | 较高，库存提前入仓 | 较高，库存提前入仓 |
+| 当前状态 | 新增优先核验路线，账号资格未验证 | 原计划，IOR/VAT 未清 | 供应商/报价未清 |
+
+**当前建议：** 先核验 Global China Directship 账号资格和实际结算条款，作为首批低库存试销的优先候选；FBN 保留为销量验证后的第二阶段方案。此建议不等于已获得 Noon 批准。
+
+## 5. 本地成本与 USD Transfer Price 计算器
+
+新增内部 API：
+`POST /api/v1/profit/global-china-transfer-price/calculate`
+
+输入：
+- SKU
+- 商品采购成本 CNY
+- 目标利润 CNY
+- 发往 Noon 国内集货点运费 CNY
+- 其他成本准备金 CNY（可选，显式录入）
+- CNY/USD 汇率（由运营人员输入）
+- 实际包装重量 kg
+- 完整包装长宽高 cm
+
+输出：
+- Transfer Price CNY 等值
+- USD Transfer Price
+- 成本构成
+- 目标利润占 Transfer Price 比例
+- 实重、体积重、计费重量及 2kg 上限校验
+
+公式为官方 Transfer Price 公式加显式录入的其他成本准备金；不得默认叠加 FBN referral、FBN storage、FBN outbound 或普通 FBP Directship fee。USD Transfer Price 是卖家净结算价格，不是消费者零售价。汇率是用户输入假设，不自动取实时汇率。
+
+### 纯示例（非真实商品成本/报价）
+
+假设：
+- 商品成本 CNY 28
+- 目标利润 CNY 20
+- 国内送 Noon 集货点运费 CNY 3
+- 其他准备金 CNY 2
+- 输入汇率 CNY 7.2 / USD
+- 包装实重 0.25kg，包装尺寸 30×25×2cm
+
+则：
+- 体积重 = 30×25×2/5000 = 0.30kg
+- 计费重量 = 0.30kg（实重/体积重取高）
+- Transfer Price = CNY 53.00
+- USD Transfer Price = USD 7.36
+
+这是 API 单元测试的虚拟样例，不得写回商品主档或用于供应商采购决策。
+
+## 6. 当前候选 SKU 的缺口
+
+| SKU | 产品 | 真实包装重量/尺寸 | 条码 | 材质/型号 | Global China readiness |
+|---|---|---|---|---|---|
+| SHEMAGH-RW-CAND-001 | 红白 Shemagh | 待样品测量 | 未生成/未绑定 | 待确认 | Blocked |
+| GHUTRAH-WH-CAND-001 | 白色 Ghutrah | 待样品测量 | 未生成/未绑定 | 待确认 | Blocked |
+
+不得为未知产品编造条码、HS code、材质或重量。条码必须在真实变体确认后生成并按 Noon 规则永久映射。
+
+## 7. SABER 与标签控制仍然适用
+
+Global China 专项物流由 Noon 管理，不等于商品本身豁免所有沙特产品安全/纺织品法规。SABER 官方候选 HS 621490130000（Headscarves）显示适用 Textile Products Technical Regulation，要求 COC 或 QM；最终 HS code 必须由清关/合规专业人员按实物确认。SABER 另公告自 2026-10-01 起，指定技术法规范围内的产品标签需包含供应商（进口商或本地制造商）名称及商业登记号；必须确认该纺织品编码是否落入公告适用法规清单，并按 Noon 书面答复/清关代理核验后设计标签。
+
+官方来源：
+- SABER HS code lookup：https://saber.sa/Home/HSCodes?query=QNDi9mucYgACBNg3LWH0%2Fy9U+c7nq+AIa9x%2FW3Nq1FauEi2E7qtP3UvZEkwD%2Fv4H
+- SABER supplier name / CR label circular：https://saber.sa/Assets/Home/Circular_Supplier_Name_and_CR_on_Product.pdf
+- SASO Textile Products Technical Regulation：https://www.saso.gov.sa/en/laws-and-regulations/technical_regulations/pages/default.aspx?TechnicalCat=2
+
+## 8. 验收与放行 Gate
+
+- [ ] Seller Lab 显示 Global China / China origin 相关项目资格。
+- [ ] China origin invoicing profile 已创建，Legal Entity 已批准并签约。
+- [ ] Payment Method 已通过审核并关联。
+- [ ] China Directship Warehouse 已建立。
+- [ ] KSA International Logistics delivery model 已启用。
+- [ ] processing time ≤ 5 days；forward handover=drop-off。
+- [ ] 每个实际变体都有独立、可扫描条码。
+- [ ] 实际包装重量与三边尺寸已测量；计费重量 ≤ 2kg。
+- [ ] 最终 HS code 和原产地已由合规人员确认。
+- [ ] KSA 纺织品/SABER/标签要求已书面确认。
+- [ ] USD Transfer Price、结算周期、退货/拒收扣款条款已确认。
+- [ ] 先做少量真实订单试运行，再评估是否扩大库存。
+- [ ] 不在没有用户明确批准的情况下发布真实价格、库存、Offer 或创建发货单。
+
+## 9. 当前状态
+
+生产 Noon Ops 仅有 15 条供应商候选线索、0 条正式报价、2 个规格未完成的 draft SKU。当前没有 Noon Global China 账号资格证明、没有实际包装测量、没有条码映射，也没有向 Noon Seller Lab 写入价格、库存或发货。
+
+本阶段可做：内部测算、文档、代码测试、只读账号资格核验、供应商询价准备。
+本阶段不可做：将候选 SKU 发布为真实商品、设置实际 transfer price/stock、创建订单发货、发货到东莞/香港集货点、采购或支付。
