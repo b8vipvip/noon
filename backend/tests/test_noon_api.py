@@ -467,3 +467,34 @@ def test_fbn_report_reconciliation_keeps_warehouse_types_separate(client, monkey
     by_type = {item["warehouse_type"]: item["qty"] for item in aggregates}
     assert by_type == {"fbn": 10, "cross_dock": 7}
     assert response.json()["inventory_mutated"] is False
+
+
+def test_fbn_report_stage_removes_new_file_when_database_commit_fails(client, monkeypatch, tmp_path):
+    from app import main
+    from sqlalchemy.orm import Session
+
+    content = (
+        "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
+        "country,warehouse_type,title,brand,family,inventory_type,exdoc_ref,qty,"
+        "volumetric_weight,longest_side,median_side,shortest_side,size_classification\\n"
+        "2026-12-29,123,PB-1,NOON-SKU-1,LOCAL-1,JED1,sa,fbn,Shemagh,Royal Ghutrah,"
+        "Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel\\n"
+    ).encode()
+    staging_dir = tmp_path / "fbn-inventory-report-staging"
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+
+    def fail_commit(self):
+        raise RuntimeError("simulated database commit failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, "commit", fail_commit)
+        with pytest.raises(RuntimeError, match="simulated database commit failure"):
+            client.post(
+                "/api/v1/noon/reports/fbn-inventory/stage",
+                headers=admin_headers(),
+                params={"country": "sa", "close_date": "2026-12-29"},
+                files={"file": ("inventory.csv", content, "text/csv")},
+            )
+
+    assert staging_dir.exists()
+    assert list(staging_dir.iterdir()) == []
