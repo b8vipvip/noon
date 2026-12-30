@@ -100,3 +100,19 @@ Best regards,
 - [ ] 不发送护照、公司敏感证件或银行资料。
 - [ ] 不承诺订单数量、价格、独家代理或预付款。
 - [ ] 对 Haraj 等分类广告卖家，先核验身份和实物，再讨论付款。
+
+
+## F. Saudi textile compliance / SABER document request (add to both supplier versions)
+
+Please also provide:
+- The exact 12-digit HS code you have previously used for this product in Saudi Arabia, if any, and copies of prior import documents with confidential values masked. This is supporting information only; our Saudi customs broker will independently confirm classification.
+- Whether the exact model/SKU has a Saudi SABER Product Conformity Certificate (COC), Quality Mark (QM), or other applicable conformity document. Provide certificate number, issuing body, scope, model list, manufacturer, issue/expiry dates and a copy with sensitive data masked.
+- Any textile laboratory reports for fiber composition, restricted substances/chemical safety, color fastness and dimensional stability/shrinkage. State the test method, laboratory and tested model/batch.
+- Photos or artwork for fiber composition, country-of-origin and care labels, including Arabic text if already available.
+- Manufacturer's legal name and factory address, separately from brand owner, exporter and trading company.
+
+A certificate for another model, another factory or another legal manufacturer must not be represented as covering the quoted product. A supplier's claimed HS code or certificate is not a substitute for confirmation by the Saudi importer, customs broker and the relevant conformity assessment body.
+
+## G. 采购方合规核验说明
+
+供应商提供的 HS 编码、SABER 证书和检测报告仅作尽调材料，不代表进口合规已通过。沙特清关代理须按最终样品确认 12 位 HS 编码，并在 SABER 查询对应纺织品法规；如适用 COC/QM，须确认该证书覆盖实际制造商、品牌、型号和批次。未经确认不得将“有证书”作为采购放行依据。
