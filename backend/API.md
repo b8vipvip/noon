@@ -467,3 +467,14 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - `GET /api/v1/noon/reports/fbn-inventory/stages/{report_ref}/reconciliation` verifies the staged source path and SHA-256, re-parses the original CSV, and performs read-only catalog mapping. It matches `psku_canonical` exactly to local `Product.sku`, falling back to `pbarcode_canonical` exactly to `Product.pbarcode`; Noon-generated `sku` is never assumed to be a local seller SKU. It reports mapping coverage, conflicts, unmapped SKUs and warehouse/inventory-type quantity aggregates without changing inventory or purchase orders.
 
 - `GET /api/v1/noon/reports/fbn-inventory/stages/{report_ref}/reconciliation` additionally compares the staged report with the latest local FBN snapshot whose stored calendar date exactly equals the report close date. It compares only exact semantic mappings: Saleable live to available (on-hand minus reserved and damaged), Reserved to reserved, and Damaged to damaged. Other inventory types remain unmapped; missing SKU rows are unknown rather than zero. The comparison is read-only and reports the snapshot reference/date and SKU-level deltas.
+
+
+## Noon Global China Directship transfer-price calculator
+
+- `POST /api/v1/profit/global-china-transfer-price/calculate` — authenticated, non-persistent internal calculation for the Global China Directship channel.
+- Inputs: SKU, product cost CNY, target profit CNY, domestic shipping to Noon China/HK hub CNY, optional explicit other-cost reserve CNY, operator-supplied CNY-per-USD rate, actual packaged weight and complete packaged dimensions.
+- Formula: product cost + target profit + domestic shipping to Noon hub + explicitly entered other-cost reserve; output includes CNY equivalent and USD transfer price.
+- Weight check: volumetric weight = L×W×H/5000; chargeable weight = max(actual, volumetric); rejects chargeable weight >2kg.
+- This endpoint does not reuse FBN referral/storage/outbound fees or ordinary FBP Directship outbound fee. It does not write Noon prices, stock, offers, catalog or shipments, and does not persist scenarios.
+- USD Transfer Price is the seller's net payout amount, not the consumer-facing retail price. Exchange rate is an operator-entered assumption.
+- Source: https://helpcenter.noon.partners/en/category/global-selling/overview-of-noon-global-china-selling-and-step-by-step-setup-guide
