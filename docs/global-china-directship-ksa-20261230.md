@@ -181,3 +181,18 @@ Global China 专项物流由 Noon 管理，不等于商品本身豁免所有沙�
 - 实际 USD Transfer Price 结算周期、退货/拒收/丢件扣款、项目合同 VAT 条款。
 - 两个候选 SKU 的真实包装重量/尺寸、条码、最终 HS code 和纺织品合规。
 - 尚未设置真实 Transfer Price、库存、Offer 或发货；未采购或付款。
+
+
+## 11. Noon API 只读身份与仓库诊断（2026-12-30）
+
+生产 Service Account 的只读连接测试再次通过：Noon API 返回 authenticated / identity_verified。随后调用现有 Warehouse Platform ListWarehouses 诊断，使用 FBN filter 返回 0 个仓库、1 页、无下一页。
+
+**解释边界：** 项目 `backend/API.md` 已明确该 Warehouse Platform / Stock API 是 FBPI（Fulfilled by Partner Inventory）导向的接口，不是 FBN ASN 入仓流程，也不能用于证明 Global China Directship 的资格或仓库配置。FBN 的 ASN/预约仍由 Seller Lab 操作；Global China 的 China Directship Warehouse 也必须在 Seller Lab 按专项指南创建。
+
+因此本次 API 诊断只证明 Noon Service Account 身份有效，不证明：
+- Seller ID 已开通 Global China Directship；
+- KSA FBN 仓库是否对 Seller Lab 可见；
+- China Directship Warehouse / KSA delivery model 已创建；
+- Global China Transfer Price 或结算条款已批准。
+
+后续必须以 Seller Lab 对应项目页面、签署合同及 Noon 官方书面答复为证据，不把空的 FBPI Warehouse API 结果误用为 FBN/Global China 的权限结论。
