@@ -505,5 +505,5 @@ We request written confirmation for both KSA and UAE before shipping inventory.
 官方依据：
 - [Noon Warehouse Platform — ListWarehouses](https://noon-docs.noonpartners.dev/docs/api-reference/warehouse_platform/warehouse-platform-service-list-warehouses)
 - [Noon Stock API Quickstart](https://noon-docs.noonpartners.dev/docs/stock/stock-quickstart)
-- [Noon Reports API](https://noon-docs.noonpartners.dev/docs/reports/reports-api)
+- [Noon Reports — GetExportCategoryList](https://noon-docs.noonpartners.dev/docs/api-reference/impex/impex-service-get-export-category-list)
 - [Noon Seller Help — Creating and Managing a warehouse](https://supportagent.noon.partners/portal/en/kb/articles/creating-and-managing-a-warehouse)
