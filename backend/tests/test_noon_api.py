@@ -537,7 +537,7 @@ def test_fbn_report_stage_preserves_file_when_commit_succeeds_then_raises(client
         params={"country": "sa", "close_date": "2026-12-29"},
         files={"file": ("inventory-retry.csv", content, "text/csv")},
     )
-    assert retry.status_code == 200
+    assert retry.status_code == 201
     assert retry.json()["already_staged"] is True
     assert retry.json()["inventory_mutated"] is False
     assert files[0].is_file()
