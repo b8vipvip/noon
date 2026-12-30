@@ -16,7 +16,7 @@ from app.main import (FbnInboundPlanTransition, app, ensure_dispatch_batch_ref_c
                       get_fbn_grn_reconciliation, get_fbn_procurement_grn_trace,
                       transition_fbn_inbound_plan)
 from app.models import (FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine,
-                        FbnWarehouseSnapshot, Product)
+                        FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, Product)
 
 
 @pytest.fixture()
@@ -2662,7 +2662,7 @@ def test_fbn_cross_snapshot_exception_queue_cursor_breaks_equal_timestamp_ties(c
             "source_ref": f"seller-lab://cursor-tie/{index + 1}",
             "lines": [{
                 "product_id": product["id"], "on_hand_quantity": 10,
-                "reserved_quantity": 11 + index, "damaged_quantity": 1,
+                "reserved_quantity": 1, "damaged_quantity": 0,
                 "inbound_quantity": 0
             }]
         })
@@ -2681,6 +2681,12 @@ def test_fbn_cross_snapshot_exception_queue_cursor_breaks_equal_timestamp_ties(c
         shared_as_of = snapshots[0].as_of
         for snapshot in snapshots:
             snapshot.as_of = shared_as_of
+            snapshot_line = db.query(FbnWarehouseSnapshotLine).filter(
+                FbnWarehouseSnapshotLine.snapshot_id == snapshot.id
+            ).one()
+            # Simulate legacy/corrupted imported data that predates the current
+            # API guard against reserved/damaged quantities exceeding on-hand.
+            snapshot_line.reserved_quantity = 11
         db.commit()
     finally:
         db_generator.close()
