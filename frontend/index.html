@@ -1542,7 +1542,8 @@ async function estimateKsaFbnFees(){
       packaging_service:$("ksaFbnPackaging").value
     };
     const data=await api("/api/v1/profit/ksa-fbn-fee-estimate",{method:"POST",body:JSON.stringify(payload)});
-    $("profitReferral").value=rate;\n    $("profitFulfilment").value=(Number(data.estimated_outbound_fee)+Number(data.estimated_packaging_service_fee)).toFixed(2);
+    $("profitReferral").value=rate;
+    $("profitFulfilment").value=(Number(data.estimated_outbound_fee)+Number(data.estimated_packaging_service_fee)).toFixed(2);
     $("profitStorage").value=data.estimated_storage_fee_for_days;
     box.textContent="已填入利润模型：Referral "+data.estimated_referral_fee+" SAR · FBN 出库 "+data.estimated_outbound_fee+" SAR · 仓储 "+data.estimated_storage_fee_for_days+" SAR · 包装 "+data.estimated_packaging_service_fee+" SAR。已知 FBN 费用合计 "+data.estimated_known_fbn_fees_ex_vat+" SAR（未含 VAT）。请再点击「计算利润」；估算不包含进口、退货、广告和税务代表等费用。";
   }catch(e){box.textContent="费率估算失败："+e.message}
