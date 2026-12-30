@@ -541,3 +541,28 @@ We request written confirmation for both KSA and UAE before shipping inventory.
 | 商业采购、跨境发货 | 上述条件通过前不执行 |
 
 **本阶段禁止将公开供应商 listing 价视为正式报价；禁止以空仓库 API 结果推断账号无 FBN 权限；禁止在 IOR/VAT 和仓库未确认前发货。**
+
+
+---
+
+## 11. Global China Directship 新增备选评估（2026-12-30）
+
+Noon 官方新增/更新的 Global China Directship 专项指南说明，中国卖家可将订单商品交至深圳/香港 Noon 集货点，由 Noon 管理后续国际空运、清关、目的国关税/VAT及末端配送。官方 Transfer Price 公式为：
+
+`Transfer Price = Product Cost + Target Profit + Domestic Shipping to noon hubs`
+
+指南还规定 China-origin KSA 配置、独立条码、实测重量尺寸、L×W×H/5000 体积重、单件 2kg 上限、KSA delivery model、最多 5 天 processing time 等要求。
+
+**重要：本项目此前已确认 FBN 为目标履约模式。本次只新增 Global China Directship 作为待评估备选，不改变 FBN 决策。** 在取得 Seller ID 的 Global China 项目资格、专项合同、Transfer Price 结算与退货条款、KSA VAT/进口责任和纺织品合规书面答复后，再进行并列单位经济比较；未经项目负责人确认，不切换履约路线。
+
+### 已完成的软件支持
+- 新增内部 API `POST /api/v1/profit/global-china-transfer-price/calculate`。
+- 新增前端独立 Global China 测算工作台，避免套用 FBN VAT/Referral/Storage/Outbound 公式。
+- Backend 单元测试、Chromium 浏览器测试通过；生产 API 和前端已部署。
+- SentinelX 生产实测：USD 7.36 示例输出正确、体积重 0.30kg、超过 2kg 返回 422、未授权返回 401；生产供应商/报价/商品数据未改变。
+- 当前候选 SKU 均未完成真实包装尺寸/重量、条码、材质与 HS code，不允许写入真实 transfer price/库存。
+
+详细流程、账号准备和放行 Gate 见：[Global China Directship KSA 评估](global-china-directship-ksa-20261230.md)。
+
+### 外部业务阻断项
+Issue #191 跟踪 Noon 书面确认：Global China 账号资格、China origin Invoicing Profile/Legal Entity/Payment Method、KSA Delivery Model、USD 结算、退货扣款、VAT 条款以及纺织品 SABER/标签责任。Seller Support 邮件模板已准备但尚未发送。
