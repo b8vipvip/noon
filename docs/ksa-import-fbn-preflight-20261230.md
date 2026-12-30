@@ -161,3 +161,63 @@ Noon 的 KSA FBN outbound 计算指南明确要求：
 https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/how-to-calculate-the-fbn-outbound-fee-and-the-inventory-removal-fee-in-ksa
 
 运营要求：样品称重必须分别记录裸品实重、包装材料实重和最终包装后三边尺寸；利润估算器会自动分类，但最终以 Seller Lab/VMS 的实测档位和计费重量为准。
+
+
+## 9. SABER 纺织品技术法规新发现：头巾 HS 候选编码（2026-12-30）
+
+本轮核对 SABER 官方 HS Code 查询结果，发现以下重要预警：
+
+- SABER 对 HS 621490130000（阿拉伯语品名：مناديل رأس / headscarves）显示适用《纺织品技术法规》（Technical Regulation for Textile Products）。
+- 页面列出的证书要求为 Product Conformity Certificate（COC）或 Quality Mark（QM）。
+- 这意味着若海关最终将本项目 Shemagh/Ghutrah 归入该编码，不能只准备普通商业发票和装箱单；还必须提前确认 SABER 产品注册、相应合格评定证书以及 Shipment Certificate 的实际办理路径。
+- 不能仅因产品在商业上称为 Shemagh/Ghutrah 就直接采用 621490130000。必须让沙特 customs broker 根据实物、纤维成分、织造方式、用途和产品结构确认 12 位 HS code，并在 SABER 以最终编码再次查询适用法规和证书要求。
+
+官方来源：
+- SABER HS Code 查询结果（621490130000 / headscarves）：https://saber.sa/Home/HSCodes?query=QNDi9mucYgACBNg3LWH0%2Fy9U+c7nq+AIa9x%2FW3Nq1FauEi2E7qtP3UvZEkwD%2Fv4H
+- SABER 平台服务说明：产品注册、商业产品 Product Conformity Certificate、进口商自我声明、Shipment Certificate；页面当前列示 Product Conformity Certificate SAR 500（未含 VAT）、Shipment Certificate SAR 350（未含 VAT），具体是否适用于本 SKU 及实际收费需以申请页面/认证机构报价为准：https://saber.sa/Home/Index?culture=en-US
+- SABER 证书办理说明：https://saber.sa/Home/ModalAboutSaber?culture=en-US
+- ZATCA 进口指引：发票、提单、原产地文件及视商品性质所需合规证明；须通过 Fasah 完成清关：https://zatca.gov.sa/en/RulesRegulations/Taxes/Pages/customs-bussiness/import-pages/Import-Instructions.aspx
+
+### 本项目新增合规 Gate G3A：SABER 纺织品证书
+
+| 核验项 | 必须取得的证据 | 当前状态 |
+|---|---|---|
+| 最终 HS 编码 | 清关代理按实物出具书面 12 位编码与归类理由 | 未确认 |
+| SABER 适用法规 | 按最终 HS 编码查询并保存官方结果 | 621490130000 候选命中纺织品法规，尚非最终归类 |
+| COC / QM | 确认产品应申请 COC 还是可用 QM；取得认证机构书面报价、测试项目、样品要求和周期 | 未申请 |
+| 产品注册 | 确认 SABER 产品记录、型号、品牌、制造商和进口商主体字段 | 未创建 |
+| Shipment Certificate | 确认商业发票、数量、型号、原产地、装运信息及申请主体 | 未申请 |
+| 标签/阿拉伯语信息 | 让认证机构/清关代理按最终法规核对成分、原产地、护理标签和包装标识 | 未确认 |
+
+### 对供应商询价与样品的新增要求
+
+中国供应商与沙特本地供应商均需提供：
+1. 产品准确材质成分（百分比）、纱线/织物结构、梭织或针织说明。
+2. 适用的检测报告或可供认证机构复测的样品；不得把供应商自行声明当作 COC。
+3. 制造商法律名称、工厂地址、原产地和型号/SKU；品牌方与制造商不同时分别说明。
+4. 现有 COC、QM、纺织品测试报告的证书号、签发机构、有效期和适用型号；证书不覆盖本型号时不得声称已认证。
+5. 可提供的洗涤护理标签、纤维成分标签、原产地标签和包装稿。
+
+**成本控制：** SABER 页面公开列示的 SAR 500 / SAR 350 是平台所示费用项目，不等于完整认证总成本；实验室检测、认证机构服务、样品物流、产品注册、证书更新等费用可能另计。取得最终 HS 编码及 COC/QM 路径之前，不把这些费用或关税设成确定值，也不批准首批进口。
+
+## 10. IOR / VAT 核验补充（官方规则）
+
+- ZATCA Customs Journey 的新进口商/出口商注册服务要求提供 Commercial Registration Number 与 ID，并通过 Fasah 注册及激活账户：https://www.zatca.gov.sa/en/HelpCenter/CustomerJourney/Pages/customs-journey.aspx
+- ZATCA Import Instructions 要求进口商准备商业发票、提单、原产地证明（适用时）及商品所需额外文件；通过 Fasah 提交清关申报，页面说明应至少在货物抵港前 48 小时完成相关申报数据：https://zatca.gov.sa/en/RulesRegulations/Taxes/Pages/customs-bussiness/import-pages/Import-Instructions.aspx
+- ZATCA VAT 指引说明，进口商须具备在 KSA 进口的资格/许可；海关记录上的 IOR 对进口 VAT 负有责任。货代或清关代理可以代表进口商办理手续，但不因此自动成为 IOR：https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/Guideline-For-the-Digital-Economy-Sector-under-VAT-Provisions.pdf
+- ZATCA 对非居民 VAT 纳税人要求指定 Tax Representative；代表可能对税款承担连带责任，不能仅以货代或报关行身份替代税务代表：https://zatca.gov.sa/en/RulesRegulations/VAT/Pages/tax-agentsrepresentatives.aspx
+
+### Noon 运营侧规则补充
+
+Noon 官方 Seller Onboarding FAQ 说明：已注册卖家可在 FBN / FBP 模式中选择履约；FBN 库存需创建 ASN 并发送至相关 Noon 仓库；结算收款须使用添加到 legal entity 的公司银行账户，个人银行账户不接受。该 FAQ 也说明卖家可在 KSA、UAE、Egypt 等市场经营，但跨注册国销售需按相应流程办理。此页面没有回答中国大陆公司在本项目的具体 IOR / VAT / SABER 责任，因此仍须取得 Noon 对该卖家账号及 FBN 进口模型的书面确认：
+https://help.noon.com/portal/en/kb/articles/seller-onboarding-faq
+
+### 更新后的硬性放行条件
+
+在以下事项均有书面证据前，维持“不得采购/进口/发货/创建 ASN”的状态：
+1. 最终 HS 编码和关税。
+2. SABER 纺织品法规适用性及 COC/QM 证书路径。
+3. 中国大陆公司是否能成为 IOR；否则替代 IOR 的身份、合同和进口 VAT 凭证安排。
+4. 非居民 VAT 注册与 Tax Representative 义务。
+5. Noon Seller Lab 的 KSA FBN 仓库可见性、库存容量和合同/进口流程。
+6. 样品的实际纤维成分、标签、包装、重量和尺寸。
