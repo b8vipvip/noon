@@ -183,6 +183,7 @@ section[id]{scroll-margin-top:22px}
 <a href="#taskSection"><span class="nav-dot"></span>运营任务</a>
 <a href="#supplySection"><span class="nav-dot"></span>供应链与商品</a>
 <a href="#profitWorkbench"><span class="nav-dot"></span>利润与定价</a>
+<a href="#globalChinaWorkbench"><span class="nav-dot"></span>Global China 直发</a>
 <a href="#fbnInboundWorkbench"><span class="nav-dot"></span>FBN 履约中心</a>
 <a href="#reportWorkbench"><span class="nav-dot"></span>报表与分析</a>
 <a href="#activitySection"><span class="nav-dot"></span>活动记录</a>
@@ -326,6 +327,24 @@ section[id]{scroll-margin-top:22px}
 </div><div class="row" style="margin-top:10px"><button class="secondary" id="ksaFbnEstimate">按官方费率估算并填入利润模型</button></div><div id="ksaFbnFeeResult" class="small muted" style="margin-top:8px" aria-live="polite">输入商品实重及完整包装后尺寸，系统将按 Noon 公开规则自动分类并计算计费重量。</div></div>
 </div><aside class="profit-result-panel"><div class="workflow-kicker">UNIT ECONOMICS</div><h3>单件利润结果</h3><p class="small muted">结果由服务端测算接口返回。调整假设后重新计算，不会自动修改 Noon 售价。</p><div id="profitResult" class="profit-result-empty">填写商品与费用信息后，点击「计算利润」。</div><div class="profit-footnote">测算值仅用于内部决策。平台费率、税务处理及实际结算可能变化，请以官方账单和专业税务意见为准。</div></aside></div>
 <div class="section-head" style="margin-top:22px"><div><h3>已保存利润方案</h3><div class="small muted">可回看不同市场与价格假设。</div></div><button class="secondary" id="profitRefresh">刷新</button></div><div id="profitScenarios" class="muted">加载中…</div>
+</section>
+<section class="card workflow-card" id="globalChinaWorkbench">
+<div class="section-head"><div><div class="workflow-kicker">CROSS-BORDER · CHINA ORIGIN</div><h2>Noon Global China Directship</h2><div class="small muted">按专项项目的 USD Transfer Price 公式测算，不套用 FBN 利润公式。</div></div><span class="small muted">KSA / UAE</span></div>
+<div class="notice small">官方公式：商品成本 + 目标利润 + 发往 Noon 深圳/香港集货点的国内运费。USD Transfer Price 是卖家净结算金额，不是消费者零售价。目的国国际运费、关税和 VAT 按专项指南由 Noon 管理；最终以账号获批项目及签署合同为准。此工具只做内部测算，不写入 Noon 价格、库存、Offer 或发货。</div>
+<div class="profit-grid">
+<div><label class="small muted" for="globalChinaSku">候选 SKU</label><select id="globalChinaSku"><option value="SHEMAGH-RW-CAND-001">SHEMAGH-RW-CAND-001 · 红白 Shemagh</option><option value="GHUTRAH-WH-CAND-001">GHUTRAH-WH-CAND-001 · 白色 Ghutra</option></select></div>
+<div><label class="small muted" for="globalChinaProductCost">商品成本（CNY / 件）</label><input id="globalChinaProductCost" type="number" min="0" step="0.01" placeholder="取得正式报价后填写"></div>
+<div><label class="small muted" for="globalChinaTargetProfit">目标利润（CNY / 件）</label><input id="globalChinaTargetProfit" type="number" min="0" step="0.01" placeholder="填写目标利润"></div>
+<div><label class="small muted" for="globalChinaDomesticShipping">送 Noon 国内集货点运费（CNY / 件）</label><input id="globalChinaDomesticShipping" type="number" min="0" step="0.01" placeholder="深圳/香港实际报价"></div>
+<div><label class="small muted" for="globalChinaOtherReserve">其他成本准备金（CNY / 件）</label><input id="globalChinaOtherReserve" type="number" min="0" step="0.01" value="0"></div>
+<div><label class="small muted" for="globalChinaFx">汇率（CNY / USD）</label><input id="globalChinaFx" type="number" min="0.00000001" step="0.0001" placeholder="输入实际结算测算汇率"></div>
+<div><label class="small muted" for="globalChinaWeight">完整包装实重（kg）</label><input id="globalChinaWeight" type="number" min="0.001" max="2" step="0.001" placeholder="样品实测"></div>
+<div><label class="small muted" for="globalChinaLength">包装长（cm）</label><input id="globalChinaLength" type="number" min="0.1" step="0.1" placeholder="样品实测"></div>
+<div><label class="small muted" for="globalChinaWidth">包装宽（cm）</label><input id="globalChinaWidth" type="number" min="0.1" step="0.1" placeholder="样品实测"></div>
+<div><label class="small muted" for="globalChinaHeight">包装高（cm）</label><input id="globalChinaHeight" type="number" min="0.1" step="0.1" placeholder="样品实测"></div>
+</div>
+<div class="row" style="margin-top:12px"><button id="globalChinaCalculate">计算 USD Transfer Price</button></div>
+<div id="globalChinaResult" class="small muted" style="margin-top:12px" aria-live="polite">等待输入正式成本、汇率及完整包装实测数据。当前两个候选 SKU 均未完成规格和报价，不应据此创建价格或库存。</div>
 </section>
 <section class="card" id="fbnInboundWorkbench">
 <div class="section-head"><h2>FBN 入仓计划与 GRN 跟踪</h2><span class="small muted">本地计划 · Seller Lab 人工 ASN</span></div>
@@ -1616,6 +1635,38 @@ async function estimateKsaFbnFees(){
   }catch(e){box.textContent="费率估算失败："+e.message}
 }
 $("ksaFbnEstimate").onclick=estimateKsaFbnFees;
+async function calculateGlobalChinaTransferPrice(){
+  const box=$("globalChinaResult");
+  const number=(id)=>Number($(id).value);
+  const required=["globalChinaProductCost","globalChinaTargetProfit","globalChinaDomesticShipping","globalChinaFx","globalChinaWeight","globalChinaLength","globalChinaWidth","globalChinaHeight"];
+  if(required.some(id=>$(id).value.trim()==="")){box.textContent="请先填写成本、目标利润、国内运费、汇率及完整包装实测重量/尺寸。";return}
+  const payload={
+    sku:$("globalChinaSku").value,
+    product_cost_cny:number("globalChinaProductCost"),
+    target_profit_cny:number("globalChinaTargetProfit"),
+    domestic_shipping_to_hub_cny:number("globalChinaDomesticShipping"),
+    other_cost_reserve_cny:number("globalChinaOtherReserve"),
+    cny_per_usd:number("globalChinaFx"),
+    actual_weight_kg:number("globalChinaWeight"),
+    length_cm:number("globalChinaLength"),
+    width_cm:number("globalChinaWidth"),
+    height_cm:number("globalChinaHeight")
+  };
+  try{
+    box.textContent="正在计算…";
+    const data=await api("/api/v1/profit/global-china-transfer-price/calculate",{method:"POST",body:JSON.stringify(payload)});
+    box.replaceChildren();
+    const title=document.createElement("strong");
+    title.textContent="建议内部 Transfer Price · USD "+data.transfer_price_usd+" / 件";
+    const detail=document.createElement("div");detail.className="small";
+    detail.textContent="CNY 等值 "+data.transfer_price_cny_equivalent+" · 目标利润占比 "+data.target_profit_percent_of_transfer_price+"% · 实重 "+data.weight_check.actual_weight_kg+"kg · 体积重 "+data.weight_check.volumetric_weight_kg+"kg · 计费重量 "+data.weight_check.chargeable_weight_kg+"kg";
+    const breakdown=document.createElement("div");breakdown.className="small";
+    breakdown.textContent="成本构成（CNY）：商品 "+data.cost_breakdown_cny.product_cost+" · 目标利润 "+data.cost_breakdown_cny.target_profit+" · 国内运费 "+data.cost_breakdown_cny.domestic_shipping_to_noon_hub+" · 其他准备金 "+data.cost_breakdown_cny.other_cost_reserve;
+    const note=document.createElement("div");note.className="small muted";note.textContent=data.assumptions.join(" ");
+    box.append(title,detail,breakdown,note);
+  }catch(e){box.textContent="测算失败："+e.message}
+}
+$("globalChinaCalculate").onclick=calculateGlobalChinaTransferPrice;
 async function calculateProfit(save){
   const box=$("profitResult");
   try{
