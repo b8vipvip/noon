@@ -1385,7 +1385,9 @@ const fbnQueueExceptionLabels={
   damaged_quantity_increased:"残损数量增加",reserved_plus_damaged_exceeds_on_hand:"预留与残损超过现有库存"
 };
 let fbnQueueCursor=null;
+let fbnQueueRequestSequence=0;
 async function loadFbnSnapshotExceptionQueue(reset=true){
+  const requestSequence=++fbnQueueRequestSequence;
   const box=$("fbnQueueItems"),msg=$("fbnQueueMsg"),country=$("fbnQueueCountry").value,
     state=$("fbnQueueStatus").value,type=$("fbnQueueType").value,
     skuRaw=$("fbnQueueSku").value.trim(),summary=$("fbnQueueSummary"),
@@ -1406,6 +1408,7 @@ async function loadFbnSnapshotExceptionQueue(reset=true){
   button.disabled=true;more.disabled=true;
   try{
     const result=await api("/api/v1/fbn/warehouse-snapshot-exceptions?"+params.toString());
+    if(requestSequence!==fbnQueueRequestSequence)return;
     const stats=result.summary||{};
     if(reset)renderMiniMetrics(summary,[
       {label:"本页异常",value:stats.total??0,hint:"当前页筛选范围"},
@@ -1455,9 +1458,14 @@ async function loadFbnSnapshotExceptionQueue(reset=true){
     more.hidden=!fbnQueueCursor;
     msg.textContent="本页 "+(result.items?.length||0)+" 条异常；"+(fbnQueueCursor?"可继续加载更早快照。":"已到历史快照末尾。")+" 源快照保持不可变。";
   }catch(e){
+    if(requestSequence!==fbnQueueRequestSequence)return;
     msg.textContent="异常队列读取失败："+e.message;
     if(reset){summary.replaceChildren();box.replaceChildren();}
-  }finally{button.disabled=false;more.disabled=false}
+  }finally{
+    if(requestSequence===fbnQueueRequestSequence){
+      button.disabled=false;more.disabled=false;
+    }
+  }
 }
 $("fbnQueueRefresh").onclick=()=>loadFbnSnapshotExceptionQueue(true);
 $("fbnQueueLoadMore").onclick=()=>loadFbnSnapshotExceptionQueue(false);
