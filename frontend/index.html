@@ -1393,7 +1393,11 @@ async function loadFbnSnapshotExceptionQueue(reset=true){
     skuRaw=$("fbnQueueSku").value.trim(),summary=$("fbnQueueSummary"),
     button=$("fbnQueueRefresh"),more=$("fbnQueueLoadMore");
   if(skuRaw.length>128){
-    msg.textContent="SKU 编码不能超过 128 个字符。";return;
+    msg.textContent="SKU 编码不能超过 128 个字符。";
+    // This validation call invalidates any older in-flight request. Restore
+    // controls here because that older request's finally block is now stale.
+    button.disabled=false;more.disabled=false;
+    return;
   }
   if(reset){fbnQueueCursor=null;box.replaceChildren();}
   const params=new URLSearchParams({review_status:state,limit:"200"});
