@@ -4179,6 +4179,71 @@ def test_fbn_inventory_report_stage_rejects_cross_market_without_persisting(clie
     assert not (tmp_path / "fbn-inventory-report-staging").exists()
 
 
+def test_fbn_inventory_report_catalog_reconciliation_matches_psku_and_barcode(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    psku = make_product(client, "RECON-PSKU-001")
+    barcode = client.post("/api/v1/products", headers=headers(), json={
+        "sku": "RECON-BARCODE-ONLY", "name": "Barcode fallback item",
+        "pbarcode": "RECON-BARCODE-001",
+    })
+    assert barcode.status_code == 201
+    payload = (
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-PSKU-1,RECON-PSKU-001,BAR-RECON-PSKU-001,JED1,sa,fbn,Saleable live,7\n"
+        "2026-12-29,NOON-BAR-1,UNKNOWN-PSKU,RECON-BARCODE-001,JED1,sa,fbn,Damaged,2\n"
+        "2026-12-29,NOON-UNMAPPED-1,UNKNOWN-2,UNKNOWN-BARCODE,JED1,sa,fbn,Researching,1\n"
+    ).encode()
+    stage = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        params={"country": "sa", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("reconciliation.csv", payload, "text/csv")},
+    )
+    assert stage.status_code == 201, stage.text
+    report_ref = stage.json()["report_ref"]
+    response = client.get(
+        f"/api/v1/noon/reports/fbn-inventory/stages/{report_ref}/reconciliation",
+        headers=headers(),
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["source_integrity"] == "verified"
+    assert result["mapping_counts"] == {
+        "matched_by_psku": 1, "matched_by_pbarcode": 1,
+        "identifier_conflict": 0, "unmapped": 1,
+    }
+    assert result["mapping_coverage_percent"] == 66.67
+    assert result["inventory_mutated"] is False
+    assert result["purchase_orders_mutated"] is False
+    mappings = {item["noon_sku"]: item for item in result["sku_mappings"]}
+    assert mappings["NOON-PSKU-1"]["product_id"] == psku["id"]
+    assert mappings["NOON-BAR-1"]["mapping_status"] == "matched_by_pbarcode"
+    assert mappings["NOON-UNMAPPED-1"]["mapping_status"] == "unmapped"
+
+
+def test_fbn_inventory_report_catalog_reconciliation_fails_closed_on_tampered_file(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    payload = (
+        "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-TAMPER-1,JED1,sa,fbn,Saleable live,1\n"
+    ).encode()
+    stage = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        params={"country": "sa", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("tamper.csv", payload, "text/csv")},
+    )
+    assert stage.status_code == 201
+    staged_path = tmp_path / "fbn-inventory-report-staging" / (stage.json()["source_sha256"] + ".csv")
+    staged_path.write_bytes(b"tampered")
+    response = client.get(
+        f"/api/v1/noon/reports/fbn-inventory/stages/{stage.json()['report_ref']}/reconciliation",
+        headers=headers(),
+    )
+    assert response.status_code == 409
+    assert "SHA-256" in response.json()["detail"]
+
+
 def test_fbn_inventory_report_preview_is_authenticated_and_read_only(client):
     header = (
         "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"

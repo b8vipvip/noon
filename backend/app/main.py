@@ -5857,6 +5857,130 @@ async def stage_noon_fbn_inventory_report(
     }
 
 
+@app.get("/api/v1/noon/reports/fbn-inventory/stages", dependencies=[Depends(require_admin)])
+def list_noon_fbn_inventory_report_stages(
+    country: str | None = None,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+):
+    if country is not None and country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="limit 必须在 1 到 100 之间")
+    query = select(FbnInventoryReportStage)
+    if country:
+        query = query.where(FbnInventoryReportStage.country == country)
+    rows = db.scalars(query.order_by(
+        FbnInventoryReportStage.close_date.desc(),
+        FbnInventoryReportStage.id.desc(),
+    ).limit(limit)).all()
+    return {
+        "items": [{
+            "id": row.id, "report_ref": row.report_ref, "country": row.country,
+            "close_date": row.close_date.isoformat(), "source_filename": row.source_filename,
+            "source_sha256": row.source_sha256, "source_byte_count": row.source_byte_count,
+            "row_count": row.row_count, "sku_count": row.sku_count,
+            "warehouse_count": row.warehouse_count, "status": row.status,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        } for row in rows],
+        "count": len(rows), "limit": limit,
+    }
+
+
+@app.get("/api/v1/noon/reports/fbn-inventory/stages/{report_ref}/reconciliation",
+         dependencies=[Depends(require_admin)])
+def reconcile_noon_fbn_inventory_report_catalog(
+    report_ref: str,
+    db: Session = Depends(get_db),
+):
+    stage = db.scalar(select(FbnInventoryReportStage).where(
+        FbnInventoryReportStage.report_ref == report_ref
+    ))
+    if stage is None:
+        raise HTTPException(status_code=404, detail="FBN 报表暂存记录不存在")
+    staging_dir = (DATA_DIR / "fbn-inventory-report-staging").resolve()
+    source_path = Path(stage.source_path).resolve()
+    if source_path.parent != staging_dir or source_path.name != f"{stage.source_sha256}.csv":
+        raise HTTPException(status_code=409, detail="暂存文件路径与来源记录不一致，拒绝读取")
+    if not source_path.is_file():
+        raise HTTPException(status_code=409, detail="暂存原始文件缺失，无法执行对账")
+    content = source_path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != stage.source_sha256:
+        raise HTTPException(status_code=409, detail="暂存原始文件 SHA-256 校验失败")
+    try:
+        parsed = parse_fbn_inventory_detail_csv(
+            content, expected_country=stage.country, expected_close_date=stage.close_date
+        )
+    except FbnInventoryReportError as exc:
+        raise HTTPException(status_code=409, detail=f"暂存文件重新校验失败：{exc}") from None
+
+    products = db.scalars(select(Product)).all()
+    by_sku = {str(p.sku).strip().casefold(): p for p in products if p.sku}
+    by_barcode = {str(p.pbarcode).strip().casefold(): p for p in products if p.pbarcode}
+    grouped: dict[tuple[Any, ...], dict[str, Any]] = {}
+    mapping_counts = {
+        "matched_by_psku": 0, "matched_by_pbarcode": 0,
+        "identifier_conflict": 0, "unmapped": 0,
+    }
+    unique_noon_skus: dict[str, dict[str, Any]] = {}
+    for item in parsed["rows"]:
+        psku = str(item.get("psku_canonical") or "").strip().casefold()
+        pbarcode = str(item.get("pbarcode_canonical") or "").strip().casefold()
+        psku_product = by_sku.get(psku) if psku else None
+        barcode_product = by_barcode.get(pbarcode) if pbarcode else None
+        if psku_product and barcode_product and psku_product.id != barcode_product.id:
+            mapping_status, product = "identifier_conflict", None
+        elif psku_product:
+            mapping_status, product = "matched_by_psku", psku_product
+        elif barcode_product:
+            mapping_status, product = "matched_by_pbarcode", barcode_product
+        else:
+            mapping_status, product = "unmapped", None
+        mapping_counts[mapping_status] += 1
+        noon_sku = item["sku"]
+        unique_noon_skus.setdefault(noon_sku, {
+            "noon_sku": noon_sku,
+            "psku_canonical": item.get("psku_canonical"),
+            "pbarcode_canonical": item.get("pbarcode_canonical"),
+            "product_id": product.id if product else None,
+            "local_sku": product.sku if product else None,
+            "local_product_name": product.name if product else None,
+            "mapping_status": mapping_status,
+        })
+        group_key = (
+            product.id if product else None, item["warehouse_code"],
+            item["inventory_type"], mapping_status, noon_sku if not product else "",
+        )
+        aggregate = grouped.setdefault(group_key, {
+            "product_id": product.id if product else None,
+            "local_sku": product.sku if product else None,
+            "local_product_name": product.name if product else None,
+            "noon_sku": noon_sku, "warehouse_code": item["warehouse_code"],
+            "inventory_type": item["inventory_type"], "mapping_status": mapping_status,
+            "qty": 0,
+        })
+        aggregate["qty"] += item["qty"]
+
+    return {
+        "report_ref": stage.report_ref, "country": stage.country,
+        "close_date": stage.close_date.isoformat(), "source_sha256": stage.source_sha256,
+        "source_integrity": "verified", "catalog_mapping_only": True,
+        "inventory_mutated": False, "purchase_orders_mutated": False,
+        "row_count": parsed["row_count"], "unique_noon_sku_count": len(unique_noon_skus),
+        "mapping_counts": mapping_counts,
+        "mapping_coverage_percent": round(
+            100 * (mapping_counts["matched_by_psku"] + mapping_counts["matched_by_pbarcode"])
+            / parsed["row_count"], 2
+        ) if parsed["row_count"] else 0,
+        "qty_by_inventory_type": parsed["qty_by_inventory_type"],
+        "sku_mappings": list(unique_noon_skus.values())[:500],
+        "aggregates": list(grouped.values())[:1000],
+        "sku_mappings_truncated": len(unique_noon_skus) > 500,
+        "aggregates_truncated": len(grouped) > 1000,
+        "mapping_rule": "psku_canonical exact-match to local Product.sku; fallback pbarcode_canonical exact-match to local Product.pbarcode; Noon system sku is never treated as local SKU",
+    }
+
+
 # FBN Inventory Detail Report preview is local-only: no Noon write or inventory mutation.
 @app.post("/api/v1/noon/reports/fbn-inventory/preview", dependencies=[Depends(require_admin)])
 async def preview_noon_fbn_inventory_report(
