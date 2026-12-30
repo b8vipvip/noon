@@ -348,8 +348,14 @@ def list_export_categories() -> dict:
     opener, _ = authenticated_session()
     _, result = _request(opener, "GET", "/impex/v1/export/category/list")
     categories = result.get("export_categories")
-    if not isinstance(categories, list):
-        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Reports API 未返回有效导出类别列表")
+    if not isinstance(categories, list) or any(
+        not isinstance(item, dict)
+        or not isinstance(item.get("export_category_code"), str)
+        or not item["export_category_code"].strip()
+        or len(item["export_category_code"]) > 128
+        for item in categories
+    ):
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Reports API 返回了无效的导出类别列表")
     return {"export_categories": categories}
 
 
