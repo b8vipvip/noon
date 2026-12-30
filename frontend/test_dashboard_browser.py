@@ -195,7 +195,7 @@ def verify_browser(base, plan_id, playwright):
         }""")
         page.locator("#prepareFbnInventoryExport").click()
         expect(page.locator("#noonReportCategory")).to_have_value("fbn_inventory_fbninventorydetailreport")
-        expect(page.locator("#noonReportParams")).to_have_value('{"close_date":"2026-12-29","country":"sa"}')
+        assert json.loads(page.locator("#noonReportParams").input_value()) == {"close_date": "2026-12-29", "country": "sa"}
         expect(page.locator("#noonReportCategoryInfo")).to_contain_text("尚未向 Noon 提交")
         # Preview a Noon FBN inventory CSV through the authenticated API.
         page.locator("#fbnReportCloseDate").fill("2026-12-29")
