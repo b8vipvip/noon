@@ -216,6 +216,15 @@ def verify_browser(base, plan_id, playwright):
         page.locator("#stageFbnInventoryReport").click()
         expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("原始报表已安全暂存")
         expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("库存未导入、未修改")
+        page.locator("#refreshFbnStagedReports").click()
+        expect(page.locator("#fbnStagedReportSelect")).to_contain_text("synthetic-fbn-inventory.csv")
+        staged_ref = page.locator("#fbnStagedReportSelect option").nth(1).get_attribute("value")
+        assert staged_ref
+        page.locator("#fbnStagedReportSelect").select_option(staged_ref)
+        page.locator("#reconcileFbnStagedReport").click()
+        expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("来源完整性：verified")
+        expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("unmapped=1")
+        expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("未修改库存、采购单")
         assert not errors, errors
         page.unroute_all()
 

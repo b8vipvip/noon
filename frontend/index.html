@@ -398,6 +398,9 @@ section[id]{scroll-margin-top:22px}
 </div>
 <div class="row" style="margin-top:8px"><button class="secondary" id="previewFbnInventoryReport">校验并预览报表</button><button class="secondary" id="stageFbnInventoryReport" disabled>安全暂存原始文件</button><button class="secondary" id="prepareFbnInventoryExport">填入官方 FBN 导出参数（不提交）</button></div>
 <div id="fbnInventoryReportPreview" class="small muted" style="margin-top:10px">选择市场、close_date 和 Noon 导出的 CSV 后进行本地结构校验。仅预览，不导入库存。</div>
+<div class="section-head" style="margin-top:18px"><h3>已暂存报表与商品目录匹配</h3><button class="secondary" id="refreshFbnStagedReports">刷新暂存列表</button></div>
+<div class="row"><select id="fbnStagedReportSelect" style="min-width:300px"><option value="">尚未加载暂存报表</option></select><button class="secondary" id="reconcileFbnStagedReport" disabled>运行只读目录匹配</button></div>
+<div id="fbnStagedReportReconciliation" class="small muted" style="margin-top:10px">目录匹配只读取本地商品 SKU/条码和已暂存报表，不修改库存或采购单。</div>
 </section>
 <section class="card" id="activitySection"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
 <footer class="sub" style="padding:22px 2px">安全边界：商品目录提交是独立的真实 Noon 写操作；价格、库存、订单和正式 FBN ASN 写操作仍未开放。采购与库存只在本地登记并保留审批/审计记录。</footer>
@@ -1722,6 +1725,61 @@ $("previewFbnInventoryReport").onclick=async()=>{
     $("stageFbnInventoryReport").disabled=false;
   }catch(e){invalidateFbnInventoryPreview();box.textContent="报表预览失败："+e.message}
   finally{button.disabled=false}
+};
+async function refreshFbnStagedReports(){
+  const select=$("fbnStagedReportSelect"),box=$("fbnStagedReportReconciliation"),
+    button=$("reconcileFbnStagedReport");
+  button.disabled=true;select.replaceChildren(new Option("正在读取暂存报表…",""));
+  try{
+    const response=await fetch("/api/v1/noon/reports/fbn-inventory/stages?limit=100",{
+      headers:{"Authorization":"Bearer "+auth}
+    });
+    const result=await response.json();
+    if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:JSON.stringify(result.detail||result));
+    select.replaceChildren();
+    if(!result.items.length){
+      select.add(new Option("暂无已暂存报表",""));
+      box.textContent="当前没有已暂存的 FBN 报表。";
+      return;
+    }
+    select.add(new Option("请选择报表",""));
+    for(const item of result.items){
+      const label=item.country.toUpperCase()+" · "+item.close_date+" · "+item.source_filename+" · "+item.row_count+" 行";
+      select.add(new Option(label,item.report_ref));
+    }
+    box.textContent="已加载 "+result.count+" 条暂存报表。";
+  }catch(e){select.replaceChildren(new Option("加载失败",""));box.textContent="暂存列表读取失败："+e.message}
+}
+$("refreshFbnStagedReports").onclick=refreshFbnStagedReports;
+$("fbnStagedReportSelect").addEventListener("change",()=>{
+  $("reconcileFbnStagedReport").disabled=!$("fbnStagedReportSelect").value;
+});
+$("reconcileFbnStagedReport").onclick=async()=>{
+  const reportRef=$("fbnStagedReportSelect").value,box=$("fbnStagedReportReconciliation"),
+    button=$("reconcileFbnStagedReport");
+  if(!reportRef)return;
+  button.disabled=true;box.textContent="正在校验原文件 SHA-256 并执行只读目录匹配…";
+  try{
+    const response=await fetch("/api/v1/noon/reports/fbn-inventory/stages/"+encodeURIComponent(reportRef)+"/reconciliation",{
+      headers:{"Authorization":"Bearer "+auth}
+    });
+    const result=await response.json();
+    if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:JSON.stringify(result.detail||result));
+    const summary=document.createElement("div");
+    summary.textContent="来源完整性："+result.source_integrity+" · "+result.country.toUpperCase()+" · "+result.close_date+" · "+result.row_count+" 行 · "+result.unique_noon_sku_count+" 个 Noon SKU";
+    const counts=document.createElement("div");counts.className="small muted";
+    counts.textContent="匹配统计："+Object.entries(result.mapping_counts).map(([k,v])=>k+"="+v).join("；")+" · 覆盖率 "+result.mapping_coverage_percent+"%";
+    const totals=document.createElement("div");totals.className="small muted";
+    totals.textContent="库存类型数量："+Object.entries(result.qty_by_inventory_type||{}).map(([k,v])=>k+"="+v).join("；");
+    const rules=document.createElement("div");rules.className="small muted";rules.textContent=result.mapping_rule;
+    const samples=document.createElement("pre");samples.className="small";
+    samples.style.whiteSpace="pre-wrap";samples.style.overflowWrap="anywhere";
+    samples.textContent="SKU 匹配样例："+JSON.stringify(result.sku_mappings.slice(0,30),null,2);
+    const safety=document.createElement("div");safety.className="small muted";
+    safety.textContent="只读结果：未修改库存、采购单或 Noon 平台数据。";
+    box.replaceChildren(summary,counts,totals,rules,samples,safety);
+  }catch(e){box.textContent="目录匹配失败："+e.message}
+  finally{button.disabled=!$("fbnStagedReportSelect").value}
 };
 $("stageFbnInventoryReport").onclick=async()=>{
   const box=$("fbnInventoryReportPreview"),button=$("stageFbnInventoryReport"),
