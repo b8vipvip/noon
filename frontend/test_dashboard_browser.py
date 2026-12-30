@@ -28,6 +28,12 @@ def seed(request):
         "pbarcode": "BROWSER-TRACE-BAR", "length_cm": 20, "width_cm": 20,
         "height_cm": 2, "weight_kg": 0.18,
     })
+    post("fbn/warehouse-snapshots", {
+        "snapshot_ref": "BROWSER-FBN-SNAPSHOT", "country": "sa",
+        "as_of": "2026-12-29T10:00:00Z", "source_ref": "browser fixture snapshot",
+        "lines": [{"product_id": product["id"], "on_hand_quantity": 10,
+                   "reserved_quantity": 1, "damaged_quantity": 1}],
+    })
     supplier = post("suppliers", {"name": "Browser fixture supplier", "country": "China"})
     order = post("purchase-orders", {
         "order_no": "BROWSER-TRACE-PO", "supplier_id": supplier["id"],
@@ -205,8 +211,9 @@ def verify_browser(base, plan_id, playwright):
             "name": "synthetic-fbn-inventory.csv",
             "mimeType": "text/csv",
             "buffer": (
-                b"close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty\n"
-                b"2026-12-29,BROWSER-FBN-REPORT-SKU,JED1,sa,fbn,Saleable live,7\n"
+                b"close_date,sku,psku_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+                b"2026-12-29,BROWSER-FBN-REPORT-SKU,BROWSER-TRACE-SKU,JED1,sa,fbn,Saleable live,7\n"
+                b"2026-12-29,NOON-UNMAPPED-1,UNKNOWN-PSKU,JED1,sa,fbn,Researching,2\n"
             ),
         })
         page.locator("#previewFbnInventoryReport").click()
@@ -224,6 +231,9 @@ def verify_browser(base, plan_id, playwright):
         page.locator("#reconcileFbnStagedReport").click()
         expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("来源完整性：verified")
         expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("unmapped=1")
+        expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("同日库存快照：BROWSER-FBN-SNAPSHOT")
+        expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("available 报表 7 / 快照 8 / 差异 -1")
+        expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("未映射库存类型：researching")
         expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("未修改库存、采购单")
         assert not errors, errors
         page.unroute_all()

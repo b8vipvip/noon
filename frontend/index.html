@@ -1772,12 +1772,34 @@ $("reconcileFbnStagedReport").onclick=async()=>{
     const totals=document.createElement("div");totals.className="small muted";
     totals.textContent="库存类型数量："+Object.entries(result.qty_by_inventory_type||{}).map(([k,v])=>k+"="+v).join("；");
     const rules=document.createElement("div");rules.className="small muted";rules.textContent=result.mapping_rule;
+    const snapshot=document.createElement("div");snapshot.className="small";
+    const comparison=result.snapshot_comparison||{};
+    if(comparison.status==="compared"){
+      snapshot.textContent="同日库存快照："+comparison.snapshot.snapshot_ref+" · "+comparison.snapshot.as_of+
+        " · 可比商品 "+comparison.comparable_product_count+" 个 · 仅快照记录 "+comparison.snapshot_only_product_count+" 个";
+      for(const item of comparison.items||[]){
+        if(item.status!=="compared")continue;
+        const row=document.createElement("div");row.className="small muted";
+        row.textContent=(item.sku||("商品 #"+item.product_id))+"："+
+          Object.entries(item.variances||{}).map(([field,value])=>
+            field+" 报表 "+value.report_quantity+" / 快照 "+value.snapshot_quantity+
+            " / 差异 "+value.delta_report_minus_snapshot).join("；");
+        snapshot.appendChild(row);
+      }
+      const unknown=document.createElement("div");unknown.className="small muted";
+      unknown.textContent="未映射库存类型："+(comparison.unmapped_inventory_types||[]).join("、")+
+        "；未列出记录不按零处理。";
+      snapshot.appendChild(unknown);
+    }else{
+      snapshot.textContent="同日库存快照对比："+(comparison.status||"unavailable")+
+        "。需要同市场且存储日期与报表 close_date 完全一致的本地快照。";
+    }
     const samples=document.createElement("pre");samples.className="small";
     samples.style.whiteSpace="pre-wrap";samples.style.overflowWrap="anywhere";
     samples.textContent="SKU 匹配样例："+JSON.stringify(result.sku_mappings.slice(0,30),null,2);
     const safety=document.createElement("div");safety.className="small muted";
     safety.textContent="只读结果：未修改库存、采购单或 Noon 平台数据。";
-    box.replaceChildren(summary,counts,totals,rules,samples,safety);
+    box.replaceChildren(summary,counts,totals,rules,snapshot,samples,safety);
   }catch(e){box.textContent="目录匹配失败："+e.message}
   finally{button.disabled=!$("fbnStagedReportSelect").value}
 };
