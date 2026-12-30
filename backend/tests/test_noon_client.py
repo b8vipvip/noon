@@ -229,6 +229,35 @@ def test_noon_reports_status_uses_documented_export_code(monkeypatch):
     assert calls == [("session", "POST", "/impex/v1/export/status", {"export_code": "EXP-001"}, None)]
 
 
+@pytest.mark.parametrize("download_url", [
+    "http://downloads.example.test/report.csv",
+    "javascript:alert(1)",
+    "https://user:pass@downloads.example.test/report.csv",
+    "https://downloads.example.test:8443/report.csv",
+    "https://downloads.example.test/report.csv#fragment",
+    "not a url",
+    123,
+])
+def test_noon_reports_status_rejects_unsafe_download_url(monkeypatch, download_url):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request", lambda *args, **kwargs: (
+        200, {"export_code": "EXP-001", "export_status": "COMPLETED", "download_url": download_url}
+    ))
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.get_export_status("EXP-001")
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+
+
+def test_noon_reports_status_accepts_https_signed_download_url(monkeypatch):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request", lambda *args, **kwargs: (
+        200, {"export_code": "EXP-001", "export_status": "COMPLETED",
+              "download_url": "https://cdn.example.test/report.csv?signature=opaque"}
+    ))
+    result = noon_client.get_export_status("EXP-001")
+    assert result["download_url"].startswith("https://cdn.example.test/")
+
+
 def test_noon_reports_status_rejects_missing_export_status(monkeypatch):
     monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
     monkeypatch.setattr(noon_client, "_request",
