@@ -1610,16 +1610,21 @@ async function refreshNoonExports(){
       left.append(title,meta);
       const actions=document.createElement("div");actions.className="row";
       const refresh=document.createElement("button");refresh.className="secondary";refresh.textContent="查询状态";
+      const download=document.createElement("a");download.className="small";download.target="_blank";download.rel="noopener noreferrer";download.textContent="下载 Noon 报表";download.hidden=true;
       refresh.onclick=async()=>{
+        refresh.disabled=true;
         try{
           const status=await api("/api/v1/noon/reports/exports/"+encodeURIComponent(job.export_code)+"/refresh",{method:"POST"});
           meta.textContent="状态："+status.export_status+" · 最近更新 "+new Date(status.updated_at||Date.now()).toLocaleString();
           if(status.download_url){
-            const link=document.createElement("a");link.href=status.download_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="下载 Noon 报表";link.className="small";actions.append(link);
+            download.href=status.download_url;download.hidden=false;
+          }else{
+            download.removeAttribute("href");download.hidden=true;
           }
         }catch(e){meta.textContent="查询失败："+e.message}
+        finally{refresh.disabled=false}
       };
-      actions.append(refresh);row.append(left,actions);box.append(row);
+      actions.append(refresh,download);row.append(left,actions);box.append(row);
     }
   }catch(e){box.textContent="加载 Noon 导出任务失败："+e.message}
 }
