@@ -396,7 +396,7 @@ section[id]{scroll-margin-top:22px}
   <div><label class="small muted" for="fbnReportCloseDate">库存快照日期（close_date）</label><input id="fbnReportCloseDate" type="date"></div>
   <div><label class="small muted" for="fbnReportFile">FBN Inventory Detail CSV</label><input id="fbnReportFile" type="file" accept=".csv,text/csv"></div>
 </div>
-<div class="row" style="margin-top:8px"><button class="secondary" id="previewFbnInventoryReport">校验并预览报表</button></div>
+<div class="row" style="margin-top:8px"><button class="secondary" id="previewFbnInventoryReport">校验并预览报表</button><button class="secondary" id="prepareFbnInventoryExport">填入官方 FBN 导出参数（不提交）</button></div>
 <div id="fbnInventoryReportPreview" class="small muted" style="margin-top:10px">选择市场、close_date 和 Noon 导出的 CSV 后进行本地结构校验。仅预览，不导入库存。</div>
 </section>
 <section class="card" id="activitySection"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
@@ -1652,6 +1652,37 @@ $("loadNoonReportCategories").onclick=loadNoonReportCategories;
 $("noonReportTemplate").onclick=generateNoonReportTemplate;
 $("noonReportCategory").onchange=showNoonReportCategoryInfo;
 $("refreshNoonExports").onclick=refreshNoonExports;
+function prepareFbnInventoryExport(){
+  const code="fbn_inventory_fbninventorydetailreport",
+    item=noonReportCategoriesCache.find(x=>x.export_category_code===code),
+    country=$("fbnReportCountry").value,closeDate=$("fbnReportCloseDate").value,
+    box=$("noonReportCategoryInfo");
+  if(!item){box.textContent="请先读取 Noon 官方报表类别，且 Service Account 必须开放 FBN Inventory Detail Report。";return}
+  if(!closeDate){box.textContent="请先选择 FBN 库存快照日期（close_date）。";return}
+  const fields=item.params&&item.params.fields?item.params.fields:{},params={};
+  for(const [key,spec] of Object.entries(fields)){
+    if(!spec||!spec.required)continue;
+    if(key==="close_date")params[key]=closeDate;
+    else if(key==="country")params[key]=country;
+    else params[key]="";
+  }
+  if(!Object.prototype.hasOwnProperty.call(params,"close_date")||
+     !Object.prototype.hasOwnProperty.call(params,"country")){
+    box.textContent="Noon 返回的 FBN 报表参数结构与预期不一致，已停止自动填充。";return
+  }
+  $("noonReportCategory").value=code;
+  $("noonReportParams").value=JSON.stringify(params,null,2);
+  showNoonReportCategoryInfo();
+  box.textContent="已填入 FBN Inventory Detail Report 的市场和日期参数。尚未向 Noon 提交；只有点击“创建 Noon 报表导出任务”并再次确认才会创建真实任务。";
+}
+$("prepareFbnInventoryExport").onclick=prepareFbnInventoryExport;
+const fbnReportDateInput=$("fbnReportCloseDate");
+if(fbnReportDateInput&&!fbnReportDateInput.value){
+  const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);
+  const pad=value=>String(value).padStart(2,"0");
+  const yesterdayText=yesterday.getFullYear()+"-"+pad(yesterday.getMonth()+1)+"-"+pad(yesterday.getDate());
+  fbnReportDateInput.max=yesterdayText;fbnReportDateInput.value=yesterdayText;
+}
 $("previewFbnInventoryReport").onclick=async()=>{
   const box=$("fbnInventoryReportPreview"),file=$("fbnReportFile").files[0],
     country=$("fbnReportCountry").value,closeDate=$("fbnReportCloseDate").value,

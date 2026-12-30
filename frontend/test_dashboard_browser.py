@@ -4,6 +4,7 @@ Run with PYTHONPATH=backend python frontend/test_dashboard_browser.py.
 No Noon accounts, production tokens, external requests or production data are used.
 """
 import os
+import json
 import socket
 import threading
 import time
@@ -185,6 +186,18 @@ def verify_browser(base, plan_id, playwright):
         expect(export_row.get_by_role("link", name="下载 Noon 报表")).to_have_attribute(
             "href", "https://cdn.example.test/report.csv?signature=opaque"
         )
+        # Preparing the FBN report parameters is local-only and must not submit an export.
+        page.evaluate("""() => {
+          noonReportCategoriesCache = [{
+            export_category_code: "fbn_inventory_fbninventorydetailreport",
+            params: {fields: {close_date: {required: true}, country: {required: true}}}
+          }];
+          renderNoonReportCategories();
+        }""")
+        page.locator("#prepareFbnInventoryExport").click()
+        expect(page.locator("#noonReportCategory")).to_have_value("fbn_inventory_fbninventorydetailreport")
+        assert json.loads(page.locator("#noonReportParams").input_value()) == {"close_date": "2026-12-29", "country": "sa"}
+        expect(page.locator("#noonReportCategoryInfo")).to_contain_text("尚未向 Noon 提交")
         # Preview a Noon FBN inventory CSV through the authenticated API.
         page.locator("#fbnReportCloseDate").fill("2026-12-29")
         page.locator("#fbnReportCountry").select_option("sa")
