@@ -4221,6 +4221,52 @@ def test_fbn_inventory_report_catalog_reconciliation_matches_psku_and_barcode(cl
     assert mappings["NOON-UNMAPPED-1"]["mapping_status"] == "unmapped"
 
 
+def test_fbn_inventory_report_reconciliation_compares_same_day_snapshot_without_zero_filling(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    product = make_product(client, "RECON-SNAPSHOT-001")
+    snapshot = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "RECON-SAME-DAY-SA", "country": "sa",
+        "as_of": "2026-12-29T10:00:00Z", "source_ref": "local seller lab snapshot",
+        "lines": [
+            {"product_id": product["id"], "on_hand_quantity": 10,
+             "reserved_quantity": 1, "damaged_quantity": 1},
+        ],
+    })
+    assert snapshot.status_code == 201, snapshot.text
+    payload = (
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Saleable live,7\n"
+        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Reserved,1\n"
+        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Damaged,1\n"
+        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Researching,2\n"
+    ).encode()
+    staged = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        params={"country": "sa", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("same-day.csv", payload, "text/csv")},
+    )
+    assert staged.status_code == 201, staged.text
+    response = client.get(
+        f"/api/v1/noon/reports/fbn-inventory/stages/{staged.json()['report_ref']}/reconciliation",
+        headers=headers(),
+    )
+    assert response.status_code == 200, response.text
+    comparison = response.json()["snapshot_comparison"]
+    assert comparison["status"] == "compared"
+    assert comparison["snapshot"]["snapshot_ref"] == "RECON-SAME-DAY-SA"
+    assert comparison["comparable_product_count"] == 1
+    item = comparison["items"][0]
+    assert item["variances"]["available"] == {
+        "report_quantity": 7, "snapshot_quantity": 8,
+        "delta_report_minus_snapshot": -1, "status": "compared",
+    }
+    assert item["variances"]["reserved"]["delta_report_minus_snapshot"] == 0
+    assert item["variances"]["damaged"]["delta_report_minus_snapshot"] == 0
+    assert comparison["unmapped_inventory_types"] == ["researching"]
+    assert comparison["missing_rows_are_unknown_not_zero"] is True
+
+
 def test_fbn_inventory_report_catalog_reconciliation_fails_closed_on_tampered_file(client, monkeypatch, tmp_path):
     from app import main
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
