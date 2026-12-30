@@ -12,7 +12,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -2163,8 +2163,13 @@ def list_purchase_order_landed_cost_allocations(order_id: int, db: Session = Dep
 
 class KsaFbnFeeEstimateInput(BaseModel):
     selling_price: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
-    shipping_weight_kg: Decimal = Field(gt=0, le=40, max_digits=10, decimal_places=4)
-    size_tier: str = Field(pattern=r"^(small_envelope|standard_envelope|large_envelope|standard_parcel|oversize_parcel)$")
+    # New path: supply the physical product weight and packaged dimensions. The
+    # endpoint adds Noon packaging material weight and rounds to 50g.
+    product_physical_weight_kg: Decimal | None = Field(default=None, gt=0, le=40, max_digits=10, decimal_places=4)
+    # Backwards-compatible path: caller supplies a Seller Lab/VMS confirmed
+    # shipping weight and size tier. Never treat this as product net weight.
+    shipping_weight_kg: Decimal | None = Field(default=None, gt=0, le=40, max_digits=10, decimal_places=4)
+    size_tier: str | None = Field(default=None, pattern=r"^(small_envelope|standard_envelope|large_envelope|standard_parcel|oversize_parcel|extra_oversize|bulky)$")
     length_cm: Decimal = Field(gt=0, le=300, max_digits=10, decimal_places=2)
     width_cm: Decimal = Field(gt=0, le=300, max_digits=10, decimal_places=2)
     height_cm: Decimal = Field(gt=0, le=300, max_digits=10, decimal_places=2)
@@ -2173,93 +2178,194 @@ class KsaFbnFeeEstimateInput(BaseModel):
     packaging_service: str = Field(default="none", pattern=r"^(none|polybag|bubble_wrap|box_filler)$")
 
 
-def _ksa_fbn_outbound_fee(data: KsaFbnFeeEstimateInput) -> Decimal:
-    weight = data.shipping_weight_kg
-    low_price = data.selling_price < Decimal("25")
-    high_price = data.selling_price > Decimal("25")
+_KSA_FBN_PACKAGING_RULES = {
+    "small_envelope": {"packaging_weight_kg": Decimal("0.020"), "max_shipping_weight_kg": Decimal("0.100")},
+    "standard_envelope": {"packaging_weight_kg": Decimal("0.040"), "max_shipping_weight_kg": Decimal("0.500")},
+    "large_envelope": {"packaging_weight_kg": Decimal("0.040"), "max_shipping_weight_kg": Decimal("1.000")},
+    "standard_parcel": {"packaging_weight_kg": Decimal("0.100"), "max_shipping_weight_kg": Decimal("12.000")},
+    "oversize_parcel": {"packaging_weight_kg": Decimal("0.240"), "max_shipping_weight_kg": Decimal("30.000")},
+    "extra_oversize": {"packaging_weight_kg": Decimal("0.240"), "max_shipping_weight_kg": Decimal("30.000")},
+    "bulky": {"packaging_weight_kg": Decimal("0.400"), "max_shipping_weight_kg": Decimal("40.000")},
+}
+
+
+def _ksa_fbn_classify_packaging(length_cm: Decimal, width_cm: Decimal, height_cm: Decimal) -> str:
+    longest, median, shortest = sorted((length_cm, width_cm, height_cm), reverse=True)
+    if longest <= 20 and median <= 15 and shortest <= 1:
+        return "small_envelope"
+    if longest <= 33 and median <= 23 and shortest <= Decimal("2.5"):
+        return "standard_envelope"
+    if longest <= 33 and median <= 23 and shortest <= 5:
+        return "large_envelope"
+    if longest <= 45 and median <= 34 and shortest <= 26:
+        return "standard_parcel"
+    if longest <= 130 and median <= 34 and shortest <= 26:
+        return "oversize_parcel"
+    if longest <= 130 and median <= 130 and shortest <= 130:
+        return "extra_oversize"
+    return "bulky"
+
+
+def _ksa_fbn_shipping_weight(product_weight: Decimal, packaging_weight: Decimal) -> Decimal:
+    raw_weight = product_weight + packaging_weight
+    # Noon rounds the total shipping weight to the nearest 50 grams.
+    units = (raw_weight / Decimal("0.05")).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return units * Decimal("0.05")
+
+
+def _ksa_fbn_outbound_fee(size_tier: str, weight: Decimal, selling_price: Decimal) -> Decimal:
+    low_price = selling_price < Decimal("25")
+    high_price = selling_price > Decimal("25")
     if not low_price and not high_price:
         raise HTTPException(status_code=422, detail={
             "code": "FBN_ASP_BOUNDARY_REQUIRES_CONFIRMATION",
             "message": "Noon 公布费率表使用 ASP <25 与 >25 两档；售价恰为 SAR 25 时请人工核对 Seller Lab 费用计算器。"
         })
-    if data.size_tier == "small_envelope":
-        return Decimal("5.5" if low_price else "7.5")
-    if data.size_tier == "large_envelope":
-        return Decimal("7" if low_price else "9")
-    if data.size_tier == "standard_envelope":
+    low = low_price
+    if size_tier == "small_envelope":
+        return Decimal("5.5" if low else "7.5")
+    if size_tier == "standard_envelope":
         if weight > Decimal("0.5"):
-            raise HTTPException(status_code=422, detail="Standard envelope 重量超过官方费率表上限 0.50kg")
-        base = (Decimal("6") if weight <= Decimal("0.1") else
-                Decimal("6.2") if weight <= Decimal("0.25") else Decimal("6.5"))
-        return base + (Decimal("0") if low_price else Decimal("2"))
-    if data.size_tier == "standard_parcel":
+            raise HTTPException(status_code=422, detail="Standard envelope shipping weight 超过官方上限 0.50kg")
+        base = Decimal("6") if weight <= Decimal("0.1") else Decimal("6.2") if weight <= Decimal("0.25") else Decimal("6.5")
+        return base + (Decimal("0") if low else Decimal("2"))
+    if size_tier == "large_envelope":
+        if weight > Decimal("1"):
+            raise HTTPException(status_code=422, detail="Large envelope shipping weight 超过官方上限 1.00kg")
+        return Decimal("7" if low else "9")
+    if size_tier == "standard_parcel":
         if weight > Decimal("12"):
-            raise HTTPException(status_code=422, detail="Standard parcel 超过官方费率表 12kg 上限")
+            raise HTTPException(status_code=422, detail="Standard parcel shipping weight 超过官方上限 12kg")
         if weight <= Decimal("0.25"):
-            base = Decimal("7.2")
-        elif weight <= Decimal("0.5"):
-            base = Decimal("7.5")
-        elif weight <= Decimal("1"):
-            base = Decimal("8")
-        elif weight <= Decimal("1.5"):
-            base = Decimal("8.5")
-        elif weight <= Decimal("2"):
-            base = Decimal("9")
-        else:
-            base = Decimal("10") + Decimal(max(0, int((weight - Decimal("3")).to_integral_value(rounding="ROUND_CEILING"))))
-        return base + (Decimal("0") if low_price else (Decimal("2") if weight <= Decimal("0.25") else
-                    Decimal("2") if weight <= Decimal("0.5") else Decimal("2") if weight <= Decimal("1") else
-                    Decimal("3") if weight <= Decimal("1.5") else Decimal("3") if weight <= Decimal("2") else Decimal("3")))
-    if weight <= Decimal("1"):
-        base = Decimal("10")
-    elif weight <= Decimal("2"):
-        base = Decimal("11")
-    elif weight <= Decimal("3"):
-        base = Decimal("12")
-    elif weight <= Decimal("4"):
-        base = Decimal("13")
-    elif weight <= Decimal("5"):
-        base = Decimal("14")
-    elif weight <= Decimal("10"):
-        base = Decimal("14") + Decimal(int((weight - Decimal("5")).to_integral_value(rounding="ROUND_CEILING")))
-    elif weight <= Decimal("15"):
-        base = Decimal("24")
-    elif weight <= Decimal("20"):
-        base = Decimal("29")
-    elif weight <= Decimal("25"):
-        base = Decimal("34")
-    elif weight <= Decimal("30"):
-        base = Decimal("39")
-    else:
-        raise HTTPException(status_code=422, detail="Oversize parcel 超过官方费率表 30kg 上限")
-    return base + (Decimal("0") if low_price else (Decimal("4") if weight <= Decimal("1") else
-                Decimal("4") if weight <= Decimal("2") else Decimal("4") if weight <= Decimal("3") else
-                Decimal("4") if weight <= Decimal("4") else Decimal("4") if weight <= Decimal("5") else
-                Decimal("4") if weight <= Decimal("10") else Decimal("4")))
+            return Decimal("7.2" if low else "9.2")
+        if weight <= Decimal("0.5"):
+            return Decimal("7.5" if low else "9.5")
+        if weight <= Decimal("1"):
+            return Decimal("8" if low else "10")
+        if weight <= Decimal("1.5"):
+            return Decimal("8.5" if low else "11.5")
+        if weight <= Decimal("2"):
+            return Decimal("9" if low else "12")
+        if weight <= Decimal("3"):
+            return Decimal("10" if low else "13")
+        extra = Decimal(int((weight - Decimal("3")).to_integral_value(rounding="ROUND_CEILING")))
+        return (Decimal("10") if low else Decimal("13")) + extra
+    if size_tier == "oversize_parcel":
+        if weight > Decimal("30"):
+            raise HTTPException(status_code=422, detail="Oversize parcel shipping weight 超过官方上限 30kg")
+        if weight <= Decimal("1"):
+            return Decimal("10" if low else "14")
+        if weight <= Decimal("2"):
+            return Decimal("11" if low else "15")
+        if weight <= Decimal("3"):
+            return Decimal("12" if low else "16")
+        if weight <= Decimal("4"):
+            return Decimal("13" if low else "17")
+        if weight <= Decimal("5"):
+            return Decimal("14" if low else "18")
+        if weight <= Decimal("10"):
+            extra = Decimal(int((weight - Decimal("5")).to_integral_value(rounding="ROUND_CEILING")))
+            return (Decimal("14") if low else Decimal("18")) + extra
+        if weight <= Decimal("15"):
+            return Decimal("24" if low else "28")
+        if weight <= Decimal("20"):
+            return Decimal("29" if low else "33")
+        if weight <= Decimal("25"):
+            return Decimal("34" if low else "38")
+        return Decimal("39" if low else "43")
+    if size_tier == "extra_oversize":
+        if weight > Decimal("30"):
+            raise HTTPException(status_code=422, detail="Extra oversize shipping weight 超过官方费率表 30kg 档位")
+        if weight <= Decimal("4"):
+            return Decimal("15.5" if low else "18.5")
+        if weight <= Decimal("10"):
+            extra = Decimal(int((weight - Decimal("4")).to_integral_value(rounding="ROUND_CEILING")))
+            return (Decimal("15.5") if low else Decimal("18.5")) + extra
+        if weight <= Decimal("15"):
+            return Decimal("25" if low else "29")
+        if weight <= Decimal("20"):
+            return Decimal("30" if low else "34")
+        if weight <= Decimal("25"):
+            return Decimal("35" if low else "39")
+        return Decimal("39" if low else "44")
+    if size_tier == "bulky":
+        if weight > Decimal("40"):
+            raise HTTPException(status_code=422, detail="Bulky shipping weight 超过当前费率表最大显示重量 40kg")
+        if weight <= Decimal("20"):
+            return Decimal("33" if low else "37")
+        if weight <= Decimal("21"):
+            return Decimal("35" if low else "39")
+        if weight <= Decimal("22"):
+            return Decimal("37" if low else "41")
+        if weight <= Decimal("23"):
+            return Decimal("39" if low else "43")
+        if weight <= Decimal("24"):
+            return Decimal("41" if low else "45")
+        if weight <= Decimal("30"):
+            extra = Decimal(int((weight - Decimal("24")).to_integral_value(rounding="ROUND_CEILING")))
+            return (Decimal("41") if low else Decimal("45")) + Decimal("2") * extra
+        if weight <= Decimal("35"):
+            return Decimal("61" if low else "65")
+        return Decimal("70" if low else "75")
+    raise HTTPException(status_code=422, detail="Unsupported KSA FBN size tier; confirm the tier in Seller Lab")
 
 
 @app.post("/api/v1/profit/ksa-fbn-fee-estimate", dependencies=[Depends(require_admin)])
 def estimate_ksa_fbn_fees(body: KsaFbnFeeEstimateInput):
-    outbound = _ksa_fbn_outbound_fee(body)
+    classification = None
+    packaging_material_weight = Decimal("0")
+    if body.product_physical_weight_kg is not None:
+        size_tier = _ksa_fbn_classify_packaging(body.length_cm, body.width_cm, body.height_cm)
+        packaging_material_weight = _KSA_FBN_PACKAGING_RULES[size_tier]["packaging_weight_kg"]
+        shipping_weight = _ksa_fbn_shipping_weight(body.product_physical_weight_kg, packaging_material_weight)
+        max_weight = _KSA_FBN_PACKAGING_RULES[size_tier]["max_shipping_weight_kg"]
+        if shipping_weight > max_weight:
+            raise HTTPException(status_code=422, detail={
+                "code": "FBN_PACKAGING_TIER_WEIGHT_EXCEEDED",
+                "message": f"{size_tier} 包装档位计费重量 {shipping_weight}kg 超过上限 {max_weight}kg；请检查实物尺寸/重量或升级包装档位。"
+            })
+        classification = {
+            "size_tier": size_tier,
+            "longest_side_cm": str(max(body.length_cm, body.width_cm, body.height_cm)),
+            "median_side_cm": str(sorted((body.length_cm, body.width_cm, body.height_cm), reverse=True)[1]),
+            "shortest_side_cm": str(min(body.length_cm, body.width_cm, body.height_cm)),
+            "product_physical_weight_kg": str(body.product_physical_weight_kg),
+            "packaging_material_weight_kg": str(packaging_material_weight),
+            "unrounded_shipping_weight_kg": str(body.product_physical_weight_kg + packaging_material_weight),
+            "shipping_weight_kg": str(shipping_weight),
+            "max_shipping_weight_kg": str(max_weight),
+            "weight_rounding_increment_kg": "0.05",
+            "source": "https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/how-to-calculate-the-fbn-outbound-fee-and-the-inventory-removal-fee-in-ksa"
+        }
+        if body.size_tier and body.size_tier != size_tier:
+            classification["manual_size_tier_mismatch"] = body.size_tier
+    else:
+        if body.shipping_weight_kg is None or body.size_tier is None:
+            raise HTTPException(status_code=422, detail={
+                "code": "FBN_WEIGHT_INPUT_REQUIRED",
+                "message": "请提供商品实重 product_physical_weight_kg 以自动分类，或同时提供 Seller Lab 确认的 size_tier 和 shipping_weight_kg。"
+            })
+        size_tier = body.size_tier
+        shipping_weight = body.shipping_weight_kg
+        classification = {
+            "size_tier": size_tier, "shipping_weight_kg": str(shipping_weight),
+            "weight_source": "seller_lab_vms_confirmed_legacy_input"
+        }
+        if size_tier in _KSA_FBN_PACKAGING_RULES and shipping_weight > _KSA_FBN_PACKAGING_RULES[size_tier]["max_shipping_weight_kg"]:
+            raise HTTPException(status_code=422, detail="Seller Lab shipping weight exceeds the selected size tier maximum")
+    outbound = _ksa_fbn_outbound_fee(size_tier, shipping_weight, body.selling_price)
     cbf = body.length_cm * body.width_cm * body.height_cm / Decimal("28317")
     storage = cbf * Decimal("2.75") * Decimal(body.storage_days) / Decimal("30")
     referral = max(Decimal("1"), body.selling_price * body.referral_fee_rate)
     packaging_rates = {
         "none": Decimal("0"),
-        "polybag": Decimal("1.0") if body.size_tier == "oversize_parcel" else Decimal("0.8"),
+        "polybag": Decimal("1.0") if size_tier in ("extra_oversize", "bulky") else Decimal("0.8"),
         "bubble_wrap": Decimal("2.0"),
-        "box_filler": Decimal("2.5") if body.size_tier == "oversize_parcel" else Decimal("2.0"),
+        "box_filler": Decimal("2.5") if size_tier == "oversize_parcel" else Decimal("2.0"),
     }
-    if body.size_tier == "oversize_parcel" and body.packaging_service == "box_filler":
-        packaging = Decimal("2.5")
-    elif body.size_tier == "oversize_parcel" and body.packaging_service == "bubble_wrap":
-        packaging = Decimal("2.0")
-    elif body.size_tier == "oversize_parcel" and body.packaging_service == "polybag":
-        packaging = Decimal("0.8")
-    elif body.size_tier != "oversize_parcel" and body.packaging_service in ("bubble_wrap", "box_filler"):
-        packaging = Decimal("2.0")
-    else:
-        packaging = packaging_rates[body.packaging_service]
+    if size_tier in ("extra_oversize", "bulky") and body.packaging_service in ("bubble_wrap", "box_filler"):
+        raise HTTPException(status_code=422, detail=f"{body.packaging_service} service is not available for {size_tier} in the published KSA rate card")
+    packaging = packaging_rates[body.packaging_service]
     subtotal = outbound + storage + referral + packaging
     return {
         "country": "sa", "currency": "SAR",
@@ -2268,9 +2374,11 @@ def estimate_ksa_fbn_fees(body: KsaFbnFeeEstimateInput):
             "outbound_effective_from": "2026-09-10",
             "storage_effective_from": "2026-10-01",
             "source": "https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/fulfilled-by-noon-fbn-fees-in-ksa",
+            "outbound_calculation_source": "https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/how-to-calculate-the-fbn-outbound-fee-and-the-inventory-removal-fee-in-ksa"
         },
         "inputs": {key: str(value) if isinstance(value, Decimal) else value
                    for key, value in body.model_dump().items()},
+        "classification": classification,
         "volume_cubic_feet": str(cbf.quantize(Decimal("0.000001"))),
         "estimated_referral_fee": _money(referral),
         "estimated_outbound_fee": _money(outbound),
@@ -2282,7 +2390,8 @@ def estimate_ksa_fbn_fees(body: KsaFbnFeeEstimateInput):
         "referral_fee_rate_assumption": str(body.referral_fee_rate),
         "warnings": [
             "Shemagh 默认按 Apparel 27% referral 费率估算；Noon PST/品牌例外可能改变实际费率，需 Seller Lab 确认。",
-            "商品 size_tier 和 shipping_weight_kg 必须使用 Noon VMS/费用计算器确认值，不根据尺寸自行猜测。",
+            "自动档位基于输入的包装后尺寸和 Noon 公开分类表；最终以 Seller Lab/VMS 实测分类为准。",
+            "自动计费重量按商品实重加该档位包装材料重量，并按最近 50g 取整；必须使用实测商品实重和完整包装尺寸。",
             "官方费率表在售价恰为 SAR 25 时未明确分档，因此该边界拒绝自动估算。",
             "全部费用为未含 VAT 的估算；不代表卖家可抵扣的进项 VAT。",
             "未包含进口关税、跨境运费、保险、清关、退货管理、长期/不可售库存、广告和税务代表费用。"

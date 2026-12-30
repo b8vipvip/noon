@@ -277,34 +277,70 @@ def test_profit_calculation_defaults_by_market_and_returns_break_even(client):
     assert sa.json()["estimated_break_even_price"] is not None
 
 
-def test_ksa_fbn_fee_estimator_uses_published_rates_and_rejects_ambiguous_price(client):
+def test_ksa_fbn_fee_estimator_auto_classifies_and_adds_packaging_weight(client):
     headers_ = headers()
     payload = {
-        "selling_price": "99", "shipping_weight_kg": "0.18",
-        "size_tier": "standard_parcel",
+        "selling_price": "99", "product_physical_weight_kg": "0.18",
         "length_cm": "30", "width_cm": "25", "height_cm": "2",
-        "storage_days": 30, "packaging_service": "polybag"
+        "storage_days": 30, "referral_fee_rate": "0.27", "packaging_service": "polybag"
     }
     response = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json=payload)
     assert response.status_code == 200, response.text
     data = response.json()
+    assert data["classification"]["size_tier"] == "standard_parcel"
+    assert data["classification"]["packaging_material_weight_kg"] == "0.100"
+    assert data["classification"]["unrounded_shipping_weight_kg"] == "0.280"
+    assert data["classification"]["shipping_weight_kg"] == "0.30"
     assert data["estimated_referral_fee"] == "26.73"
-    assert data["estimated_outbound_fee"] == "9.20"
+    assert data["estimated_outbound_fee"] == "9.50"
     assert data["estimated_packaging_service_fee"] == "0.80"
     assert data["estimated_monthly_storage_fee"] == "0.15"
+    assert data["estimated_known_fbn_fees_ex_vat"] == "37.18"
     assert data["fee_vat_included"] is False
-    assert data["fee_schedule"]["outbound_effective_from"] == "2026-09-10"
+
+    envelope = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json={
+        **payload, "length_cm": "30", "width_cm": "22", "height_cm": "2"
+    })
+    assert envelope.status_code == 200, envelope.text
+    envelope_data = envelope.json()
+    assert envelope_data["classification"]["size_tier"] == "standard_envelope"
+    assert envelope_data["classification"]["packaging_material_weight_kg"] == "0.040"
+    assert envelope_data["classification"]["shipping_weight_kg"] == "0.20"
+    assert envelope_data["estimated_outbound_fee"] == "8.20"
+
+    mismatch = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json={
+        **payload, "size_tier": "standard_envelope"
+    })
+    assert mismatch.status_code == 200
+    assert mismatch.json()["classification"]["size_tier"] == "standard_parcel"
+    assert mismatch.json()["classification"]["manual_size_tier_mismatch"] == "standard_envelope"
+
+
+def test_ksa_fbn_fee_estimator_rejects_weight_tier_and_asp_boundaries(client):
+    headers_ = headers()
+    payload = {
+        "selling_price": "99", "product_physical_weight_kg": "0.49",
+        "length_cm": "30", "width_cm": "22", "height_cm": "2",
+        "storage_days": 30, "packaging_service": "none"
+    }
+    too_heavy = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json=payload)
+    assert too_heavy.status_code == 422
+    assert too_heavy.json()["detail"]["code"] == "FBN_PACKAGING_TIER_WEIGHT_EXCEEDED"
 
     boundary = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json={
-        **payload, "selling_price": "25"
+        **payload, "product_physical_weight_kg": "0.18", "selling_price": "25"
     })
     assert boundary.status_code == 422
     assert boundary.json()["detail"]["code"] == "FBN_ASP_BOUNDARY_REQUIRES_CONFIRMATION"
 
-    oversized_envelope = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json={
-        **payload, "size_tier": "standard_envelope", "shipping_weight_kg": "0.6"
+    legacy = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json={
+        "selling_price": "99", "shipping_weight_kg": "0.30", "size_tier": "standard_parcel",
+        "length_cm": "30", "width_cm": "25", "height_cm": "2", "storage_days": 30,
+        "packaging_service": "none"
     })
-    assert oversized_envelope.status_code == 422
+    assert legacy.status_code == 200
+    assert legacy.json()["classification"]["weight_source"] == "seller_lab_vms_confirmed_legacy_input"
+
 
 
 def test_profit_scenario_is_persisted_and_audited(client):
