@@ -158,3 +158,25 @@ def test_allows_same_sku_inventory_type_and_source_for_distinct_warehouse_types(
     )
     assert result["row_count"] == 2
     assert {row["warehouse_type"] for row in result["rows"]} == {"fbn", "cross_dock"}
+
+
+@pytest.mark.parametrize(
+    "field,conflicting_value",
+    [("psku_canonical", "OTHER-LOCAL-SKU"), ("pbarcode_canonical", "OTHER-BARCODE")],
+)
+def test_rejects_inconsistent_canonical_identifiers_for_same_noon_sku(field, conflicting_value):
+    first = _row(warehouse_type="fbn")
+    second = _row(warehouse_type="cross_dock", **{field: conflicting_value})
+    with pytest.raises(FbnInventoryReportError, match="同一报表中的其他记录不一致"):
+        parse_fbn_inventory_detail_csv(
+            _csv(first, second), expected_country="sa"
+        )
+
+
+def test_allows_canonical_identifier_to_be_supplemented_when_first_row_is_blank():
+    first = _row(warehouse_type="fbn", psku_canonical="")
+    second = _row(warehouse_type="cross_dock")
+    result = parse_fbn_inventory_detail_csv(
+        _csv(first, second), expected_country="sa"
+    )
+    assert result["row_count"] == 2
