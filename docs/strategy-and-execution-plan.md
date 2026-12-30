@@ -507,3 +507,10 @@ We request written confirmation for both KSA and UAE before shipping inventory.
 - [Noon Stock API Quickstart](https://noon-docs.noonpartners.dev/docs/stock/stock-quickstart)
 - [Noon Reports — GetExportCategoryList](https://noon-docs.noonpartners.dev/docs/api-reference/impex/impex-service-get-export-category-list)
 - [Noon Seller Help — Creating and Managing a warehouse](https://supportagent.noon.partners/portal/en/kb/articles/creating-and-managing-a-warehouse)
+ 
+## 2026-12-30 FBN Inventory Detail Report 解析预检
+- 新增纯解析模块 `backend/app/fbn_inventory_report.py` 与回归测试 `backend/tests/test_fbn_inventory_report.py`。
+- 解析器支持 UTF-8/BOM/UTF-16、Noon 历史表头拼写兼容、KSA/UAE 市场和 close_date 一致性、必需列、非负整数数量、尺寸/重量非负数、重复库存明细检测及文件/行数上限。
+- 输出按 inventory_type 分组的数量摘要，保留 saleable 与 non-saleable 分类，不将全部库存混成可售库存。
+- 仅做原始 CSV 的本地校验和内存解析；没有创建 Noon 导出任务、下载报表、导入库存或修改生产数据。
+- 官方列定义参考 Noon FBN Inventory Detail Report 与 FBN Received/GRN Report。后续应以原始文件 SHA-256、报表编号、市场、close_date 和来源行号建立隔离暂存与人工复核。

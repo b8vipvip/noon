@@ -453,3 +453,8 @@ owned by an individual inbound plan. The endpoint remains read-only.
 - One active primary image is allowed per product and market scope. Product-row locking serializes primary-image selection on databases supporting row locks.
 - URL validation rejects non-HTTPS URLs, credentials, localhost/local hostnames, non-public IP literals and fragments. The service does not fetch remote URLs; no claim is made that a URL is reachable, contains an image, or meets Noon image policy.
 - Listing-readiness reports registered image counts for the selected market and keeps `image_assets_verified=false`. Image registration is metadata only; actual image review and platform requirements remain manual.
+ 
+## FBN Inventory Detail Report ingestion preflight
+- `backend/app/fbn_inventory_report.py` provides a side-effect-free parser for a supplied Noon FBN Inventory Detail Report CSV. It accepts UTF-8/UTF-8 BOM/UTF-16, normalizes Noon’s historical `pbarocde_canonical` typo, validates market/date/required columns, integer quantities, optional measurements, duplicate inventory identity and bounded file/row counts.
+- The parser returns normalized rows and summaries by inventory type. It does not download a report, call Noon, create an export, or write inventory. A subsequent import workflow must stage the original bytes with SHA-256/report provenance and require explicit review before any local stock mutation.
+- Official source for the report columns and inventory-type meanings: [Noon FBN Inventory Detail Report](https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/fbn-inventory-detail-report). Noon says close_date is a T-1 snapshot and the report includes saleable and non-saleable stock; do not collapse inventory types into one sellable quantity.
