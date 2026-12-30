@@ -4235,11 +4235,11 @@ def test_fbn_inventory_report_reconciliation_compares_same_day_snapshot_without_
     })
     assert snapshot.status_code == 201, snapshot.text
     payload = (
-        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\\n"
-        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Saleable live,7\\n"
-        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Reserved,1\\n"
-        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Damaged,1\\n"
-        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Researching,2\\n"
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Saleable live,7\n"
+        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Reserved,1\n"
+        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Damaged,1\n"
+        "2026-12-29,NOON-RECON-1,RECON-SNAPSHOT-001,,JED1,sa,fbn,Researching,2\n"
     ).encode()
     staged = client.post(
         "/api/v1/noon/reports/fbn-inventory/stage",
