@@ -291,7 +291,7 @@ section[id]{scroll-margin-top:22px}
 <div><label class="small muted" for="profitReferral">平台佣金比例（%）</label><input id="profitReferral" type="number" min="0" max="100" step="0.1" value="15"></div><div><label class="small muted" for="profitFulfilment">FBN 出库费</label><input id="profitFulfilment" type="number" min="0" step="0.01" value="10"></div><div><label class="small muted" for="profitStorage">仓储费分摊</label><input id="profitStorage" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitAds">广告分摊</label><input id="profitAds" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitReturns">退货准备金</label><input id="profitReturns" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitOther">其他费用</label><input id="profitOther" type="number" min="0" step="0.01" value="0"></div><div><label class="small muted" for="profitVat">VAT 比例（留空使用市场默认值）</label><input id="profitVat" type="number" min="0" max="100" step="0.1" placeholder="KSA 15 / UAE 5"></div>
 </div></div>
 <div class="row profit-actions"><button id="profitCalculate">计算利润</button><button class="secondary" id="profitSave">保存测算方案</button></div>
-<div class="profit-group" style="margin-top:18px"><div class="profit-group-head"><span class="step-number">04</span><div><h3>KSA FBN 官方费率估算</h3><p>根据 Noon VMS 尺寸档、计费重量和公开费率估算出库、仓储及包装费；不创建平台订单。</p></div></div>
+<div class="profit-group" style="margin-top:18px"><div class="profit-group-head"><span class="step-number">04</span><div><h3>KSA FBN 官方费率估算</h3><p>根据包装后尺寸、商品实重、包装材料重量和公开费率自动分类估算；最终以 Noon VMS 实测为准。</p></div></div>
 <div class="profit-grid">
 
 <div><label class="small muted" for="ksaFbnPhysicalWeight">商品实重（kg）</label><input id="ksaFbnPhysicalWeight" type="number" min="0.001" max="40" step="0.001" value="0.18"></div>
@@ -1535,7 +1535,6 @@ async function estimateKsaFbnFees(){
     box.textContent="正在读取当前费率规则…";
     const payload={
       selling_price:String(price),referral_fee_rate:String(rate/100),
-      size_tier:$("ksaFbnSizeTier").value,
       product_physical_weight_kg:$("ksaFbnPhysicalWeight").value,
       length_cm:$("ksaFbnLength").value,width_cm:$("ksaFbnWidth").value,height_cm:$("ksaFbnHeight").value,
       storage_days:Number($("ksaFbnStorageDays").value),
