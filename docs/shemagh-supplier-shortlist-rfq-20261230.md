@@ -161,3 +161,24 @@
 > شكراً لكم.
 
 询价发送后，将每家回复原文、报价日期、联系人、报价附件和有效期保存到供应商档案；不要只把聊天口头价格录为正式报价。
+
+
+## 8. 供应商联系方式与新挂牌复核（2026-12-30）
+
+| 候选 | 可用联系渠道 | 新核验信息 | 风险与下一步 |
+|---|---|---|---|
+| Wujiang Yashmagh Textile Co., Ltd. | Grace Shen；电话 +86 186 6253 6999；邮箱 Yashmagh@aliyun.com / grace.shen@hotmail.com；网站线索 www.yashmagh.cn | Saudi Stitch & Tex 展会 2024 PDF 目录列出该企业、联系人和产品（Shemagh/Ghutra/Yashmagh）；公开供应商页也列出 Grace Shen | 联系方式来自 2024 展会目录，必须先确认仍有效；通过公司官网/企业登记核验主体，再索取当前营业执照、工厂视频、报价和样品。来源：https://saudistitchandtex.com/download/SST_catalogue_2024.pdf |
+| Wujiang Youbang Textile Co., Ltd. | Made-in-China 供应商主页联系入口；联系人 Mr. Xu，Sales Department | 页面介绍产品 Arab shemagh/yashmagh，并称可寄样；地址 Yadu Textile Building, Shengze Town, Wujiang District, Suzhou, Jiangsu | 公开页面隐藏电话，需从平台发询盘；不要用第三方目录中被遮挡的号码直接联系。来源：https://www.made-in-china.com/showroom/xuchenjia |
+| Yiwu Lanna Trading Co., Ltd. | Alibaba Verified Supplier 主页的 Contact Supplier / Chat Now | Alibaba 近期 Shemagh 搜索页展示一款 Saudi Shemagh，约 US$2.84、MOQ 5；另一个 Full Cotton Shemagh listing 约 US$8.65、MOQ 5，二者规格/成分可能不同 | 必须按具体 listing 的 SKU、纤维成分、克重、织法、尺寸分别询价；不得把 US$2.84 作为 100% cotton 报价。Alibaba 供应商页显示 TüVRheinland 现场报告于 2026-12-19 到期，当前应索取更新报告。来源：https://www.alibaba.com/countrysearch/CN/shemaghs.html ; https://suppliers.alibaba.com/yiwu-lanna-trading-co-ltd_2212399310645 |
+| Yiwu Jingmi Scarf Co., Ltd.（新增备选） | Alibaba 商品页 Contact Supplier | 公开 Shemagh listing 展示约 US$6–6.60、MOQ 2 件，页面显示约 9 年供应商历史、4.6/5（约 224 条评价） | 适合低 MOQ 取样对照；材质、织法和 Saudi red/white 规格须逐项核验。来源：https://www.alibaba.com/countrysearch/CN/shemaghs.html |
+| Nanjing Kango Outdoor Products Co., Ltd.（新增备选） | Alibaba 商品页 Contact Supplier | 公开 listing 展示 Shemagh 约 US$3.65–5、MOQ 10 件，页面显示约 11 年供应商历史 | 可作为 10 件 MOQ 的补充询价对象；需核对是否偏户外/战术风格、面料和中东传统款式是否匹配。来源：https://www.alibaba.com/countrysearch/CN/al-sham.html |
+
+### 当前首轮联系顺序
+
+1. Wujiang Yashmagh：优先联系，核验历史联系人并索取 100% cotton / 80s/2、100s/2 两类样品和 10/30 件报价。
+2. Wujiang Youbang：通过 Made-in-China 平台发询盘，确认样品、生产地与真实工厂能力。
+3. Yiwu Lanna：同时索取 US$2.84 listing 与 Full Cotton listing 的产品规格书，要求分开报价；先取样，更新第三方验厂文件。
+4. Yiwu Jingmi：新增低 MOQ 样品对照。
+5. Nanjing Kango：作为 MOQ 10 的备选，重点检查风格是否适合沙特传统男士头巾市场。
+
+**联系与报价状态：** 目前仅取得公开联系方式和 listing 线索，尚未发送询价、尚未收到正式报价、尚未付款或订购样品。供应商历史、平台徽章、评价数和展示价格均不是质量或履约保证。
