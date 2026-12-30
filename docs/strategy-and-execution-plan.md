@@ -514,3 +514,30 @@ We request written confirmation for both KSA and UAE before shipping inventory.
 - 输出按 inventory_type 分组的数量摘要，保留 saleable 与 non-saleable 分类，不将全部库存混成可售库存。
 - 仅做原始 CSV 的本地校验和内存解析；没有创建 Noon 导出任务、下载报表、导入库存或修改生产数据。
 - 官方列定义参考 Noon FBN Inventory Detail Report 与 FBN Received/GRN Report。后续应以原始文件 SHA-256、报表编号、市场、close_date 和来源行号建立隔离暂存与人工复核。
+
+
+---
+
+## 10. KSA 进口与 FBN 入仓决策门（2026-12-30 更新）
+
+新增执行清单：[KSA 进口与 FBN 入仓前置核验](ksa-import-fbn-preflight-20261230.md)。
+
+本轮官方核验确认：
+- ZATCA 进口文件通常包括商业发票、提单和原产地证明（符合页面例外情形时除外）；Fasah 海关申报需至少在抵港前 48 小时完成。
+- 纺织头巾 HS 编码与关税必须根据实物成分、织造方式和用途由沙特清关代理书面确认，不允许根据商品名称猜码。
+- KSA 进口 VAT 一般为 15%；海关进口商身份决定缴税和可能的进项抵扣资格，第三方代进口不自动使中国卖家获得抵扣权。
+- Noon FBN 服装/纺织品需密封 Polybag；ASN 预约只能选择 Seller Lab 中实际显示且有容量的仓库。
+- 生产 Service Account 的 Warehouse API 无过滤与 FBN 过滤查询均成功返回 1 页、0 仓库、无下一页；此 API 结果不等于 Seller Lab UI 的最终仓库权限结论。
+
+### 当前执行决策
+
+| 项目 | 决策 |
+|---|---|
+| 供应商询价与样品 | 继续 |
+| 真实包装尺寸/重量测量 | 样品到手后继续 |
+| HS code / 关税 | 由沙特清关代理书面核验 |
+| IOR / 进口 VAT / 当地销售 VAT | 取得 Noon 书面答复和专业税务复核前不确认 |
+| KSA FBN 仓库 | Seller Lab 显示可用仓库前不创建/封存 ASN |
+| 商业采购、跨境发货 | 上述条件通过前不执行 |
+
+**本阶段禁止将公开供应商 listing 价视为正式报价；禁止以空仓库 API 结果推断账号无 FBN 权限；禁止在 IOR/VAT 和仓库未确认前发货。**
