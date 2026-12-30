@@ -99,3 +99,65 @@
 - [ ] 供应商、样品、税务与仓库决策门全部通过后，才批准每 SKU 约 10 件首批采购。
 
 **禁止把公开 listing 价格直接转成采购单；本文件没有批准采购、付款、发货或 Noon 库存写操作。**
+
+
+## 6. Noon 搜索关键词（待用 Seller Lab 搜索联想复核）
+
+| English | العربية | 用途 |
+|---|---|---|
+| Saudi red white shemagh | شماغ أحمر وأبيض سعودي | 主款红白格 |
+| 100% cotton men's shemagh | شماغ رجالي قطن 100% | 材质筛选 |
+| 100s/2 cotton shemagh | شماغ قطن 100s/2 | 高支棉规格 |
+| jacquard shemagh | شماغ جاكار | 提花工艺 |
+| premium Saudi shemagh | شماغ سعودي فاخر | 高端定位 |
+| white ghutra | غترة بيضاء | 白色款 |
+| shemagh gift box | شماغ مع علبة هدية | 礼盒款 |
+| wholesale shemagh | شماغ جملة | 批发供货 |
+| wholesale ghutra | غتر بالجملة | 批发供货 |
+| shemagh size 55 / 58 / 60 | مقاس شماغ 55 / 58 / 60 | 尺码检索 |
+
+这些是用于扩展搜索的关键词，不代表已经验证的搜索量或转化率。需要在 Noon KSA Seller Lab/搜索联想中逐个验证。
+
+## 7. 可直接发送的询价内容
+
+### English RFQ for China suppliers
+
+> Hello,
+>
+> We are sourcing men's Saudi red-and-white Shemagh and white Ghutra for a small launch in Saudi Arabia.
+>
+> Please quote the following quantities per design: 1–3 sample pieces, 10 pieces, 30 pieces and 100 pieces. Please confirm whether mixed sizes (55/58/60/62) are accepted within the MOQ.
+>
+> For each item, please provide:
+> - Exact fiber composition and supporting evidence (100% cotton or blend).
+> - Yarn count (e.g. 80s/2 or 100s/2), weave type (jacquard or printed), GSM and finished dimensions.
+> - Available colors, size tolerance, individual weight and packed dimensions.
+> - Color-fastness, shrinkage and pilling test information.
+> - Individual packaging, gift-box and private-label options with separate costs.
+> - Sample cost, unit prices by quantity, MOQ, production lead time and quotation validity.
+> - EXW and FOB terms, export documents, payment terms and shipping options to Saudi Arabia.
+>
+> Please send real product photos, close-up fabric photos and packaging photos. We will approve samples before placing any bulk order.
+>
+> Thank you.
+
+### Arabic RFQ for Saudi local suppliers
+
+> السلام عليكم،
+>
+> نرغب في شراء شماغ رجالي أحمر وأبيض وغتر بيضاء للسوق السعودي، ونود الحصول على عرض سعر جملة للكميات التالية لكل موديل: 1–3 عينات، 10 قطع، 30 قطعة، و100 قطعة.
+>
+> نرجو توضيح ما يلي:
+> - نوع القماش ونسبة القطن ومصدر المنتج وبلد المنشأ.
+> - المقاسات المتوفرة 55 و58 و60 و62، وهل يمكن خلط المقاسات في نفس الطلب؟
+> - سعر القطعة لكل كمية، والحد الأدنى للطلب.
+> - الوزن والأبعاد والتغليف، وتكلفة العلبة أو التغليف الخاص.
+> - توفر فاتورة ضريبية VAT، وشروط الاستبدال والإرجاع.
+> - مدة التجهيز والتوصيل إلى مستودعنا أو موقع التسليم.
+> - صور حقيقية للمنتج والقماش والتغليف.
+>
+> نرغب في فحص العينات قبل اعتماد أي طلبية تجارية.
+>
+> شكراً لكم.
+
+询价发送后，将每家回复原文、报价日期、联系人、报价附件和有效期保存到供应商档案；不要只把聊天口头价格录为正式报价。
