@@ -4189,10 +4189,10 @@ def test_fbn_inventory_report_catalog_reconciliation_matches_psku_and_barcode(cl
     })
     assert barcode.status_code == 201
     payload = (
-        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\\n"
-        "2026-12-29,NOON-PSKU-1,RECON-PSKU-001,BAR-RECON-PSKU-001,JED1,sa,fbn,Saleable live,7\\n"
-        "2026-12-29,NOON-BAR-1,UNKNOWN-PSKU,RECON-BARCODE-001,JED1,sa,fbn,Damaged,2\\n"
-        "2026-12-29,NOON-UNMAPPED-1,UNKNOWN-2,UNKNOWN-BARCODE,JED1,sa,fbn,Researching,1\\n"
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-PSKU-1,RECON-PSKU-001,BAR-RECON-PSKU-001,JED1,sa,fbn,Saleable live,7\n"
+        "2026-12-29,NOON-BAR-1,UNKNOWN-PSKU,RECON-BARCODE-001,JED1,sa,fbn,Damaged,2\n"
+        "2026-12-29,NOON-UNMAPPED-1,UNKNOWN-2,UNKNOWN-BARCODE,JED1,sa,fbn,Researching,1\n"
     ).encode()
     stage = client.post(
         "/api/v1/noon/reports/fbn-inventory/stage",
@@ -4225,8 +4225,8 @@ def test_fbn_inventory_report_catalog_reconciliation_fails_closed_on_tampered_fi
     from app import main
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     payload = (
-        "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty\\n"
-        "2026-12-29,NOON-TAMPER-1,JED1,sa,fbn,Saleable live,1\\n"
+        "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-TAMPER-1,JED1,sa,fbn,Saleable live,1\n"
     ).encode()
     stage = client.post(
         "/api/v1/noon/reports/fbn-inventory/stage",
