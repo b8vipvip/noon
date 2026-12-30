@@ -89,6 +89,21 @@ def verify_browser(base, plan_id, playwright):
         page.locator("#loginBtn").click()
         expect(page.locator("#app")).to_be_visible()
         expect(page.locator("#login")).to_be_hidden()
+        # Global China Directship has a separate net-payout calculator and must not
+        # reuse FBN VAT/referral/storage assumptions.
+        expect(page.locator("#globalChinaWorkbench")).to_contain_text("Noon Global China Directship")
+        page.locator("#globalChinaProductCost").fill("28")
+        page.locator("#globalChinaTargetProfit").fill("20")
+        page.locator("#globalChinaDomesticShipping").fill("3")
+        page.locator("#globalChinaOtherReserve").fill("2")
+        page.locator("#globalChinaFx").fill("7.2")
+        page.locator("#globalChinaWeight").fill("0.25")
+        page.locator("#globalChinaLength").fill("30")
+        page.locator("#globalChinaWidth").fill("25")
+        page.locator("#globalChinaHeight").fill("2")
+        page.locator("#globalChinaCalculate").click()
+        expect(page.locator("#globalChinaResult")).to_contain_text("USD 7.36")
+        expect(page.locator("#globalChinaResult")).to_contain_text("计费重量 0.30kg")
         # Supplier leads can be recorded with provenance notes, and formal quotes
         # are compared only within the same currency.
         expect(page.locator("#supplierDirectory")).to_contain_text("Browser fixture supplier")
