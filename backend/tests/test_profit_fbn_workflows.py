@@ -2660,8 +2660,8 @@ def test_fbn_cross_snapshot_exception_queue_cursor_breaks_equal_timestamp_ties(c
             "snapshot_ref": f"FBN-CURSOR-TIE-{index + 1:03d}", "country": "sa",
             "as_of": as_of, "source_ref": f"seller-lab://cursor-tie/{index + 1}",
             "lines": [{
-                "product_id": product["id"], "on_hand_quantity": 30 - index * 5,
-                "reserved_quantity": index + 1, "damaged_quantity": 0,
+                "product_id": product["id"], "on_hand_quantity": 10,
+                "reserved_quantity": 10 + index, "damaged_quantity": 1,
                 "inbound_quantity": 0
             }]
         })
