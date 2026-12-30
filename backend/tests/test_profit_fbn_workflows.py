@@ -4142,7 +4142,7 @@ def test_fbn_inventory_report_preview_is_authenticated_and_read_only(client):
         "2026-12-29,123,PB-1,NOON-SKU-1,RG-SHEMAGH-01,JED1,sa,fbn,"
         "Shemagh,Royal Ghutrah,Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel"
     )
-    payload = (header + "\\n" + row + "\\n").encode()
+    payload = (header + "\n" + row + "\n").encode()
     path = "/api/v1/noon/reports/fbn-inventory/preview"
     params = {"country": "sa", "close_date": "2026-12-29"}
 
@@ -4172,7 +4172,7 @@ def test_fbn_inventory_report_preview_rejects_wrong_market_or_close_date(client)
     header = (
         "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty"
     )
-    payload = (header + "\\n2026-12-29,SKU-1,JED1,sa,fbn,Saleable live,1\\n").encode()
+    payload = (header + "\n2026-12-29,SKU-1,JED1,sa,fbn,Saleable live,1\n").encode()
     path = "/api/v1/noon/reports/fbn-inventory/preview"
 
     wrong_market = client.post(path, params={"country": "ae", "close_date": "2026-12-29"},
