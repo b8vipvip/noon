@@ -5831,18 +5831,34 @@ async def stage_noon_fbn_inventory_report(
         "report_ref": report_ref, "country": country, "close_date": close_date.isoformat(),
         "source_sha256": digest, "row_count": parsed["row_count"],
     })
+    def cleanup_unreferenced_source_file() -> None:
+        # A commit exception can be ambiguous (for example, a dropped DB
+        # connection after the server committed). Only remove the new file
+        # after a successful rollback and a confirmed absence of its digest
+        # in the database; otherwise preserve it for recovery.
+        if not created_file:
+            return
+        try:
+            db.rollback()
+            referenced = db.scalar(select(FbnInventoryReportStage.id).where(
+                FbnInventoryReportStage.source_sha256 == digest
+            ))
+        except Exception:
+            return
+        if referenced is None:
+            source_path.unlink(missing_ok=True)
+
     try:
         db.commit()
     except IntegrityError:
-        db.rollback()
-        if created_file and not db.scalar(select(FbnInventoryReportStage).where(
-            FbnInventoryReportStage.source_sha256 == digest
-        )):
-            source_path.unlink(missing_ok=True)
+        cleanup_unreferenced_source_file()
         raise HTTPException(status_code=409, detail={
             "code": "FBN_REPORT_STAGE_CONFLICT",
             "message": "相同报表正在被其他请求暂存，请刷新暂存列表后重试",
         }) from None
+    except Exception:
+        cleanup_unreferenced_source_file()
+        raise
     db.refresh(row)
     return {
         "id": row.id, "report_ref": row.report_ref,
