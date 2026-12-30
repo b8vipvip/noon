@@ -4,6 +4,7 @@ Run with PYTHONPATH=backend python frontend/test_dashboard_browser.py.
 No Noon accounts, production tokens, external requests or production data are used.
 """
 import os
+import json
 import socket
 import threading
 import time
