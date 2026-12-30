@@ -85,3 +85,61 @@
 - OARGZAM、Luis Figo、Grease Man 等页面的评价和卖家信息不同；部分低评分评价包含价格/品质抱怨，值得在选品和样品 QC 阶段核查，但不能代表整体退货率。
 - 商品页面关于“100% Cotton”“premium”等描述均为卖家内容，不能替代供应商成分证明、克重检测、色牢度/缩水测试和实物验样。
 - 第二轮仍缺部分商品的完整尺寸、克重、包装和真实成交数据；分类页价格必须回到单品详情页再次确认。
+
+
+## 12. 本轮复核：白色 Ghutra 与竞品价格锚点（2026-12-30）
+
+本轮补充复核 Noon Saudi English 商品页，记录当前可见展示价。页面价格可能随卖家、尺码、促销和库存变化；相同品牌多个 Listing 可能是不同款式/尺码/Offer，不能视为独立品牌或销量。
+
+| Listing ID | 品牌/款式 | 当前检索展示价（SAR） | 评价/规格可见信息 |
+|---|---|---:|---|
+| N39513712V | Alyashmac Classic Shemagh Red/White | 149 | Cotton；One Size；无商品评价展示 |
+| N39513716V | Alyashmac Classic Shemagh Red/White | 130 | Cotton；One Size；无商品评价展示 |
+| N25968152V | Alyashmac Cotton Shemagh Red/White | 130 | Cotton；4.3 / 9 ratings；55/58/60 UK |
+| N25753452V | Alyashmac Formal Printed Shemagh Red/White | 120 | Cotton；4.6 / 7 ratings；55/58/60 UK |
+| N25753428V | Alyashmac Formal Printed Shemagh Red/White | 90 | Cotton；4.9 / 9 ratings；58/60/62 UK |
+| N25753434V | Alyashmac Formal Printed Shemagh White/Red | 99 | Cotton；4.7 / 10 ratings；55/58/60/62 UK |
+| N20416141V | Alyashmac Classic Style Cotton Ghatra White | 99 | Cotton；4.6 / 11 ratings；54/56/58/60 UK |
+| Z00537F35D9B333B9767EZ | Lebbson Premium White Cotton Ghutra | 90 | 4.9 / 14 ratings；54/56/58/60 |
+| ZACB20DF429A6A84B0ED3Z | Generic Al Ruwais Qatari Ghutra | 99 | 4.5 / 9 ratings；Japanese made 为页面声称 |
+
+来源链接：
+- https://www.noon.com/saudi-en/classic-shemagh-red-white/N39513712V/p/
+- https://www.noon.com/saudi-en/classic-shemagh-red-white/N39513716V/p/
+- https://www.noon.com/saudi-en/cotton-shemagh-red-white/N25968152V/p/
+- https://www.noon.com/saudi-en/formal-printed-shemagh-red-white/N25753452V/p/
+- https://www.noon.com/saudi-en/formal-printed-shemagh-red-white/N25753428V/p/
+- https://www.noon.com/saudi-en/formal-printed-shemagh-white-red/N25753434V/p/
+- https://www.noon.com/saudi-en/classic-style-cotton-ghatra-white/N20416141V/p/
+- https://www.noon.com/saudi-en/lebbson-premium-white-cotton-ghutra/Z00537F35D9B333B9767EZ/p/
+- https://www.noon.com/saudi-en/al-ruwais-qatari-ghutra-pure-white-japanese-made/ZACB20DF429A6A84B0ED3Z/p/
+
+### 本轮定价观察
+
+- 红白 Shemagh 可见价格约 SAR 90–149；白色 Ghutra 可见价格约 SAR 90–99（本轮选取样本，不代表全市场区间）。
+- 评价数量 7–14 的样本仍很少；排名、评分、评价数和页面标注的 Best Seller 不能作为销量估算。
+- 同一品牌不同 listing/offer 的展示价存在差异，建议按“品牌 + 型号 + 尺码 + 卖家 + 抓取时间”记录，不能仅按标题去重。
+- 中档定位假设可先用 SAR 99 / 120 / 149 做价格敏感性测试；最终定价需结合真实 landed cost、VAT、退货、广告、竞品促销和卖家费率。
+
+## 13. FBN 单件费用敏感性（生产估算器实测，2026-12-30）
+
+统一假设：商品实重 0.18kg；包装后尺寸 30×25×2cm；Standard Parcel；包装材料 0.10kg；计费重量 0.30kg；存储 30 天；Polybag 服务 SAR 0.80；Apparel referral 费率假设 27%。生产估算 API 使用 Noon 2026-09-10 生效的 outbound/referral 费率和 2026-10-01 生效的 storage 费率。
+
+| 售价（SAR） | Referral（27%） | Outbound | 30天 Storage | Polybag | 已知 FBN 费用合计（未含 VAT） | 扣除已知 FBN 费用后余额* |
+|---:|---:|---:|---:|---:|---:|---:|
+| 90 | 24.30 | 9.50 | 0.15 | 0.80 | 34.75 | 55.25 |
+| 99 | 26.73 | 9.50 | 0.15 | 0.80 | 37.18 | 61.82 |
+| 120 | 32.40 | 9.50 | 0.15 | 0.80 | 42.85 | 77.15 |
+| 149 | 40.23 | 9.50 | 0.15 | 0.80 | 50.68 | 98.32 |
+
+*余额 = 售价 - 已知 FBN 费用；不是净利润或可接受采购成本。尚未扣除商品采购价、国际/本地运输、进口关税、进口 VAT、清关、退货/移除、广告、长期仓储、收款及税务代表费用。VAT 进项抵扣资格取决于真实进口商和税务结构。
+
+### 生产 API 验证
+
+四个售价均通过生产 API 管理员鉴权计算；返回相同 Standard Parcel 档位和 0.30kg 计费重量，费率表生效日期如上。Noon 公开费率来源：
+- https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/fulfilled-by-noon-fbn-fees-in-ksa
+- https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/how-to-calculate-the-fbn-outbound-fee-and-the-inventory-removal-fee-in-ksa
+
+### 采购成本边界的用法
+
+在拿到书面报价之前，不给供应商目标采购价承诺。报价到手后按同一包装/重量基准重新计算，并分别加入跨境物流、进口 VAT/关税、退货、广告与支付成本。建议将 SAR 99 作为基础压力测试价，而不是预先认定的最终零售价。
