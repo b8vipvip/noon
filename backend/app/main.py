@@ -6072,6 +6072,7 @@ def reconcile_noon_fbn_inventory_report_catalog(
             / parsed["row_count"], 2
         ) if parsed["row_count"] else 0,
         "qty_by_inventory_type": parsed["qty_by_inventory_type"],
+        "snapshot_comparison": snapshot_comparison,
         "sku_mappings": list(unique_noon_skus.values())[:500],
         "aggregates": list(grouped.values())[:1000],
         "sku_mappings_truncated": len(unique_noon_skus) > 500,
