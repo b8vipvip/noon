@@ -2621,7 +2621,7 @@ def test_fbn_cross_snapshot_exception_queue_uses_stable_snapshot_cursor(client):
     page = first.json()
     assert page["page_size"] == 1
     assert page["next_cursor"]["snapshot_id"] > 0
-    assert page["next_cursor"]["snapshot_as_of"].endswith("+00:00")
+    assert page["next_cursor"]["snapshot_as_of"].endswith("Z")
     cursor = page["next_cursor"]
     second = client.get(
         endpoint + "?review_status=all&limit=1"
