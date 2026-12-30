@@ -146,3 +146,18 @@ Kind regards,
 ## 8. 当前结论
 
 当前可继续做竞品、供应商询价、样品和利润敏感性分析；但由于 IOR/VAT 尚无书面结论，且生产 API 尚未返回 KSA FBN 仓库，不批准商业批量采购、国际发货、ASN 创建/封存/预约或 Noon 库存/价格写入。
+
+
+### Noon KSA 包装档位与计费重量（补充）
+
+Noon 的 KSA FBN outbound 计算指南明确要求：
+- 先用完整包装后的最长边、中间边、最短边确定 Small / Standard / Large Envelope、Standard Parcel、Oversize、Extra Oversize 或 Bulky。
+- 将商品实重与对应包装材料重量相加，再按最近的 50g 取整。
+- 包装材料重量：Small Envelope 20g；Standard/Large Envelope 40g；Standard Parcel 100g；Oversize/Extra Oversize 240g；Bulky 400g。
+- 各档位另有最大计费重量；超过上限需升级档位。
+- 费率按 ASP < SAR 25 与 > SAR 25 区分；恰好 SAR 25 的边界需要在 Seller Lab 核对。
+
+官方计算指南：
+https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/how-to-calculate-the-fbn-outbound-fee-and-the-inventory-removal-fee-in-ksa
+
+运营要求：样品称重必须分别记录裸品实重、包装材料实重和最终包装后三边尺寸；利润估算器会自动分类，但最终以 Seller Lab/VMS 的实测档位和计费重量为准。
