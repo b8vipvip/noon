@@ -507,9 +507,9 @@ def test_fbn_report_stage_preserves_file_when_commit_succeeds_then_raises(client
     content = (
         "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
         "country,warehouse_type,title,brand,family,inventory_type,exdoc_ref,qty,"
-        "volumetric_weight,longest_side,median_side,shortest_side,size_classification\\n"
+        "volumetric_weight,longest_side,median_side,shortest_side,size_classification\n"
         "2026-12-29,123,PB-1,NOON-SKU-1,LOCAL-1,JED1,sa,fbn,Shemagh,Royal Ghutrah,"
-        "Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel\\n"
+        "Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel\n"
     ).encode()
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     real_commit = Session.commit
