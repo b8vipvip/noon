@@ -83,6 +83,42 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#app")).to_be_visible()
         expect(page.locator("#login")).to_be_hidden()
         expect(page.locator("#fbnPlans")).to_contain_text("BROWSER-TRACE-PLAN")
+        # A late response for an older filter must not append stale rows after a newer refresh.
+        page.evaluate("""() => {
+          window.__queueResolvers = [];
+          const originalFetch = window.fetch.bind(window);
+          window.fetch = (url, options) => String(url).includes("/api/v1/fbn/warehouse-snapshot-exceptions")
+            ? new Promise(resolve => window.__queueResolvers.push(resolve))
+            : originalFetch(url, options);
+          loadFbnSnapshotExceptionQueue(true);
+          $("fbnQueueCountry").value = "sa";
+          loadFbnSnapshotExceptionQueue(true);
+        }""")
+        expect(page.locator("#fbnQueueItems")).to_be_empty()
+        page.evaluate("""async () => {
+          const payload = sku => ({
+            items: [{
+              snapshot_id: 1, snapshot_ref: "QUEUE-FIXTURE", country: "sa",
+              snapshot_as_of: "2026-12-30T00:00:00Z", product_id: 1, sku,
+              exception_type: "on_hand_decreased", review_status: "reviewed",
+              work_status: "resolved", latest_outcome: "corrected_at_source",
+              resolution_ref: "QUEUE-FIXTURE-REF", evidence_ref: null, notes: "fixture",
+              reviewed_at: "2026-12-30T00:00:00Z", review_event_count: 1, review_history: []
+            }],
+            summary: {total: 1, open: 0, resolved: 1, unreviewed: 0},
+            next_cursor: null, has_more: false, page_size: 200, summary_scope: "page"
+          });
+          const response = value => new Response(JSON.stringify(value), {
+            status: 200, headers: {"Content-Type": "application/json"}
+          });
+          window.__queueResolvers[0](response(payload("STALE-QUEUE-RESULT")));
+          await new Promise(resolve => setTimeout(resolve, 0));
+          window.__queueResolvers[1](response(payload("LATEST-QUEUE-RESULT")));
+        }""")
+        expect(page.locator("#fbnQueueItems")).to_contain_text("LATEST-QUEUE-RESULT")
+        expect(page.locator("#fbnQueueItems")).not_to_contain_text("STALE-QUEUE-RESULT")
+        expect(page.locator("#fbnQueueRefresh")).to_be_enabled()
+        page.evaluate("window.fetch = window.fetch.bind(window)")
         page.locator(".sidebar nav a[href='#fbnInboundWorkbench']").click()
         assert page.evaluate("location.hash") == "#fbnInboundWorkbench"
         button = page.get_by_role("button", name="采购 → GRN 追溯")
