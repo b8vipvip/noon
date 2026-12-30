@@ -89,6 +89,27 @@ def verify_browser(base, plan_id, playwright):
         page.locator("#loginBtn").click()
         expect(page.locator("#app")).to_be_visible()
         expect(page.locator("#login")).to_be_hidden()
+        # FBN preflight uses only Noon read endpoints and clearly blocks guessing a warehouse when none is visible.
+        page.route("**/api/v1/noon/test-connection", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body='{"authenticated":true,"identity_verified":true,"project_code":"FIXTURE"}'
+        ))
+        page.route("**/api/v1/noon/warehouses/list", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body='{"warehouses":[],"pages":1,"has_more":false,"next_token":null}'
+        ))
+        page.route("**/api/v1/noon/content/category-attributes", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body='{"category_code":"apparel-traditional_wear-shemagh","attributes":[{"attribute_code":"product_title","is_mandatory":true},{"attribute_code":"department","is_mandatory":true}]}'
+        ))
+        page.locator("#noonFbnPreflight").click()
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("API 身份认证成功")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("0 个可见仓库")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("不要创建 ASN")
+        expect(page.locator("#noonFbnPreflight")).to_be_enabled()
+        page.unroute_all()
+        page.route("**/*", lambda route: route.continue_()
+                   if route.request.url.startswith(base + "/") else route.abort())
         expect(page.locator("#fbnPlans")).to_contain_text("BROWSER-TRACE-PLAN")
         # A late response for an older filter must not append stale rows after a newer refresh.
         page.evaluate("""() => {
