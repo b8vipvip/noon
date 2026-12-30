@@ -58,3 +58,30 @@
 - [ ] 书面确认中国大陆公司在目标履约路线中的 importer of record、进口许可、进口 VAT 支付与抵扣安排。
 - [ ] 取得 Noon KSA FBN 费率和实际仓库分配信息后，完成 FBN 单件利润及退货/广告压力测试。
 - [ ] 在以上决策门关闭前，不批准首批 10 件/SKU 发货，不提交价格、库存或 ASN 写操作。
+
+
+## 扩展品牌/卖家样本（第二轮搜索）
+
+第二轮检索 KSA Men's Keffiyeh / Shemagh 分类页及单品页，补充不同品牌/卖家。价格为搜索索引在 2026-12-30 可见的展示值，部分单品页抓取时间早于记录日；因此仅作待复核线索，不与第一表直接计算统一市场中位数。
+
+| 品牌/商品 | 搜索索引展示价（SAR） | 页面可见线索 | 来源 |
+|---|---:|---|---|
+| OARGZAM OR508 R Red Shemagh | 95.00 | 4.4 / 17 ratings；尺码 55/58/60；Al Sanad | https://www.noon.com/saudi-en/men-s-oargzam-red-shemagh-or508-r/ZE492A4BE4090B678A919Z/p/ |
+| LUIS FIGO Casual Red/White | 115.00 | 3.9 / 7 ratings；尺码 52/55/58/60；fan alshamagh | https://www.noon.com/saudi-en/luis-figo-casual-shemagh-red-and-white-excellent-material/ZCAE04FADDB33488B07ABZ/p/ |
+| Generic Ravina Red Shemagh 2026 | 141.55 | 页面声称 100% Cotton；尺码 55/58/60；Ward Robe Foundation | https://www.noon.com/saudi-en/ravina-red-shemagh-2026-100-cotton/ZD0D6FE46D62DAB14E7A8Z/p/ |
+| SYNSYB Men's Shemagh Keffiyeh | 57.80 | 红白/白色选项；3.3 / 8 ratings；页面标题含 Agal | https://www.noon.com/saudi-en/traditional-shemagh-keffiyeh-headscarf-red-white-checkered-pattern-133-145cm-length-adjustable-black-agal-band-size-57/Z31A63FE473689EAA792DZ/p/ |
+| Ozone Traditional Red & White | 250.00 | 4.0 brand rating；页面描述 1m × 1m；NinEx | https://www.noon.com/saudi-en/traditional-red-white-shemagh-scarf-classic-saudi-checkered-headwear-1-pc/ZA6809D987AC120FE6824Z/p/ |
+| GREASE MAN Casual Red/White | 113.00 | 3.3 / 6 ratings；尺码 52/55/58/60；fan alshamagh | https://www.noon.com/saudi-en/grease-man-casual-shemagh-red-and-white-excellent-material/ZD1F37E79AC2AB88C449CZ/p/ |
+| BAIT AL KANDORA Classic Cotton Red/White | 142.00 | 2.8 / 6 ratings；尺码 52/55；Yynis | https://www.noon.com/saudi-en/classic-cotton-shemagh-red-white/N46378632V/p/ |
+| DILBARO Modern Shemagh Pomegranate Red | 159.00 | 4.8 / 5 ratings；尺码 55/58/60；RETAL.SILVER | https://www.noon.com/saudi-en/dilbaro-modern-shemagh-in-pomegranate-red/Z930CE11C927C04A0BDB9Z/p/ |
+| Lebbson White Luxury Shemagh | 117.19 | 4.4 / 5 ratings；页面显示 #10 in Keffiyeh | https://www.noon.com/saudi-en/lebbson-white-luxury-shemagh/ZA9475A0D5B7B56A293EAZ/p/ |
+| ROYALIST Special Royal Light Red | 146.78 | 4.1 / 19 ratings；分类页展示 100% natural cotton 声称 | https://www.noon.com/saudi-en/keffiyeh/ |
+| 3 SUPER PLUS Super Red SP002 | 95.25 | 4.0 / 3 ratings；分类页展示 | https://www.noon.com/saudi-en/keffiyeh/ |
+| biskara Casual Red | 117.00 | 5.0 / 4 ratings；分类页展示 | https://www.noon.com/saudi-en/keffiyeh/ |
+
+### 第二轮观察
+
+- 已补充多个不同品牌/卖家，公开 listing 的可见价差扩大至约 SAR 57.80–250；价格跨度同时混合不同材质/规格/品牌定位，不应作为同质商品直接比较。
+- OARGZAM、Luis Figo、Grease Man 等页面的评价和卖家信息不同；部分低评分评价包含价格/品质抱怨，值得在选品和样品 QC 阶段核查，但不能代表整体退货率。
+- 商品页面关于“100% Cotton”“premium”等描述均为卖家内容，不能替代供应商成分证明、克重检测、色牢度/缩水测试和实物验样。
+- 第二轮仍缺部分商品的完整尺寸、克重、包装和真实成交数据；分类页价格必须回到单品详情页再次确认。
