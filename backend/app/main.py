@@ -5872,6 +5872,12 @@ def list_fbn_warehouse_snapshot_exception_queue(
         raise HTTPException(status_code=422, detail="不支持的 FBN 库存异常类型")
     if (cursor_as_of is None) != (cursor_id is None):
         raise HTTPException(status_code=422, detail="cursor_as_of 与 cursor_id 必须同时提供")
+    if cursor_id is not None and cursor_id < 1:
+        raise HTTPException(status_code=422, detail="cursor_id 必须为正整数")
+    if cursor_as_of is not None:
+        if cursor_as_of.tzinfo is None or cursor_as_of.utcoffset() is None:
+            raise HTTPException(status_code=422, detail="cursor_as_of 必须包含明确的时区偏移")
+        cursor_as_of = cursor_as_of.astimezone(timezone.utc)
     page_size = max(1, min(limit, 500))
     query = select(FbnWarehouseSnapshot)
     if country is not None:
