@@ -153,3 +153,31 @@ Global China 专项物流由 Noon 管理，不等于商品本身豁免所有沙�
 
 本阶段可做：内部测算、文档、代码测试、只读账号资格核验、供应商询价准备。
 本阶段不可做：将候选 SKU 发布为真实商品、设置实际 transfer price/stock、创建订单发货、发货到东莞/香港集货点、采购或支付。
+
+
+## 10. 2026-12-30 开发、CI 与生产实测记录
+
+### 已完成
+- 新增独立 API：`POST /api/v1/profit/global-china-transfer-price/calculate`。
+- 新增前端 Global China Directship 工作台；与原 FBN 利润测算器分开。
+- Backend 单元测试覆盖公式、汇率、体积重、2kg 上限和无效输入。
+- Chromium 自动化测试覆盖登录后填写测算表单并验证 USD 7.36 / 0.30kg 输出。
+- `backend/API.md` 已补充 API 合同。
+- GitHub Actions #1158、#1159、#1160、#1161、#1162、#1163 全部通过（Backend、Frontend、Chromium 均成功）。
+
+### 生产部署与 SentinelX 实测
+- 生产 API 版本：0.5.0，服务重启后健康检查返回 `status=ok`。
+- 前端 `https://noon.numbot.cn/` 已检查包含 `globalChinaWorkbench` 与 `globalChinaCalculate`。
+- 管理员鉴权有效请求：示例成本 CNY 28 + 目标利润 CNY 20 + 国内运费 CNY 3 + 其他准备金 CNY 2，汇率 7.2，输出 USD Transfer Price 7.36；包装实重 0.25kg、尺寸 30×25×2cm，体积重/计费重量 0.30kg。
+- 计费重量超过 2kg 请求返回 HTTP 422。
+- 未授权请求返回 HTTP 401。
+- 调用前后生产数据计数一致：供应商 15、正式报价 0、商品 2；该测算 endpoint 不持久化，不写入 Noon。
+- 部署前已备份 API 文件与前端文件，备份位于服务器原路径旁的 `.pre-globalchina-20261230-220340` 文件。
+
+### 尚未完成的外部业务验收
+- Seller Lab 是否为该 Seller ID 开通 Global China Directship。
+- China origin Invoicing Profile、Legal Entity、Payment Method 是否审核通过。
+- China Directship Warehouse 与 KSA Delivery Model 是否可创建。
+- 实际 USD Transfer Price 结算周期、退货/拒收/丢件扣款、项目合同 VAT 条款。
+- 两个候选 SKU 的真实包装重量/尺寸、条码、最终 HS code 和纺织品合规。
+- 尚未设置真实 Transfer Price、库存、Offer 或发货；未采购或付款。
