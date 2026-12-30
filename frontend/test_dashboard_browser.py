@@ -123,7 +123,7 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#quoteComparison")).to_contain_text("USD 报价")
         expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-CNY")
         expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-USD")
-        expect(page.locator("#quoteComparison")).to_contain_text("不同币种")
+        expect(page.locator("#quoteComparison")).to_contain_text("Different currencies are deliberately not converted")
         # FBN preflight uses only Noon read endpoints and clearly blocks guessing a warehouse when none is visible.
         page.route("**/api/v1/noon/test-connection", lambda route: route.fulfill(
             status=200, content_type="application/json",
