@@ -2651,6 +2651,54 @@ def test_fbn_cross_snapshot_exception_queue_uses_stable_snapshot_cursor(client):
 
 
 
+def test_fbn_cross_snapshot_exception_queue_cursor_breaks_equal_timestamp_ties(client):
+    product = make_product(client, "FBN-CURSOR-TIE-SKU")
+    created_snapshot_ids = []
+    # A market may have only one snapshot per timestamp, but the cross-market
+    # queue can legitimately contain equal timestamps for KSA and UAE.
+    for country in ("sa", "ae"):
+        previous = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+            "snapshot_ref": f"FBN-CURSOR-TIE-{country.upper()}-PREV", "country": country,
+            "as_of": "2026-12-25T10:00:00+03:00",
+            "source_ref": f"seller-lab://cursor-tie/{country}/previous",
+            "lines": [{
+                "product_id": product["id"], "on_hand_quantity": 30,
+                "reserved_quantity": 1, "damaged_quantity": 0, "inbound_quantity": 0
+            }]
+        })
+        assert previous.status_code == 201, previous.text
+        current = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+            "snapshot_ref": f"FBN-CURSOR-TIE-{country.upper()}-CURRENT", "country": country,
+            "as_of": "2026-12-26T10:00:00+03:00",
+            "source_ref": f"seller-lab://cursor-tie/{country}/current",
+            "lines": [{
+                "product_id": product["id"], "on_hand_quantity": 20,
+                "reserved_quantity": 1, "damaged_quantity": 0, "inbound_quantity": 0
+            }]
+        })
+        assert current.status_code == 201, current.text
+        created_snapshot_ids.append(current.json()["id"])
+
+    endpoint = "/api/v1/fbn/warehouse-snapshot-exceptions"
+    cursor = None
+    seen_snapshot_ids = []
+    for _ in range(3):
+        query = endpoint + "?review_status=all&limit=1"
+        if cursor is not None:
+            query += f"&cursor_as_of={cursor['snapshot_as_of']}&cursor_id={cursor['snapshot_id']}"
+        page_response = client.get(query, headers=headers())
+        assert page_response.status_code == 200, page_response.text
+        page = page_response.json()
+        seen_snapshot_ids.extend(item["snapshot_id"] for item in page["items"])
+        cursor = page["next_cursor"]
+        if not page["has_more"]:
+            break
+
+    assert set(seen_snapshot_ids) == set(created_snapshot_ids)
+    assert len(seen_snapshot_ids) == len(created_snapshot_ids)
+    assert seen_snapshot_ids == sorted(created_snapshot_ids, reverse=True)
+
+
 def test_procurement_grn_trace_flags_legacy_under_and_over_accounted_rows():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
