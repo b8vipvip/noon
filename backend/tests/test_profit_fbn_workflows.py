@@ -4416,3 +4416,74 @@ def test_fbn_inventory_report_preview_rejects_oversized_upload(client):
         headers=headers(), files={"file": ("too-large.csv", payload, "text/csv")},
     )
     assert response.status_code == 413
+
+
+def test_global_china_transfer_price_uses_net_payout_formula_and_volume_weight(client):
+    response = client.post(
+        "/api/v1/profit/global-china-transfer-price/calculate",
+        headers=headers(),
+        json={
+            "sku": "SHEMAGH-GLOBAL-TEST",
+            "product_cost_cny": "28",
+            "target_profit_cny": "20",
+            "domestic_shipping_to_hub_cny": "3",
+            "other_cost_reserve_cny": "2",
+            "cny_per_usd": "7.2",
+            "actual_weight_kg": "0.25",
+            "length_cm": "30",
+            "width_cm": "25",
+            "height_cm": "2",
+        },
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["channel"] == "noon_global_china_directship"
+    assert payload["currency"] == "USD"
+    assert payload["transfer_price_cny_equivalent"] == "53.00"
+    assert payload["transfer_price_usd"] == "7.36"
+    assert payload["weight_check"]["volumetric_weight_kg"] == "0.30"
+    assert payload["weight_check"]["chargeable_weight_kg"] == "0.30"
+    assert payload["weight_check"]["within_limit"] is True
+    assert payload["cost_breakdown_cny"]["domestic_shipping_to_noon_hub"] == "3.00"
+    assert any("不套用 FBN" in item for item in payload["assumptions"])
+
+
+def test_global_china_transfer_price_rejects_chargeable_weight_over_two_kg(client):
+    response = client.post(
+        "/api/v1/profit/global-china-transfer-price/calculate",
+        headers=headers(),
+        json={
+            "sku": "SHEMAGH-GLOBAL-OVERWEIGHT",
+            "product_cost_cny": "28",
+            "target_profit_cny": "20",
+            "domestic_shipping_to_hub_cny": "3",
+            "cny_per_usd": "7.2",
+            "actual_weight_kg": "0.5",
+            "length_cm": "60",
+            "width_cm": "50",
+            "height_cm": "40",
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_global_china_transfer_price_requires_valid_exchange_rate_and_dimensions(client):
+    base = {
+        "sku": "SHEMAGH-GLOBAL-INVALID",
+        "product_cost_cny": "28",
+        "target_profit_cny": "20",
+        "domestic_shipping_to_hub_cny": "3",
+        "cny_per_usd": "0",
+        "actual_weight_kg": "0.25",
+        "length_cm": "30",
+        "width_cm": "25",
+        "height_cm": "2",
+    }
+    response = client.post("/api/v1/profit/global-china-transfer-price/calculate",
+        headers=headers(), json=base)
+    assert response.status_code == 422
+    del base["length_cm"]
+    base["cny_per_usd"] = "7.2"
+    response = client.post("/api/v1/profit/global-china-transfer-price/calculate",
+        headers=headers(), json=base)
+    assert response.status_code == 422
