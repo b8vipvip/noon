@@ -216,6 +216,31 @@ def test_noon_reports_create_export_uses_documented_payload(monkeypatch):
                       {"export_category_code": "SALES_REPORT", "params": {"from_date": "2026-12-01"}}, None)]
 
 
+@pytest.mark.parametrize("response", [
+    {"export_code": " "},
+    {"export_code": " EXP-001"},
+    {"export_code": "EXP-001 "},
+    {"export_code": "EXP-001", "export_status": ""},
+    {"export_code": "EXP-001", "export_status": 3},
+    {"export_code": "EXP-001", "download_url": "http://example.test/report.csv"},
+    {"export_code": "EXP-001", "download_url": "https://user:pass@example.test/report.csv"},
+])
+def test_noon_reports_create_rejects_malformed_response(monkeypatch, response):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request", lambda *args, **kwargs: (200, response))
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.create_export("SALES", {})
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+
+
+def test_noon_reports_create_accepts_export_code_without_optional_status(monkeypatch):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request",
+        lambda *args, **kwargs: (200, {"export_code": "EXP-001"}))
+    result = noon_client.create_export("SALES", {})
+    assert result["export_code"] == "EXP-001"
+
+
 def test_noon_reports_status_uses_documented_export_code(monkeypatch):
     calls = []
     monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
