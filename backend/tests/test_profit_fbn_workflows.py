@@ -15,8 +15,7 @@ from app.main import (FbnInboundPlanTransition, app, ensure_dispatch_batch_ref_c
                       ensure_rejected_return_grn_batch_ref_column,
                       get_fbn_grn_reconciliation, get_fbn_procurement_grn_trace,
                       transition_fbn_inbound_plan)
-from app.models import (FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine,
-                        FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, Product)
+from app.models import FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, Product
 
 
 @pytest.fixture()
@@ -2655,46 +2654,35 @@ def test_fbn_cross_snapshot_exception_queue_uses_stable_snapshot_cursor(client):
 def test_fbn_cross_snapshot_exception_queue_cursor_breaks_equal_timestamp_ties(client):
     product = make_product(client, "FBN-CURSOR-TIE-SKU")
     created_snapshot_ids = []
-    for index in range(3):
-        response = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
-            "snapshot_ref": f"FBN-CURSOR-TIE-{index + 1:03d}", "country": "sa",
-            "as_of": f"2026-12-26T10:0{index}:00+03:00",
-            "source_ref": f"seller-lab://cursor-tie/{index + 1}",
+    # A market may have only one snapshot per timestamp, but the cross-market
+    # queue can legitimately contain equal timestamps for KSA and UAE.
+    for country in ("sa", "ae"):
+        previous = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+            "snapshot_ref": f"FBN-CURSOR-TIE-{country.upper()}-PREV", "country": country,
+            "as_of": "2026-12-25T10:00:00+03:00",
+            "source_ref": f"seller-lab://cursor-tie/{country}/previous",
             "lines": [{
-                "product_id": product["id"], "on_hand_quantity": 10,
-                "reserved_quantity": 1, "damaged_quantity": 0,
-                "inbound_quantity": 0
+                "product_id": product["id"], "on_hand_quantity": 30,
+                "reserved_quantity": 1, "damaged_quantity": 0, "inbound_quantity": 0
             }]
         })
-        assert response.status_code == 201, response.text
-        created_snapshot_ids.append(response.json()["id"])
-
-    # The public ingestion API correctly rejects equal/older timestamps. Seed
-    # a legacy/imported equal-timestamp state to exercise the cursor ID tie-breaker.
-    db_generator = app.dependency_overrides[get_db]()
-    db = next(db_generator)
-    try:
-        snapshots = db.query(FbnWarehouseSnapshot).filter(
-            FbnWarehouseSnapshot.id.in_(created_snapshot_ids)
-        ).all()
-        assert len(snapshots) == 3
-        shared_as_of = snapshots[0].as_of
-        for snapshot in snapshots:
-            snapshot.as_of = shared_as_of
-            snapshot_line = db.query(FbnWarehouseSnapshotLine).filter(
-                FbnWarehouseSnapshotLine.snapshot_id == snapshot.id
-            ).one()
-            # Simulate legacy/corrupted imported data that predates the current
-            # API guard against reserved/damaged quantities exceeding on-hand.
-            snapshot_line.reserved_quantity = 11
-        db.commit()
-    finally:
-        db_generator.close()
+        assert previous.status_code == 201, previous.text
+        current = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+            "snapshot_ref": f"FBN-CURSOR-TIE-{country.upper()}-CURRENT", "country": country,
+            "as_of": "2026-12-26T10:00:00+03:00",
+            "source_ref": f"seller-lab://cursor-tie/{country}/current",
+            "lines": [{
+                "product_id": product["id"], "on_hand_quantity": 20,
+                "reserved_quantity": 1, "damaged_quantity": 0, "inbound_quantity": 0
+            }]
+        })
+        assert current.status_code == 201, current.text
+        created_snapshot_ids.append(current.json()["id"])
 
     endpoint = "/api/v1/fbn/warehouse-snapshot-exceptions"
     cursor = None
     seen_snapshot_ids = []
-    for _ in range(4):
+    for _ in range(3):
         query = endpoint + "?review_status=all&limit=1"
         if cursor is not None:
             query += f"&cursor_as_of={cursor['snapshot_as_of']}&cursor_id={cursor['snapshot_id']}"
