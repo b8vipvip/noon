@@ -221,3 +221,32 @@ https://help.noon.com/portal/en/kb/articles/seller-onboarding-faq
 4. 非居民 VAT 注册与 Tax Representative 义务。
 5. Noon Seller Lab 的 KSA FBN 仓库可见性、库存容量和合同/进口流程。
 6. 样品的实际纤维成分、标签、包装、重量和尺寸。
+
+
+## 11. 纺织品标签规则与 2026-10-01 SABER 通告的范围澄清（2026-12-30）
+
+本轮进一步核对 SASO 官方《Technical Regulation for Textile Products》标签条款，明确：
+
+- 纺织品标签应包含纤维种类名称及各纤维质量百分比。
+- 按产品性质标示重量、尺码或尺寸。
+- **外包装必须标示供应商名称及其 Commercial Registration（CR）号码。**
+- 标示原产国；如有适用的处理工艺，还需标示处理信息。
+- 提供纺织品洗涤、清洁及护理说明/符号；标识应清晰、真实、牢固固定，并按法规要求使用阿拉伯语或阿拉伯语+英语。
+- 纤维名称必须采用法规认可的纤维名称；不得在没有证据时标注 100% cotton。多纤维产品须按质量百分比准确标示。
+
+官方依据：
+- SASO Textile Products Technical Regulation — Labelling：https://www.saso.gov.sa/en/Laws-And-Regulations/technical_regulations/Documents/TR-for-Textile-Products.pdf#page=8
+- SASO Textile Products Technical Regulation — Labels content：https://www.saso.gov.sa/en/Laws-And-Regulations/technical_regulations/Documents/TR-for-Textile-Products.pdf#page=10
+- SASO Textile Products Technical Regulation — supplier name and CR on external packaging：https://www.saso.gov.sa/en/Laws-And-Regulations/technical_regulations/Documents/TR-for-Textile-Products.pdf#page=11
+
+**重要范围澄清：** SABER 另有自 2026-10-01 起生效的“供应商名称 + CR 号码”专项通告，但该通告列出的 10 项技术法规包括 LPG 罐车、水上船舶、罐体、拖车、电动平衡车、简单压力容器、儿童约束系统/婴儿车、部分建筑材料、太阳能光伏系统、电梯；**清单没有列出纺织品技术法规**。因此不能声称该专项通告将纺织品纳入其新增范围。纺织品外包装的供应商名称与 CR 要求仍由《纺织品技术法规》本身规定，二者法律来源要分开记录。
+
+专项通告原文：
+https://saber.sa/Assets/Home/Circular_Supplier_Name_and_CR_on_Product.pdf
+
+### 对本项目的执行影响
+
+1. 供应商必须提供制造商、出口商、品牌方与 KSA 供应商/进口商的准确法律名称；不能在外包装印一个未经确认的主体。
+2. 如果 Global China 模式下由 Noon 或第三方担任进口商/供应商，必须先向 Noon 确认纺织品外包装应显示哪个供应商名称及 CR；不得自行把中国卖家或 Noon 的 CR 印在产品上。
+3. 样品和量产包装稿必须经 SABER 合规机构/沙特进口责任方确认后再印刷。
+4. 纤维成分、尺寸/重量、原产国、护理标签应在供应商报价和样品验收阶段收集，不能等到发货时补做。
