@@ -185,6 +185,24 @@ def test_noon_reports_category_list_uses_documented_read_endpoint(monkeypatch):
     assert calls == [("session", "GET", "/impex/v1/export/category/list", None, None)]
 
 
+@pytest.mark.parametrize("categories", [
+    None,
+    {},
+    ["SALES_REPORT"],
+    [{}],
+    [{"export_category_code": ""}],
+    [{"export_category_code": 123}],
+    [{"export_category_code": "X" * 129}],
+])
+def test_noon_reports_category_list_rejects_malformed_categories(monkeypatch, categories):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request",
+        lambda *args, **kwargs: (200, {"export_categories": categories}))
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.list_export_categories()
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+
+
 def test_noon_reports_create_export_uses_documented_payload(monkeypatch):
     calls = []
     monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
