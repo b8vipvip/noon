@@ -5949,13 +5949,15 @@ def reconcile_noon_fbn_inventory_report_catalog(
         })
         group_key = (
             product.id if product else None, item["warehouse_code"],
-            item["inventory_type"], mapping_status, noon_sku if not product else "",
+            item["warehouse_type"], item["inventory_type"],
+            mapping_status, noon_sku if not product else "",
         )
         aggregate = grouped.setdefault(group_key, {
             "product_id": product.id if product else None,
             "local_sku": product.sku if product else None,
             "local_product_name": product.name if product else None,
             "noon_sku": noon_sku, "warehouse_code": item["warehouse_code"],
+            "warehouse_type": item["warehouse_type"],
             "inventory_type": item["inventory_type"], "mapping_status": mapping_status,
             "qty": 0,
         })
