@@ -471,3 +471,39 @@ We request written confirmation for both KSA and UAE before shipping inventory.
 - ZATCA 税务代表：https://zatca.gov.sa/en/RulesRegulations/VAT/Pages/tax-agentsrepresentatives.aspx
 
 所有费率、页面和法律规则都可能更新。每次执行前保存最新版本/日期，并以 Noon Seller Lab 合同、税务机关正式文件和专业意见为准。
+
+---
+
+## 2026-12-30 Noon 官方 API 只读连接实测
+
+### 连接与凭证
+
+- 服务器端加密凭证文件存在，权限为 `0600`；通过应用的 `credential_status()` 读取到 `configured=true`。这里只记录脱敏 key hint 和项目编号，不记录私钥。
+- `test_connection()` 已真实调用 Noon 登录与 `/identity/v1/whoami`，返回 `authenticated=true`、`identity_verified=true`；项目编号为 `PRJ688067`。
+- 服务器到 `noon-api-gateway.noon.partners:443` 的 TLS 连通正常。以上证明服务账号可认证，不代表已经取得所有业务接口权限或已完成 FBN 入仓验收。
+
+### 已完成的只读发现
+
+- 官方 Content Categories API 返回 6,815 个类目代码。
+- 头巾候选类目 `apparel-traditional_wear-shemagh` 返回 51 个属性，其中当前响应标记 2 个必填属性：`product_title`、`department`。上架前仍须按真实 SKU 资料和完整官方属性结构逐项校验。
+- Reports API 返回 11 个导出类别；其中包含 `fbn_inventory_fbninventorydetailreport`，其参数结构要求 `close_date` 与 `country`。目前仅读取类别元数据，尚未创建真实导出任务，也未下载或导入平台库存文件。
+- Warehouse Platform ListWarehouses 成功返回空列表。此接口列出关联的 partner warehouses；Noon 官方帮助中心说明仓库创建流程适用于 Fulfilled by Partner。**不能把空列表解释为 FBN 没有仓库或没有库存。**
+
+### FBN 与 FBPI 数据源边界
+
+- 本项目选定的是 FBN（Fulfilled by noon），应优先通过 Noon Reports 中的 FBN Inventory Detail Report 获取平台库存证据，并与 Seller Lab 导出、ASN/GRN 和本地采购来源对账。
+- Stock API Quickstart 的 `UpdateStock` 以 FBPI 集成仓库 `warehouse_code` 为前提；它是合作伙伴自营仓库存同步接口，不应拿来当作本项目 FBN 库存写入接口。
+- 本轮没有调用任何库存、价格、商品上架或入仓写接口，没有创建报告任务，也没有修改 Noon 账户数据。
+
+### 下一阶段门禁
+
+1. 在创建 FBN Inventory Detail Report 前，先在 UI 展示官方类别、必填参数和预计数据范围；报告创建属于真实外部任务，需明确人工确认。
+2. 报告下载后先做文件类型、大小、编码、表头、市场、日期范围和 SKU 唯一性校验，再进入隔离暂存区；不直接覆盖正式库存快照。
+3. 导入时保留原始文件 SHA-256、报告编号、导出时间、市场、快照日期和行级来源引用；重复报告应幂等拒绝或明确重放。
+4. 只有完成真实报告解析与 KSA/UAE SKU 对账后，才把“FBN 平台库存同步”标记为验收通过。
+
+官方依据：
+- [Noon Warehouse Platform — ListWarehouses](https://noon-docs.noonpartners.dev/docs/api-reference/warehouse_platform/warehouse-platform-service-list-warehouses)
+- [Noon Stock API Quickstart](https://noon-docs.noonpartners.dev/docs/stock/stock-quickstart)
+- [Noon Reports API](https://noon-docs.noonpartners.dev/docs/reports/reports-api)
+- [Noon Seller Help — Creating and Managing a warehouse](https://supportagent.noon.partners/portal/en/kb/articles/creating-and-managing-a-warehouse)
