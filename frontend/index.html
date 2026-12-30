@@ -396,7 +396,7 @@ section[id]{scroll-margin-top:22px}
   <div><label class="small muted" for="fbnReportCloseDate">库存快照日期（close_date）</label><input id="fbnReportCloseDate" type="date"></div>
   <div><label class="small muted" for="fbnReportFile">FBN Inventory Detail CSV</label><input id="fbnReportFile" type="file" accept=".csv,text/csv"></div>
 </div>
-<div class="row" style="margin-top:8px"><button class="secondary" id="previewFbnInventoryReport">校验并预览报表</button><button class="secondary" id="prepareFbnInventoryExport">填入官方 FBN 导出参数（不提交）</button></div>
+<div class="row" style="margin-top:8px"><button class="secondary" id="previewFbnInventoryReport">校验并预览报表</button><button class="secondary" id="stageFbnInventoryReport" disabled>安全暂存原始文件</button><button class="secondary" id="prepareFbnInventoryExport">填入官方 FBN 导出参数（不提交）</button></div>
 <div id="fbnInventoryReportPreview" class="small muted" style="margin-top:10px">选择市场、close_date 和 Noon 导出的 CSV 后进行本地结构校验。仅预览，不导入库存。</div>
 </section>
 <section class="card" id="activitySection"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
@@ -1652,6 +1652,14 @@ $("loadNoonReportCategories").onclick=loadNoonReportCategories;
 $("noonReportTemplate").onclick=generateNoonReportTemplate;
 $("noonReportCategory").onchange=showNoonReportCategoryInfo;
 $("refreshNoonExports").onclick=refreshNoonExports;
+let fbnInventoryPreviewState=null;
+function invalidateFbnInventoryPreview(){
+  fbnInventoryPreviewState=null;
+  $("stageFbnInventoryReport").disabled=true;
+}
+$("fbnReportFile").addEventListener("change",invalidateFbnInventoryPreview);
+$("fbnReportCountry").addEventListener("change",invalidateFbnInventoryPreview);
+$("fbnReportCloseDate").addEventListener("change",invalidateFbnInventoryPreview);
 function prepareFbnInventoryExport(){
   const code="fbn_inventory_fbninventorydetailreport",
     item=noonReportCategoriesCache.find(x=>x.export_category_code===code),
@@ -1710,8 +1718,33 @@ $("previewFbnInventoryReport").onclick=async()=>{
     sample.style.whiteSpace="pre-wrap";sample.style.overflowWrap="anywhere";
     sample.textContent="前 "+result.preview_rows.length+" 行："+JSON.stringify(result.preview_rows.slice(0,10),null,2);
     box.replaceChildren(summary,totals,hash,safety,sample);
-  }catch(e){box.textContent="报表预览失败："+e.message}
+    fbnInventoryPreviewState={file,country,closeDate,sha256:result.source.sha256};
+    $("stageFbnInventoryReport").disabled=false;
+  }catch(e){invalidateFbnInventoryPreview();box.textContent="报表预览失败："+e.message}
   finally{button.disabled=false}
+};
+$("stageFbnInventoryReport").onclick=async()=>{
+  const box=$("fbnInventoryReportPreview"),button=$("stageFbnInventoryReport"),
+    state=fbnInventoryPreviewState,file=$("fbnReportFile").files[0];
+  if(!state||!file||state.file!==file||state.country!==$("fbnReportCountry").value||
+     state.closeDate!==$("fbnReportCloseDate").value){
+    invalidateFbnInventoryPreview();box.textContent="文件、市场或日期已变化，请重新预览后再暂存。";return;
+  }
+  const form=new FormData();form.append("file",file,file.name);
+  button.disabled=true;box.textContent="正在安全暂存原始报表和来源信息…";
+  try{
+    const response=await fetch("/api/v1/noon/reports/fbn-inventory/stage?"+new URLSearchParams({
+      country:state.country,close_date:state.closeDate
+    }),{method:"POST",headers:{"Authorization":"Bearer "+auth},body:form});
+    const result=await response.json();
+    if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:JSON.stringify(result.detail||result));
+    const summary=document.createElement("div");summary.textContent="原始报表已安全暂存 · "+result.report_ref;
+    const hash=document.createElement("div");hash.className="small muted";hash.textContent="SHA-256："+result.source_sha256;
+    const status=document.createElement("div");status.className="small muted";
+    status.textContent=result.already_staged?"检测到相同文件，已幂等复用现有暂存记录。":"原始文件已保存，库存未导入、未修改。";
+    box.replaceChildren(summary,hash,status);
+    fbnInventoryPreviewState.staged=true;
+  }catch(e){box.textContent="暂存失败："+e.message;button.disabled=false}
 };
 $("createNoonReport").onclick=async()=>{
   const category=$("noonReportCategory").value,box=$("noonReportCategoryInfo");
