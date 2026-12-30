@@ -176,7 +176,12 @@ def list_warehouses(
             seen_cursors.add(cursor)
         payload["next_token"] = cursor
         _, result = _request(opener, "POST", "/warehouse-platform/v1/warehouses/list", payload)
-        page = result.get("warehouses", [])
+        # A missing collection is not an empty page: treating it as empty would
+        # silently report a successful, complete warehouse discovery when the
+        # upstream response contract has changed or is malformed.
+        if "warehouses" not in result:
+            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Warehouse API 响应缺少 warehouses 字段")
+        page = result["warehouses"]
         if not isinstance(page, list) or any(not isinstance(item, dict) for item in page):
             raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon Warehouse API 未返回有效仓库列表")
         warehouses.extend(page)
