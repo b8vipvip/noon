@@ -211,6 +211,26 @@ def test_noon_reports_status_uses_documented_export_code(monkeypatch):
     assert calls == [("session", "POST", "/impex/v1/export/status", {"export_code": "EXP-001"}, None)]
 
 
+def test_noon_reports_status_rejects_missing_export_status(monkeypatch):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request",
+        lambda *args, **kwargs: (200, {"export_code": "EXP-001"}))
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.get_export_status("EXP-001")
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+    assert "状态" in error.value.message
+
+
+@pytest.mark.parametrize("invalid_status", [None, "", "   ", 0, {}, []])
+def test_noon_reports_status_rejects_invalid_export_status(monkeypatch, invalid_status):
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    monkeypatch.setattr(noon_client, "_request",
+        lambda *args, **kwargs: (200, {"export_code": "EXP-001", "export_status": invalid_status}))
+    with pytest.raises(noon_client.NoonApiError) as error:
+        noon_client.get_export_status("EXP-001")
+    assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
+
+
 def test_content_upsert_rejects_missing_official_mandatory_attributes_before_create(monkeypatch):
     calls = []
     monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
