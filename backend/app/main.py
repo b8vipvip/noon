@@ -24,8 +24,8 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent, ProductImageAsset)
-from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, FbnInventoryReportStage, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent, ProductImageAsset)
+from .noon_client import (DATA_DIR, NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 from .fbn_inventory_report import (FbnInventoryReportError, MAX_REPORT_BYTES, parse_fbn_inventory_detail_csv)
 
 
@@ -5740,6 +5740,121 @@ def export_profit_scenarios_csv(db: Session = Depends(get_db)):
         "estimated_net_revenue", "estimated_total_cost", "estimated_profit",
         "estimated_margin_percent", "break_even_price", "created_at"
     ], rows)
+
+
+# Persist a validated original report file and provenance only; never mutate stock.
+@app.post("/api/v1/noon/reports/fbn-inventory/stage", status_code=201,
+          dependencies=[Depends(require_admin)])
+async def stage_noon_fbn_inventory_report(
+    country: str,
+    close_date: date,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    if country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    content = await file.read(MAX_REPORT_BYTES + 1)
+    if len(content) > MAX_REPORT_BYTES:
+        raise HTTPException(status_code=413, detail="报表超过 25 MiB 安全限制")
+    try:
+        parsed = parse_fbn_inventory_detail_csv(
+            content, expected_country=country, expected_close_date=close_date
+        )
+    except FbnInventoryReportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    digest = hashlib.sha256(content).hexdigest()
+    existing = db.scalar(select(FbnInventoryReportStage).where(
+        FbnInventoryReportStage.source_sha256 == digest
+    ))
+    if existing is not None:
+        same_metadata = (
+            existing.country == country and existing.close_date == close_date
+            and existing.source_byte_count == len(content)
+            and existing.row_count == parsed["row_count"]
+        )
+        if not same_metadata:
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_REPORT_SOURCE_HASH_CONFLICT",
+                "message": "相同 SHA-256 已登记为不同报表元数据，拒绝覆盖",
+            })
+        if not Path(existing.source_path).is_file():
+            raise HTTPException(status_code=409, detail={
+                "code": "FBN_REPORT_SOURCE_FILE_MISSING",
+                "message": "原始文件已登记但暂存文件缺失，需要人工恢复，不能静默重建",
+            })
+        return {
+            "id": existing.id, "report_ref": existing.report_ref,
+            "source_sha256": existing.source_sha256, "status": existing.status,
+            "already_staged": True, "inventory_mutated": False,
+        }
+
+    report_ref = f"FBN-{country.upper()}-{close_date.isoformat()}-{digest[:12]}"
+    staging_dir = DATA_DIR / "fbn-inventory-report-staging"
+    staging_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(staging_dir, 0o700)
+    source_path = staging_dir / f"{digest}.csv"
+    temp_path = staging_dir / f".{digest}.{uuid.uuid4().hex}.tmp"
+    created_file = False
+    if source_path.exists():
+        existing_bytes = source_path.read_bytes()
+        if hashlib.sha256(existing_bytes).hexdigest() != digest:
+            raise HTTPException(status_code=409, detail="暂存路径存在内容冲突，拒绝覆盖")
+    else:
+        fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                output.write(content)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temp_path, source_path)
+            os.chmod(source_path, 0o600)
+            created_file = True
+        finally:
+            if temp_path.exists():
+                temp_path.unlink()
+
+    safe_filename = (file.filename or "fbn-inventory-report.csv").replace("\\", "/").split("/")[-1][:180]
+    row = FbnInventoryReportStage(
+        report_ref=report_ref, country=country, close_date=close_date,
+        source_filename=safe_filename or "fbn-inventory-report.csv",
+        source_sha256=digest, source_byte_count=len(content), source_path=str(source_path),
+        row_count=parsed["row_count"], sku_count=parsed["sku_count"],
+        warehouse_count=parsed["warehouse_count"],
+        qty_by_inventory_type_json=json.dumps(
+            parsed["qty_by_inventory_type"], ensure_ascii=False, sort_keys=True
+        ),
+        status="staged",
+    )
+    db.add(row)
+    audit(db, None, "fbn.inventory_report.staged", None, "staged", {
+        "report_ref": report_ref, "country": country, "close_date": close_date.isoformat(),
+        "source_sha256": digest, "row_count": parsed["row_count"],
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if created_file and not db.scalar(select(FbnInventoryReportStage).where(
+            FbnInventoryReportStage.source_sha256 == digest
+        )):
+            source_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=409, detail={
+            "code": "FBN_REPORT_STAGE_CONFLICT",
+            "message": "相同报表正在被其他请求暂存，请刷新暂存列表后重试",
+        }) from None
+    db.refresh(row)
+    return {
+        "id": row.id, "report_ref": row.report_ref,
+        "country": row.country, "close_date": row.close_date.isoformat(),
+        "source_filename": row.source_filename, "source_sha256": row.source_sha256,
+        "source_byte_count": row.source_byte_count, "row_count": row.row_count,
+        "sku_count": row.sku_count, "warehouse_count": row.warehouse_count,
+        "qty_by_inventory_type": parsed["qty_by_inventory_type"],
+        "status": row.status, "already_staged": False,
+        "inventory_mutated": False,
+        "persistence": "original_file_and_provenance_staged_only",
+    }
 
 
 # FBN Inventory Detail Report preview is local-only: no Noon write or inventory mutation.
