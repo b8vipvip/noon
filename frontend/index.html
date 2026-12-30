@@ -254,6 +254,23 @@ section[id]{scroll-margin-top:22px}
 <div class="supply-form-card"><div class="supply-card-head"><span class="step-number">02</span><div><h3>新增商品 SKU</h3><p>先录入识别信息，再补齐 FBN 尺寸。</p></div></div><label class="small muted" for="productSku">SKU 编码</label><input id="productSku" placeholder="例如 SHEMAGH-RED-55"><label class="small muted" for="productName">商品名称</label><input id="productName" placeholder="商品名称"><div class="form-pair"><div><label class="small muted" for="productMaterial">材质</label><input id="productMaterial" placeholder="材质"></div><div><label class="small muted" for="productSize">尺寸</label><input id="productSize" placeholder="尺寸"></div><div><label class="small muted" for="productColor">颜色 / 图案</label><input id="productColor" placeholder="颜色/图案"></div><div><label class="small muted" for="productBarcode">PBarcode</label><input id="productBarcode" placeholder="如已分配"></div></div><div class="form-caption">FBN 入仓尺寸（可后续补录）</div><div class="form-pair dimensions"><input id="productLength" type="number" min="0.01" step="0.01" placeholder="长 cm" aria-label="长 cm"><input id="productWidth" type="number" min="0.01" step="0.01" placeholder="宽 cm" aria-label="宽 cm"><input id="productHeight" type="number" min="0.01" step="0.01" placeholder="高 cm" aria-label="高 cm"><input id="productWeight" type="number" min="0.001" step="0.001" placeholder="重量 kg" aria-label="重量 kg"></div><button id="productCreate">保存商品 SKU</button><div class="form-divider"></div><label class="small muted" for="productDimensionTarget">更新已有 SKU 的入仓资料</label><select id="productDimensionTarget"><option value="">选择已有 SKU 更新入仓尺寸</option></select><button id="productDimensionsSave" class="secondary">更新所选 SKU 资料</button><div id="productMsg" class="small muted" aria-live="polite"></div></div>
 <div class="supply-form-card"><div class="supply-card-head"><span class="step-number">03</span><div><h3>创建采购草稿</h3><p>选择供应商与 SKU，形成待审批采购记录。</p></div></div><label class="small muted" for="poSupplier">供应商</label><select id="poSupplier"><option value="">选择供应商</option></select><label class="small muted" for="poProduct">商品 SKU</label><select id="poProduct"><option value="">选择商品 SKU</option></select><label class="small muted" for="poNumber">采购单号</label><input id="poNumber" placeholder="采购单号"><div class="form-pair"><div><label class="small muted" for="poQty">采购数量</label><input id="poQty" type="number" min="1" value="10" placeholder="数量"></div><div><label class="small muted" for="poCost">单价（CNY）</label><input id="poCost" type="number" min="0" step="0.0001" placeholder="单价（CNY）"></div></div><button id="poCreate">创建采购草稿</button><div id="poMsg" class="small muted" aria-live="polite"></div></div>
 </div>
+<div class="section-head" style="margin-top:22px"><div><h3>供应商正式报价与比价</h3><div class="small muted">录入书面报价，按币种分组比较单价、MOQ 与交期。</div></div><button class="secondary" id="quoteCompare">刷新报价比较</button></div>
+<div class="notice small">只把供应商书面报价登记为正式报价。Alibaba/1688 展示价、搜索索引价格和历史目录价格只能作为参考线索，不得当作已确认采购价。不同币种不会自动换算或混合排名。</div>
+<div class="supply-form-card">
+<div class="form-pair">
+<div><label class="small muted" for="quoteSupplier">供应商</label><select id="quoteSupplier"><option value="">选择供应商</option></select></div>
+<div><label class="small muted" for="quoteProduct">商品 SKU</label><select id="quoteProduct"><option value="">选择商品 SKU</option></select></div>
+<div><label class="small muted" for="quoteNumber">供应商报价编号</label><input id="quoteNumber" placeholder="供应商原始报价号或内部编号"></div>
+<div><label class="small muted" for="quoteCurrency">报价币种</label><select id="quoteCurrency"><option value="CNY">CNY · 人民币</option><option value="USD">USD · 美元</option><option value="SAR">SAR · 沙特里亚尔</option><option value="AED">AED · 阿联酋迪拉姆</option></select></div>
+<div><label class="small muted" for="quoteUnitCost">单件报价</label><input id="quoteUnitCost" type="number" min="0" step="0.0001" placeholder="供应商书面报价"></div>
+<div><label class="small muted" for="quoteMoq">MOQ（件）</label><input id="quoteMoq" type="number" min="1" max="1000000" step="1" value="10"></div>
+<div><label class="small muted" for="quoteLeadTime">交期（天）</label><input id="quoteLeadTime" type="number" min="0" max="3650" step="1" value="0"></div>
+<div><label class="small muted" for="quoteValidUntil">报价有效期</label><input id="quoteValidUntil" type="date"></div>
+</div>
+<label class="small muted" for="quoteNotes">报价备注 / 不含费用说明</label><textarea id="quoteNotes" rows="2" placeholder="记录材质、纱支、GSM、尺寸、包装、Incoterm、样品费、运费、关税/VAT 是否包含、报价日期和原始文件位置。"></textarea>
+<div class="row" style="margin-top:10px"><button id="quoteSave">保存供应商正式报价</button><span id="quoteMessage" class="small muted" aria-live="polite">先选择供应商和商品 SKU。</span></div>
+</div>
+<div id="quoteComparison" class="muted" style="margin-top:12px">选择商品 SKU 后查看同币种报价比较。</div>
 <div id="productReadinessSummary" class="mini-metrics" aria-live="polite"></div>
 <div class="section-head" style="margin-top:22px"><div><h3>FBN 商品资料完整度</h3><div class="small muted">入仓前核对 Partner SKU、PBarcode、尺寸和重量。</div></div></div><div id="productDimensions" class="muted">加载中…</div>
 <div class="section-head" style="margin-top:22px"><div><h3>商品英文 / 阿拉伯语本地化审核</h3><div class="small muted">按市场与语言维护商品文案；保存后为草稿，人工复核后才标记为内部已审核。</div></div><button class="secondary" id="localizedRefresh">刷新文案</button></div>
@@ -674,7 +691,7 @@ function renderMiniMetrics(container,items){
     container.append(card);
   }
 }
-async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));loadListingReadiness();const dimBox=$("productDimensions");
+async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const quoteSupplier=$("quoteSupplier"),quoteProduct=$("quoteProduct"),oldQuoteSupplier=quoteSupplier.value,oldQuoteProduct=quoteProduct.value;quoteSupplier.replaceChildren(new Option("选择供应商",""));quoteProduct.replaceChildren(new Option("选择商品 SKU",""));for(const item of suppliers)quoteSupplier.add(new Option(item.name,item.id));for(const item of products)quoteProduct.add(new Option(item.sku+" · "+item.name,item.id));if(oldQuoteSupplier)quoteSupplier.value=oldQuoteSupplier;if(oldQuoteProduct)quoteProduct.value=oldQuoteProduct;loadSupplierQuotes();loadListingReadiness();const dimBox=$("productDimensions");
 const readyCount=products.filter(p=>Boolean(p.pbarcode&&p.length_cm&&p.width_cm&&p.height_cm&&p.weight_kg)).length;
 const readyPercent=products.length?Math.round(readyCount/products.length*100):0;
 renderMiniMetrics($("productReadinessSummary"),[
@@ -778,6 +795,50 @@ $("localizedSave").onclick=async()=>{
 };
 
 $("poCreate").onclick=async()=>{try{const orderNo=$("poNumber").value.trim(),supplier=Number($("poSupplier").value),product=Number($("poProduct").value),qty=Number($("poQty").value),cost=$("poCost").value;if(!orderNo||!supplier||!product||!Number.isInteger(qty)||qty<1||cost==="")throw Error("请完整填写采购单信息");await api("/api/v1/purchase-orders",{method:"POST",body:JSON.stringify({order_no:orderNo,supplier_id:supplier,currency:"CNY",lines:[{product_id:product,quantity:qty,unit_cost:cost}]})});$("poMsg").textContent="采购草稿已创建，请审批后再登记收货";$("poNumber").value="";loadSupply()}catch(e){$("poMsg").textContent=e.message}};
+async function loadSupplierQuotes(){
+ const productId=$("quoteProduct").value,box=$("quoteComparison");
+ if(!productId){box.textContent="选择商品 SKU 后查看同币种报价比较。";return}
+ box.textContent="正在读取供应商报价…";
+ try{
+  const data=await api("/api/v1/supplier-quotes/compare?product_id="+encodeURIComponent(productId));
+  box.replaceChildren();
+  const heading=document.createElement("div");heading.className="small muted";
+  heading.textContent=data.sku+" · "+data.product_name+" · 比价日期 "+data.comparison_date+" · 仅比较同币种有效报价";
+  box.append(heading);
+  const groups=Object.entries(data.quotes_by_currency||{});
+  if(!groups.length){const empty=document.createElement("div");empty.className="task";empty.textContent="当前 SKU 尚无有效供应商正式报价。公开 listing 价格请先询价确认后再录入。";box.append(empty)}
+  for(const [currency,quotes] of groups){
+   const title=document.createElement("h4");title.textContent=currency+" 报价";box.append(title);
+   const table=document.createElement("table");table.className="data-table";
+   const thead=document.createElement("thead"),headRow=document.createElement("tr");
+   for(const label of ["排名","供应商","报价编号","单价","MOQ","交期","有效期","备注"]){const th=document.createElement("th");th.textContent=label;headRow.append(th)}
+   thead.append(headRow);table.append(thead);
+   const tbody=document.createElement("tbody");
+   for(const q of quotes){const tr=document.createElement("tr");for(const value of [q.rank,q.supplier_name,q.quote_no,q.unit_cost+" "+currency,q.moq,q.lead_time_days+" 天",q.valid_until||"未注明",q.notes||"—"]){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}tbody.append(tr)}
+   table.append(tbody);box.append(table);
+  }
+  for(const note of (data.assumptions||[])){const p=document.createElement("p");p.className="small muted";p.textContent="• "+note;box.append(p)}
+ }catch(e){box.textContent="报价比较读取失败："+e.message}
+}
+$("quoteSave").onclick=async()=>{
+ const message=$("quoteMessage");
+ try{
+  const supplierId=Number($("quoteSupplier").value),productId=Number($("quoteProduct").value);
+  const quoteNo=$("quoteNumber").value.trim(),unitCost=$("quoteUnitCost").value,moq=Number($("quoteMoq").value),lead=Number($("quoteLeadTime").value);
+  if(!supplierId||!productId||!quoteNo||unitCost==="")throw Error("请完整填写供应商、SKU、报价编号和单价");
+  if(!Number.isInteger(moq)||moq<1||!Number.isInteger(lead)||lead<0)throw Error("MOQ 和交期必须是有效整数");
+  await api("/api/v1/supplier-quotes",{method:"POST",body:JSON.stringify({
+   supplier_id:supplierId,product_id:productId,quote_no:quoteNo,currency:$("quoteCurrency").value,
+   unit_cost:unitCost,moq,lead_time_days:lead,valid_until:$("quoteValidUntil").value||null,
+   notes:$("quoteNotes").value.trim()||null
+  })});
+  message.textContent="正式报价已保存；仅作为供应商报价记录，不会创建采购单。";
+  $("quoteNumber").value="";$("quoteUnitCost").value="";$("quoteValidUntil").value="";$("quoteNotes").value="";
+  await loadSupplierQuotes();
+ }catch(e){message.textContent=e.message}
+};
+$("quoteProduct").onchange=loadSupplierQuotes;
+$("quoteCompare").onclick=loadSupplierQuotes;
 $("inventoryRefresh").onclick=loadSupply;$("poRefresh").onclick=loadSupply;
 async function transition(id,action){if(!confirm(action==="approve"?"确认审批该任务？审批只允许任务进入 approved，不会自动执行店铺操作。":"确认取消该任务？"))return;try{await api("/api/v1/tasks/"+id+"/"+action,{method:"POST"});refresh()}catch(e){alert(e.message)}}
 $("loginBtn").onclick=()=>connectDashboard($("token").value);

@@ -257,3 +257,48 @@ def test_multi_line_receipt_rolls_back_all_skus_when_one_line_exceeds_remaining(
     current = client.get(f"/api/v1/purchase-orders", headers=auth()).json()[0]
     assert [line["received_quantity"] for line in current["lines"]] == [0, 0]
     assert all(row["on_hand"] == 0 for row in client.get("/api/v1/inventory", headers=auth()).json())
+
+
+
+def test_supplier_quotes_are_authenticated_and_compared_only_within_currency(client):
+    supplier_id, product_id = setup_catalog(client)
+    assert client.get("/api/v1/supplier-quotes").status_code == 401
+
+    quotes = [
+        {"quote_no": "Q-CNY-002", "supplier_id": supplier_id, "product_id": product_id,
+         "currency": "CNY", "unit_cost": "28.50", "moq": 10, "lead_time_days": 14,
+         "notes": "Written quotation; EXW; polybag excluded"},
+        {"quote_no": "Q-CNY-001", "supplier_id": supplier_id, "product_id": product_id,
+         "currency": "CNY", "unit_cost": "28.50", "moq": 5, "lead_time_days": 18,
+         "notes": "Written quotation; sample reviewed"},
+        {"quote_no": "Q-USD-001", "supplier_id": supplier_id, "product_id": product_id,
+         "currency": "USD", "unit_cost": "4.20", "moq": 10, "lead_time_days": 12,
+         "notes": "USD quote; freight excluded"},
+    ]
+    created = []
+    for payload in quotes:
+        response = client.post("/api/v1/supplier-quotes", headers=auth(), json=payload)
+        assert response.status_code == 201, response.text
+        created.append(response.json())
+
+    duplicate = client.post("/api/v1/supplier-quotes", headers=auth(), json=quotes[0])
+    assert duplicate.status_code == 409
+
+    comparison = client.get(
+        f"/api/v1/supplier-quotes/compare?product_id={product_id}", headers=auth()
+    )
+    assert comparison.status_code == 200
+    data = comparison.json()
+    assert set(data["quotes_by_currency"]) == {"CNY", "USD"}
+    cny = data["quotes_by_currency"]["CNY"]
+    assert [row["quote_no"] for row in cny] == ["Q-CNY-001", "Q-CNY-002"]
+    assert [row["rank"] for row in cny] == [1, 2]
+    assert data["quotes_by_currency"]["USD"][0]["quote_no"] == "Q-USD-001"
+    assert "Different currencies are deliberately not converted" in data["assumptions"][0]
+    assert "freight" in data["assumptions"][1].lower()
+
+    listed = client.get(
+        f"/api/v1/supplier-quotes?product_id={product_id}&currency=CNY", headers=auth()
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()) == 2
