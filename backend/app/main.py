@@ -26,6 +26,7 @@ from .config import settings
 from .db import Base, engine, get_db
 from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent, ProductImageAsset)
 from .noon_client import (NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
+from .fbn_inventory_report import (FbnInventoryReportError, MAX_REPORT_BYTES, parse_fbn_inventory_detail_csv)
 
 
 def ensure_task_claim_token_index(connection) -> None:
@@ -5739,6 +5740,46 @@ def export_profit_scenarios_csv(db: Session = Depends(get_db)):
         "estimated_net_revenue", "estimated_total_cost", "estimated_profit",
         "estimated_margin_percent", "break_even_price", "created_at"
     ], rows)
+
+
+# FBN Inventory Detail Report preview is local-only: no Noon write or inventory mutation.
+@app.post("/api/v1/noon/reports/fbn-inventory/preview", dependencies=[Depends(require_admin)])
+async def preview_noon_fbn_inventory_report(
+    country: str,
+    close_date: date,
+    file: UploadFile = File(...),
+):
+    if country not in ("sa", "ae"):
+        raise HTTPException(status_code=422, detail="country 仅支持 sa 或 ae")
+    content = await file.read(MAX_REPORT_BYTES + 1)
+    if len(content) > MAX_REPORT_BYTES:
+        raise HTTPException(status_code=413, detail="报表超过 25 MiB 安全限制")
+    try:
+        parsed = parse_fbn_inventory_detail_csv(
+            content, expected_country=country, expected_close_date=close_date
+        )
+    except FbnInventoryReportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {
+        "report_type": parsed["report_type"],
+        "country": parsed["country"],
+        "close_date": parsed["close_date"],
+        "row_count": parsed["row_count"],
+        "sku_count": parsed["sku_count"],
+        "warehouse_count": parsed["warehouse_count"],
+        "qty_by_inventory_type": parsed["qty_by_inventory_type"],
+        "source": {
+            "filename": (Path(file.filename or "fbn-inventory-report.csv").name[:180]),
+            "byte_count": len(content),
+            "sha256": hashlib.sha256(content).hexdigest(),
+        },
+        "preview_rows": parsed["rows"][:50],
+        "preview_limit": 50,
+        "truncated": parsed["row_count"] > 50,
+        "imported": False,
+        "inventory_mutated": False,
+        "persistence": "preview_only_no_file_or_inventory_record_created",
+    }
 
 
 # Noon Reports API. Creating an export is a live API write and requires an explicit UI/API confirmation.

@@ -4131,3 +4131,64 @@ def test_fbn_sku_code_filters_reject_casefold_ambiguous_product_codes(client):
         headers=headers())
     assert dispatch_export.status_code == 409
     assert dispatch_export.json()["detail"]["code"] == "SKU_CODE_AMBIGUOUS"
+
+def test_fbn_inventory_report_preview_is_authenticated_and_read_only(client):
+    header = (
+        "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
+        "country,warehouse_type,title,brand,family,inventory_type,exdoc_ref,qty,"
+        "volumetric_weight,longest_side,median_side,shortest_side,size_classification"
+    )
+    row = (
+        "2026-12-29,123,PB-1,NOON-SKU-1,RG-SHEMAGH-01,JED1,sa,fbn,"
+        "Shemagh,Royal Ghutrah,Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel"
+    )
+    payload = (header + "\n" + row + "\n").encode()
+    path = "/api/v1/noon/reports/fbn-inventory/preview"
+    params = {"country": "sa", "close_date": "2026-12-29"}
+
+    unauthorized = client.post(path, params=params, files={
+        "file": ("inventory.csv", payload, "text/csv")
+    })
+    assert unauthorized.status_code == 401
+
+    response = client.post(path, params=params, headers=headers(), files={
+        "file": ("inventory.csv", payload, "text/csv")
+    })
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["report_type"] == "fbn_inventory_detail"
+    assert result["row_count"] == 1
+    assert result["sku_count"] == 1
+    assert result["qty_by_inventory_type"] == {"saleable live": 10}
+    assert result["source"]["filename"] == "inventory.csv"
+    assert len(result["source"]["sha256"]) == 64
+    assert result["preview_rows"][0]["sku"] == "NOON-SKU-1"
+    assert result["imported"] is False
+    assert result["inventory_mutated"] is False
+    assert result["persistence"] == "preview_only_no_file_or_inventory_record_created"
+
+
+def test_fbn_inventory_report_preview_rejects_wrong_market_or_close_date(client):
+    header = (
+        "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty"
+    )
+    payload = (header + "\n2026-12-29,SKU-1,JED1,sa,fbn,Saleable live,1\n").encode()
+    path = "/api/v1/noon/reports/fbn-inventory/preview"
+
+    wrong_market = client.post(path, params={"country": "ae", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("inventory.csv", payload, "text/csv")})
+    assert wrong_market.status_code == 422
+
+    wrong_date = client.post(path, params={"country": "sa", "close_date": "2026-12-28"},
+        headers=headers(), files={"file": ("inventory.csv", payload, "text/csv")})
+    assert wrong_date.status_code == 422
+
+
+def test_fbn_inventory_report_preview_rejects_oversized_upload(client):
+    payload = b"x" * (25 * 1024 * 1024 + 1)
+    response = client.post(
+        "/api/v1/noon/reports/fbn-inventory/preview",
+        params={"country": "sa", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("too-large.csv", payload, "text/csv")},
+    )
+    assert response.status_code == 413
