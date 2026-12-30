@@ -4132,6 +4132,53 @@ def test_fbn_sku_code_filters_reject_casefold_ambiguous_product_codes(client):
     assert dispatch_export.status_code == 409
     assert dispatch_export.json()["detail"]["code"] == "SKU_CODE_AMBIGUOUS"
 
+def test_fbn_inventory_report_stage_is_private_and_idempotent(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    header = "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty"
+    payload = (
+        header + "\n2026-12-29,STAGE-ONLY-SKU,JED1,sa,fbn,Saleable live,7\n"
+    ).encode()
+    path = "/api/v1/noon/reports/fbn-inventory/stage"
+    params = {"country": "sa", "close_date": "2026-12-29"}
+    files = {"file": ("seller-lab-export.csv", payload, "text/csv")}
+
+    unauthorized = client.post(path, params=params, files=files)
+    assert unauthorized.status_code == 401
+
+    first = client.post(path, params=params, headers=headers(), files=files)
+    assert first.status_code == 201, first.text
+    result = first.json()
+    assert result["status"] == "staged"
+    assert result["inventory_mutated"] is False
+    assert result["source_sha256"] == __import__("hashlib").sha256(payload).hexdigest()
+    staged_file = tmp_path / "fbn-inventory-report-staging" / (result["source_sha256"] + ".csv")
+    assert staged_file.read_bytes() == payload
+    assert staged_file.stat().st_mode & 0o777 == 0o600
+    assert staged_file.parent.stat().st_mode & 0o777 == 0o700
+
+    replay = client.post(path, params=params, headers=headers(), files=files)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["already_staged"] is True
+    assert replay.json()["id"] == result["id"]
+
+
+def test_fbn_inventory_report_stage_rejects_cross_market_without_persisting(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    payload = (
+        "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,STAGE-ONLY-SKU,JED1,sa,fbn,Saleable live,7\n"
+    ).encode()
+    response = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        params={"country": "ae", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("report.csv", payload, "text/csv")},
+    )
+    assert response.status_code == 422
+    assert not (tmp_path / "fbn-inventory-report-staging").exists()
+
+
 def test_fbn_inventory_report_preview_is_authenticated_and_read_only(client):
     header = (
         "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"

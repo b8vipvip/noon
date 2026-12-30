@@ -352,6 +352,26 @@ class NoonExportJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class FbnInventoryReportStage(Base):
+    """Immutable provenance for a validated Noon FBN inventory report file."""
+    __tablename__ = "fbn_inventory_report_stages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    report_ref: Mapped[str] = mapped_column(String(96), nullable=False, unique=True, index=True)
+    country: Mapped[str] = mapped_column(String(2), nullable=False, index=True)
+    close_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    export_code: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    source_filename: Mapped[str] = mapped_column(String(180), nullable=False)
+    source_sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    source_byte_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    sku_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    warehouse_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    qty_by_inventory_type_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="staged", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class InventoryAdjustment(Base):
     __tablename__ = "inventory_adjustments"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
