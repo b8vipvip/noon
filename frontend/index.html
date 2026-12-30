@@ -592,7 +592,12 @@ async function loadNoonWarehouses(reset=true){
     msg.textContent="本次读取 "+warehouses.length+" 个仓库 · "+(result.pages||0)+" 页"+
       (more.hidden?" · 已读取当前可用列表":" · 仍有更多仓库，可继续加载")+
       "。数据来自当前 Noon Service Account 授权范围。";
-    if(reset&&!warehouses.length)box.textContent="Noon 当前未返回可见仓库。";
+    if(reset&&!warehouses.length){
+      const note=document.createElement("div");note.className="notice small";
+      note.textContent="Noon API 已认证，但当前 Project 未返回任何可见仓库记录。这不代表平台一定没有 FBN 仓库，也不能据此选择仓库或创建 ASN。请在 Seller Lab 核对 KSA 市场是否已启用 FBN、账号是否已分配履约仓库，以及当前 Service Account 是否具有对应仓库读取权限；如 Seller Lab 可见仓库而 API 仍为空，请向 Noon 支持确认该 Project 的 Warehouse API 授权范围。取得并核实仓库 ID、国家和履约类型前，请勿创建入仓计划或 ASN。";
+      box.replaceChildren(note);
+      msg.textContent="仓库可见性待确认 · Noon API 认证成功但返回 0 条记录；请核对 Seller Lab 与 API 授权范围。";
+    }
   }catch(e){msg.textContent="读取仓库失败："+e.message}
   finally{refresh.disabled=false;more.disabled=false}
 }
