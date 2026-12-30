@@ -360,6 +360,27 @@ def list_export_categories() -> dict:
     return {"export_categories": categories}
 
 
+def _validate_report_download_url(download_url: object) -> None:
+    if download_url is None:
+        return
+    if not isinstance(download_url, str) or len(download_url) > 4096:
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的报表下载地址格式无效")
+    try:
+        parsed_url = urlsplit(download_url)
+        valid_download_url = (
+            parsed_url.scheme == "https"
+            and bool(parsed_url.hostname)
+            and parsed_url.username is None
+            and parsed_url.password is None
+            and parsed_url.fragment == ""
+            and parsed_url.port in (None, 443)
+        )
+    except ValueError:
+        valid_download_url = False
+    if not valid_download_url:
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的报表下载地址必须是安全的 HTTPS 地址")
+
+
 def create_export(export_category_code: str, params: dict) -> dict:
     if not isinstance(export_category_code, str) or not export_category_code.strip() or len(export_category_code) > 128:
         raise NoonApiError("INVALID_EXPORT_CATEGORY", "export_category_code 格式不正确")
@@ -370,8 +391,14 @@ def create_export(export_category_code: str, params: dict) -> dict:
         "export_category_code": export_category_code.strip(), "params": params
     })
     export_code = result.get("export_code")
-    if not isinstance(export_code, str) or not export_code.strip():
-        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 未返回 export_code，无法确认导出任务已创建")
+    if not isinstance(export_code, str) or not export_code.strip() or export_code != export_code.strip():
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 未返回有效 export_code，无法确认导出任务已创建")
+    export_status = result.get("export_status")
+    if export_status is not None and (
+        not isinstance(export_status, str) or not export_status.strip()
+    ):
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的导出任务状态格式无效")
+    _validate_report_download_url(result.get("download_url"))
     return result
 
 
@@ -385,22 +412,5 @@ def get_export_status(export_code: str) -> dict:
     export_status = result.get("export_status")
     if not isinstance(export_status, str) or not export_status.strip():
         raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 未返回有效的导出任务状态")
-    download_url = result.get("download_url")
-    if download_url is not None:
-        if not isinstance(download_url, str) or len(download_url) > 4096:
-            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的报表下载地址格式无效")
-        try:
-            parsed_url = urlsplit(download_url)
-            valid_download_url = (
-                parsed_url.scheme == "https"
-                and bool(parsed_url.hostname)
-                and parsed_url.username is None
-                and parsed_url.password is None
-                and parsed_url.fragment == ""
-                and parsed_url.port in (None, 443)
-            )
-        except ValueError:
-            valid_download_url = False
-        if not valid_download_url:
-            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的报表下载地址必须是安全的 HTTPS 地址")
+    _validate_report_download_url(result.get("download_url"))
     return result
