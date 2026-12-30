@@ -384,4 +384,22 @@ def get_export_status(export_code: str) -> dict:
     export_status = result.get("export_status")
     if not isinstance(export_status, str) or not export_status.strip():
         raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 未返回有效的导出任务状态")
+    download_url = result.get("download_url")
+    if download_url is not None:
+        if not isinstance(download_url, str) or len(download_url) > 4096:
+            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的报表下载地址格式无效")
+        try:
+            parsed_url = urlsplit(download_url)
+            valid_download_url = (
+                parsed_url.scheme == "https"
+                and bool(parsed_url.hostname)
+                and parsed_url.username is None
+                and parsed_url.password is None
+                and parsed_url.fragment == ""
+                and parsed_url.port in (None, 443)
+            )
+        except ValueError:
+            valid_download_url = False
+        if not valid_download_url:
+            raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的报表下载地址必须是安全的 HTTPS 地址")
     return result
