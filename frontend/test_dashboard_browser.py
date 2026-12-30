@@ -86,10 +86,10 @@ def verify_browser(base, plan_id, playwright):
         # A late response for an older filter must not append stale rows after a newer refresh.
         page.evaluate("""() => {
           window.__queueResolvers = [];
-          const originalFetch = window.fetch.bind(window);
+          window.__queueOriginalFetch = window.fetch.bind(window);
           window.fetch = (url, options) => String(url).includes("/api/v1/fbn/warehouse-snapshot-exceptions")
             ? new Promise(resolve => window.__queueResolvers.push(resolve))
-            : originalFetch(url, options);
+            : window.__queueOriginalFetch(url, options);
           loadFbnSnapshotExceptionQueue(true);
           $("fbnQueueCountry").value = "sa";
           loadFbnSnapshotExceptionQueue(true);
@@ -118,7 +118,7 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#fbnQueueItems")).to_contain_text("LATEST-QUEUE-RESULT")
         expect(page.locator("#fbnQueueItems")).not_to_contain_text("STALE-QUEUE-RESULT")
         expect(page.locator("#fbnQueueRefresh")).to_be_enabled()
-        page.evaluate("window.fetch = window.fetch.bind(window)")
+        page.evaluate("window.fetch = window.__queueOriginalFetch; delete window.__queueOriginalFetch; delete window.__queueResolvers")
         page.locator(".sidebar nav a[href='#fbnInboundWorkbench']").click()
         assert page.evaluate("location.hash") == "#fbnInboundWorkbench"
         button = page.get_by_role("button", name="采购 → GRN 追溯")
