@@ -119,6 +119,31 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#fbnQueueItems")).not_to_contain_text("STALE-QUEUE-RESULT")
         expect(page.locator("#fbnQueueRefresh")).to_be_enabled()
         page.evaluate("window.fetch = window.__queueOriginalFetch; delete window.__queueOriginalFetch; delete window.__queueResolvers")
+        # Invalid input cancels an older in-flight request; its stale finally
+        # handler must not leave the queue controls permanently disabled.
+        page.evaluate("""() => {
+          window.__invalidQueueResolvers = [];
+          window.__queueOriginalFetch = window.fetch.bind(window);
+          window.fetch = (url, options) => String(url).includes("/api/v1/fbn/warehouse-snapshot-exceptions")
+            ? new Promise(resolve => window.__invalidQueueResolvers.push(resolve))
+            : window.__queueOriginalFetch(url, options);
+          $("fbnQueueSku").value = "VALID-SKU";
+          loadFbnSnapshotExceptionQueue(true);
+          $("fbnQueueSku").value = "X".repeat(129);
+          loadFbnSnapshotExceptionQueue(true);
+        }""")
+        expect(page.locator("#fbnQueueMsg")).to_contain_text("SKU 编码不能超过 128 个字符")
+        expect(page.locator("#fbnQueueRefresh")).to_be_enabled()
+        expect(page.locator("#fbnQueueLoadMore")).to_be_enabled()
+        page.evaluate("""async () => {
+          const stale = {items: [], summary: {}, next_cursor: null, has_more: false};
+          window.__invalidQueueResolvers[0](new Response(JSON.stringify(stale), {
+            status: 200, headers: {"Content-Type": "application/json"}
+          }));
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }""")
+        expect(page.locator("#fbnQueueMsg")).to_contain_text("SKU 编码不能超过 128 个字符")
+        page.evaluate("window.fetch = window.__queueOriginalFetch; delete window.__queueOriginalFetch; delete window.__invalidQueueResolvers")
         page.locator(".sidebar nav a[href='#fbnInboundWorkbench']").click()
         assert page.evaluate("location.hash") == "#fbnInboundWorkbench"
         button = page.get_by_role("button", name="采购 → GRN 追溯")
