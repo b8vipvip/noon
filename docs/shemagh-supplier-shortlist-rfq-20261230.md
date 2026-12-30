@@ -209,3 +209,27 @@
 | GHUTRAH-WH-CAND-001 | White Ghutrah Candidate (spec pending) | 仅暂定颜色；材质、尺寸、PBarcode、包装后尺寸和重量均待样品确认 |
 
 这两个 SKU 仅存在于 Noon Ops 内部商品主档，用于后续记录报价和样品资料；不是 Noon Catalog 商品，不代表内容已审核、Offer 已创建或库存已入仓。FBN 商品资料完整度将继续显示待补，直到实物测量和条码确认完成。
+
+
+## 11. 第二轮沙特本地供应商线索（2026-12-30）
+
+本轮新增 6 条线索并已录入生产供应商档案（记录 ID 10–15），全部为 LEAD_ONLY，尚未尽调、未取得正式报价、未批准采购。
+
+| 线索 | 公开渠道/联系方式 | 采购价值 | 风险与核验动作 |
+|---|---|---|---|
+| Al-Munaiei Store | https://almuniei.com/en/almuniei/page-166180356 | 官网明确面向公司和个人提供批发/零售，品类含 Shemagh、Ghutra、Agal、面料 | 优先询问 10/30 件经销价、品牌/原产地、尺码、VAT 发票及交 FBN 仓费用 |
+| KHAIT | https://khait.shop/contact；WhatsApp +966 50 541 4743；info@khait.shop；Riyadh | 沙特本地高端 Ghutra/Shemagh atelier，支持定制及企业礼赠 | 零售/定制定位明显，未证实小批量批发；询问 10 件 B2B 价、定制成本、产地和 VAT 发票 |
+| Link Borders Company | https://linkborders.com/services/thobes-abayas/shemagh；orders@linkborders.com | Riyadh 团队面向零售、企业和礼赠客户供应 Shemagh/Ghutra，公开提及批量项目供货 | 要求列明实际品牌、SKU、规格、MOQ、贸易价及 FBN 仓交付方式 |
+| Noble.sau / Al-Maraseem United Company Ltd. | https://noblesau.com/pages/about-us | Riyadh 公司，公开称专注 Shemagh、使用长绒棉并与制造商合作 | 页面主要是零售品牌介绍；批发能力、制造地及 B2B 价格待确认；核验 CR 1010865777、VAT 和实际供货主体 |
+| Al Ruwais Ghutra Wholesale（Haraj 分类广告） | https://haraj.com.sa/en/11176735012/Alruways_ghutra_wholesale/ | 广告称日本制造 Ghutra，20 件/箱 SAR 670，即 SAR 33.50/件；South Riyadh 自提 | 个人分类广告，不是正式报价；必须核实卖家身份、真伪、箱规、尺码和实物，不能直接按此成本做利润决策 |
+| Royal Shemagh Wholesale（Haraj 分类广告） | https://haraj.com.sa/en/11175966752/ | 广告声称 100% cotton；12 件 SAR 1,100、50 件 SAR 4,500、100 件 SAR 8,000，约 SAR 80–91.67/件 | 广告约 3 个月前更新；卖家身份、纱支、棉成分、保色/缩水和当前价格均待验证 |
+
+### 本轮优先联系次序
+
+1. Al-Munaiei：公开明确接受批发合作，最贴合每 SKU 10 件的小批量询价。
+2. Link Borders：明确提及企业及批量供货，要求提供品牌和具体 SKU。
+3. KHAIT：作为高端定制/礼赠差异化路线，不预设它接受低 MOQ。
+4. Noble.sau：核实其长绒棉与制造伙伴说法，并确认是否有批发渠道。
+5. Haraj 两条线索：只作为低成本样品/价格线索，先做卖家与实物真实性核验，不预付大额货款。
+
+**本轮状态：** 只录入供应商线索；没有发送询价、没有获得供应商书面报价、没有付款或采购样品。所有报价工作台数据仍须以正式书面报价为准。
