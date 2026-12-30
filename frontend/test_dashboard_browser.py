@@ -89,6 +89,41 @@ def verify_browser(base, plan_id, playwright):
         page.locator("#loginBtn").click()
         expect(page.locator("#app")).to_be_visible()
         expect(page.locator("#login")).to_be_hidden()
+        # Supplier leads can be recorded with provenance notes, and formal quotes
+        # are compared only within the same currency.
+        expect(page.locator("#supplierDirectory")).to_contain_text("Browser fixture supplier")
+        page.locator("#supplierName").fill("Browser fixture lead supplier")
+        page.locator("#supplierCountry").fill("China")
+        page.locator("#supplierWebsite").fill("https://example.test/supplier")
+        page.locator("#supplierNotes").fill("LEAD_ONLY; public listing only; not approved for purchase.")
+        page.locator("#supplierCreate").click()
+        expect(page.locator("#supplierDirectory")).to_contain_text("Browser fixture lead supplier")
+        expect(page.locator("#supplierDirectory")).to_contain_text("LEAD_ONLY")
+
+        page.locator("#quoteSupplier").select_option(label="Browser fixture supplier")
+        page.locator("#quoteProduct").select_option(label="BROWSER-TRACE-SKU · Browser trace fixture")
+        page.locator("#quoteNumber").fill("Q-BROWSER-CNY")
+        page.locator("#quoteCurrency").select_option("CNY")
+        page.locator("#quoteUnitCost").fill("12.00")
+        page.locator("#quoteMoq").fill("10")
+        page.locator("#quoteLeadTime").fill("14")
+        page.locator("#quoteNotes").fill("Written quote fixture; freight excluded.")
+        page.locator("#quoteSave").click()
+        expect(page.locator("#quoteMessage")).to_contain_text("正式报价已保存")
+        expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-CNY")
+
+        page.locator("#quoteNumber").fill("Q-BROWSER-USD")
+        page.locator("#quoteCurrency").select_option("USD")
+        page.locator("#quoteUnitCost").fill("4.20")
+        page.locator("#quoteMoq").fill("5")
+        page.locator("#quoteLeadTime").fill("12")
+        page.locator("#quoteNotes").fill("USD quote fixture; freight excluded.")
+        page.locator("#quoteSave").click()
+        expect(page.locator("#quoteComparison")).to_contain_text("CNY 报价")
+        expect(page.locator("#quoteComparison")).to_contain_text("USD 报价")
+        expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-CNY")
+        expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-USD")
+        expect(page.locator("#quoteComparison")).to_contain_text("不同币种")
         # FBN preflight uses only Noon read endpoints and clearly blocks guessing a warehouse when none is visible.
         page.route("**/api/v1/noon/test-connection", lambda route: route.fulfill(
             status=200, content_type="application/json",
