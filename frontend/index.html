@@ -390,6 +390,14 @@ section[id]{scroll-margin-top:22px}
 <div id="noonReportCategoryInfo" class="small muted">先读取 Noon 账号实际开放的类别及参数定义；不同类别所需参数可能不同。</div>
 <div class="row" style="margin-top:8px"><button id="createNoonReport">创建 Noon 报表导出任务</button><button class="secondary" id="refreshNoonExports">刷新导出任务列表</button></div>
 <div id="noonExports" style="margin-top:10px">尚未加载 Noon 导出任务。</div>
+<div class="section-head" style="margin-top:20px"><h3>FBN 库存报表只读预览</h3><span class="small muted">不会创建 Noon 任务或修改库存</span></div>
+<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+  <div><label class="small muted" for="fbnReportCountry">市场</label><select id="fbnReportCountry"><option value="sa">沙特 KSA</option><option value="ae">阿联酋 UAE</option></select></div>
+  <div><label class="small muted" for="fbnReportCloseDate">库存快照日期（close_date）</label><input id="fbnReportCloseDate" type="date"></div>
+  <div><label class="small muted" for="fbnReportFile">FBN Inventory Detail CSV</label><input id="fbnReportFile" type="file" accept=".csv,text/csv"></div>
+</div>
+<div class="row" style="margin-top:8px"><button class="secondary" id="previewFbnInventoryReport">校验并预览报表</button></div>
+<div id="fbnInventoryReportPreview" class="small muted" style="margin-top:10px">选择市场、close_date 和 Noon 导出的 CSV 后进行本地结构校验。仅预览，不导入库存。</div>
 </section>
 <section class="card" id="activitySection"><div class="section-head"><h2>最近任务</h2><button class="secondary" id="refreshBtn">刷新</button></div><div id="tasks" class="muted">加载中…</div></section><section class="card"><div class="section-head"><h2>操作审计</h2><span class="small muted">最近 30 条</span></div><div id="audit" class="muted">加载中…</div></section>
 <footer class="sub" style="padding:22px 2px">安全边界：商品目录提交是独立的真实 Noon 写操作；价格、库存、订单和正式 FBN ASN 写操作仍未开放。采购与库存只在本地登记并保留审批/审计记录。</footer>
@@ -1644,6 +1652,36 @@ $("loadNoonReportCategories").onclick=loadNoonReportCategories;
 $("noonReportTemplate").onclick=generateNoonReportTemplate;
 $("noonReportCategory").onchange=showNoonReportCategoryInfo;
 $("refreshNoonExports").onclick=refreshNoonExports;
+$("previewFbnInventoryReport").onclick=async()=>{
+  const box=$("fbnInventoryReportPreview"),file=$("fbnReportFile").files[0],
+    country=$("fbnReportCountry").value,closeDate=$("fbnReportCloseDate").value,
+    button=$("previewFbnInventoryReport");
+  if(!file){box.textContent="请先选择 FBN Inventory Detail CSV 文件。";return}
+  if(!closeDate){box.textContent="请先选择报表 close_date。";return}
+  if(file.size>25*1024*1024){box.textContent="文件超过 25 MiB 安全限制。";return}
+  const form=new FormData();form.append("file",file,file.name);
+  button.disabled=true;box.textContent="正在校验报表结构…";
+  try{
+    const response=await fetch("/api/v1/noon/reports/fbn-inventory/preview?"+new URLSearchParams({country,close_date:closeDate}),{
+      method:"POST",headers:{"Authorization":"Bearer "+auth},body:form
+    });
+    const result=await response.json();
+    if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:JSON.stringify(result.detail||result));
+    const summary=document.createElement("div");
+    summary.textContent="校验通过 · "+result.row_count+" 行 · "+result.sku_count+" 个 SKU · "+result.warehouse_count+" 个仓库 · "+result.country.toUpperCase()+" · "+result.close_date;
+    const totals=document.createElement("div");totals.className="small muted";
+    totals.textContent="按库存类型汇总："+Object.entries(result.qty_by_inventory_type||{}).map(([k,v])=>k+"="+v).join("；");
+    const hash=document.createElement("div");hash.className="small muted";
+    hash.textContent="SHA-256："+result.source.sha256+" · 原文件 "+result.source.byte_count+" bytes";
+    const safety=document.createElement("div");safety.className="small muted";
+    safety.textContent="只读预览：未保存文件、未创建 Noon 导出任务、未导入或修改库存。";
+    const sample=document.createElement("pre");sample.className="small";
+    sample.style.whiteSpace="pre-wrap";sample.style.overflowWrap="anywhere";
+    sample.textContent="前 "+result.preview_rows.length+" 行："+JSON.stringify(result.preview_rows.slice(0,10),null,2);
+    box.replaceChildren(summary,totals,hash,safety,sample);
+  }catch(e){box.textContent="报表预览失败："+e.message}
+  finally{button.disabled=false}
+};
 $("createNoonReport").onclick=async()=>{
   const category=$("noonReportCategory").value,box=$("noonReportCategoryInfo");
   if(!category){box.textContent="请先选择 Noon 官方报表类别";return}
