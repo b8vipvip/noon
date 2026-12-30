@@ -186,8 +186,8 @@ def parse_fbn_inventory_detail_csv(
 
         identity = (
             parsed_row["country"], parsed_row["warehouse_code"],
-            parsed_row["sku"], parsed_row["inventory_type"],
-            parsed_row.get("exdoc_ref", ""),
+            parsed_row["warehouse_type"], parsed_row["sku"],
+            parsed_row["inventory_type"], parsed_row.get("exdoc_ref", ""),
         )
         if identity in seen:
             raise FbnInventoryReportError(
