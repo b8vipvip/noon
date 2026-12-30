@@ -118,6 +118,7 @@ def parse_fbn_inventory_detail_csv(
     seen: set[tuple[str, ...]] = set()
     qty_by_inventory_type: Counter[str] = Counter()
     report_date: date | None = None
+    noon_sku_identifiers: dict[str, dict[str, str]] = {}
     for row_number, raw_row in enumerate(reader, start=2):
         if row_number > MAX_REPORT_ROWS + 1:
             raise FbnInventoryReportError("报表超过 250,000 行安全限制")
@@ -183,6 +184,23 @@ def parse_fbn_inventory_detail_csv(
         for key, value in raw.items():
             if key not in parsed_row and key not in _OPTIONAL_DECIMAL and value:
                 parsed_row.setdefault("extra_fields", {})[key] = value
+
+        # A Noon SKU must keep stable canonical identifiers across every
+        # warehouse/inventory row in the same report. Missing values may be
+        # supplemented by another row, but contradictory non-empty values
+        # make the report unsafe to reconcile automatically.
+        known_identifiers = noon_sku_identifiers.setdefault(parsed_row["sku"], {})
+        for field in ("psku_canonical", "pbarcode_canonical"):
+            value = str(parsed_row.get(field) or "").strip().casefold()
+            if not value:
+                continue
+            previous = known_identifiers.get(field)
+            if previous is not None and previous != value:
+                raise FbnInventoryReportError(
+                    f"第 {row_number} 行 Noon SKU {parsed_row['sku']} 的 {field} "
+                    "与同一报表中的其他记录不一致"
+                )
+            known_identifiers[field] = value
 
         identity = (
             parsed_row["country"], parsed_row["warehouse_code"],
