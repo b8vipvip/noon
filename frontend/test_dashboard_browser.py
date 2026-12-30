@@ -213,6 +213,9 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("校验通过")
         expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("saleable live=7")
         expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("未导入或修改库存")
+        page.locator("#stageFbnInventoryReport").click()
+        expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("原始报表已安全暂存")
+        expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("库存未导入、未修改")
         assert not errors, errors
         page.unroute_all()
 
@@ -235,7 +238,8 @@ def main():
     with TemporaryDirectory(prefix="noon-browser-") as tmp:
         # Set environment before importing app so no development or production database is used.
         os.environ.update(ENVIRONMENT="production", DATABASE_URL=f"sqlite:///{tmp}/browser.db",
-                          ADMIN_TOKEN=TOKEN, WORKER_TOKEN="browser-fixture-worker-token")
+                          ADMIN_TOKEN=TOKEN, WORKER_TOKEN="browser-fixture-worker-token",
+                          NOON_DATA_DIR=f"{tmp}/data")
         import uvicorn
         from fastapi.responses import FileResponse
         from app.main import app
