@@ -4263,7 +4263,7 @@ def test_fbn_inventory_report_reconciliation_compares_same_day_snapshot_without_
     }
     assert item["variances"]["reserved"]["delta_report_minus_snapshot"] == 0
     assert item["variances"]["damaged"]["delta_report_minus_snapshot"] == 0
-    assert comparison["unmapped_inventory_types"] == ["Researching"]
+    assert comparison["unmapped_inventory_types"] == ["researching"]
     assert comparison["missing_rows_are_unknown_not_zero"] is True
 
 
