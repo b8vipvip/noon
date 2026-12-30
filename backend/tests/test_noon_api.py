@@ -1,3 +1,6 @@
+import hashlib
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -402,3 +405,65 @@ def test_noon_warehouse_list_passes_cursor_and_requires_admin(client, monkeypatc
     invalid = client.post("/api/v1/noon/warehouses/list",
         headers=admin_headers(), json={"next_token": "x" * 4097})
     assert invalid.status_code == 422
+
+
+def test_fbn_report_reconciliation_keeps_warehouse_types_separate(client, monkeypatch, tmp_path):
+    from app import main
+    from app.db import Base
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    testing_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(engine)
+    content = (
+        "close_date,sku,psku_canonical,warehouse_code,country,warehouse_type,"
+        "inventory_type,exdoc_ref,qty\n"
+        "2026-12-29,NOON-1,LOCAL-1,JED1,sa,fbn,Saleable live,,10\n"
+        "2026-12-29,NOON-1,LOCAL-1,JED1,sa,cross_dock,Saleable live,,7\n"
+    ).encode()
+    digest = hashlib.sha256(content).hexdigest()
+    staging_dir = tmp_path / "fbn-inventory-report-staging"
+    staging_dir.mkdir()
+    source_path = staging_dir / f"{digest}.csv"
+    source_path.write_bytes(content)
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+
+    db = testing_session()
+    db.add(main.Product(sku="LOCAL-1", name="Test Shemagh"))
+    db.add(main.FbnInventoryReportStage(
+        report_ref=f"FBN-SA-2026-12-29-{digest[:12]}",
+        country="sa", close_date=__import__("datetime").date(2026, 12, 29),
+        source_filename="inventory.csv", source_sha256=digest,
+        source_byte_count=len(content), source_path=str(source_path),
+        row_count=2, sku_count=1, warehouse_count=1,
+        qty_by_inventory_type_json='{"saleable live": 17}', status="staged",
+    ))
+    db.commit()
+    db.close()
+
+    def override_db():
+        session = testing_session()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[main.get_db] = override_db
+    try:
+        response = client.get(
+            f"/api/v1/noon/reports/fbn-inventory/stages/FBN-SA-2026-12-29-{digest[:12]}/reconciliation",
+            headers=admin_headers(),
+        )
+    finally:
+        app.dependency_overrides.pop(main.get_db, None)
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+    assert response.status_code == 200
+    aggregates = response.json()["aggregates"]
+    assert len(aggregates) == 2
+    by_type = {item["warehouse_type"]: item["qty"] for item in aggregates}
+    assert by_type == {"fbn": 10, "cross_dock": 7}
+    assert response.json()["inventory_mutated"] is False
