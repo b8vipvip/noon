@@ -117,6 +117,17 @@ def main() -> int:
     ):
         if required_behavior not in source:
             raise SystemExit("FBN GRN reconciliation workflow is missing: " + required_behavior)
+    required_noon_fbn_preflight_ids = {"noonFbnPreflight", "noonFbnPreflightMsg"}
+    missing_noon_fbn_preflight_ids = sorted(required_noon_fbn_preflight_ids - set(parser.ids))
+    if missing_noon_fbn_preflight_ids:
+        raise SystemExit("Noon FBN live readiness preflight controls are missing: " + ", ".join(missing_noon_fbn_preflight_ids))
+    for required_behavior in (
+        "noonFbnPreflight", "/api/v1/noon/test-connection",
+        "/api/v1/noon/warehouses/list", "/api/v1/noon/content/category-attributes",
+        "当前 Project 返回 0 个可见仓库", "不要创建 ASN 或选择猜测的仓库"
+    ):
+        if required_behavior not in source:
+            raise SystemExit("Noon FBN live readiness preflight is missing: " + required_behavior)
     required_workspace_ids = {
         "overviewMetrics", "accountSection", "taskSection", "supplySection",
         "profitWorkbench", "fbnInboundWorkbench", "reportWorkbench", "activitySection"
