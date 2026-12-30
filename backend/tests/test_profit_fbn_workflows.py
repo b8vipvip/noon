@@ -277,6 +277,36 @@ def test_profit_calculation_defaults_by_market_and_returns_break_even(client):
     assert sa.json()["estimated_break_even_price"] is not None
 
 
+def test_ksa_fbn_fee_estimator_uses_published_rates_and_rejects_ambiguous_price(client):
+    headers_ = headers()
+    payload = {
+        "selling_price": "99", "shipping_weight_kg": "0.18",
+        "size_tier": "standard_parcel",
+        "length_cm": "30", "width_cm": "25", "height_cm": "2",
+        "storage_days": 30, "packaging_service": "polybag"
+    }
+    response = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json=payload)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["estimated_referral_fee"] == "26.73"
+    assert data["estimated_outbound_fee"] == "9.20"
+    assert data["estimated_packaging_service_fee"] == "0.80"
+    assert data["estimated_monthly_storage_fee"] == "0.15"
+    assert data["fee_vat_included"] is False
+    assert data["fee_schedule"]["outbound_effective_from"] == "2026-09-10"
+
+    boundary = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json={
+        **payload, "selling_price": "25"
+    })
+    assert boundary.status_code == 422
+    assert boundary.json()["detail"]["code"] == "FBN_ASP_BOUNDARY_REQUIRES_CONFIRMATION"
+
+    oversized_envelope = client.post("/api/v1/profit/ksa-fbn-fee-estimate", headers=headers_, json={
+        **payload, "size_tier": "standard_envelope", "shipping_weight_kg": "0.6"
+    })
+    assert oversized_envelope.status_code == 422
+
+
 def test_profit_scenario_is_persisted_and_audited(client):
     payload = {"name": "First batch red", "sku": "GHUTRAH-RED-55", "country": "sa",
                "selling_price": "89", "purchase_cost": "40", "inbound_shipping_cost": "4",
