@@ -4137,7 +4137,7 @@ def test_fbn_inventory_report_stage_is_private_and_idempotent(client, monkeypatc
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     header = "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty"
     payload = (
-        header + "\\n2026-12-29,STAGE-ONLY-SKU,JED1,sa,fbn,Saleable live,7\\n"
+        header + "\n2026-12-29,STAGE-ONLY-SKU,JED1,sa,fbn,Saleable live,7\n"
     ).encode()
     path = "/api/v1/noon/reports/fbn-inventory/stage"
     params = {"country": "sa", "close_date": "2026-12-29"}
@@ -4167,8 +4167,8 @@ def test_fbn_inventory_report_stage_rejects_cross_market_without_persisting(clie
     from app import main
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     payload = (
-        "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty\\n"
-        "2026-12-29,STAGE-ONLY-SKU,JED1,sa,fbn,Saleable live,7\\n"
+        "close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,STAGE-ONLY-SKU,JED1,sa,fbn,Saleable live,7\n"
     ).encode()
     response = client.post(
         "/api/v1/noon/reports/fbn-inventory/stage",
