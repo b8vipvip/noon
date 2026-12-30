@@ -303,6 +303,46 @@ def test_noon_reports_status_rejects_invalid_export_status(monkeypatch, invalid_
     assert error.value.code == "UPSTREAM_INVALID_RESPONSE"
 
 
+def test_content_upsert_rejects_select_values_outside_official_category_options(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append((method, path, payload, headers))
+        if path == "/content/v1/categories/attributes/list":
+            return 200, {"attributes": [
+                {"attribute_code": "product_title", "attribute_type": "ATTRIBUTE_TYPE_TEXT",
+                 "is_mandatory": True},
+                {"attribute_code": "department", "attribute_type": "ATTRIBUTE_TYPE_SELECT",
+                 "attribute_options": ["men", "unisex"], "is_mandatory": True},
+            ]}
+        return 200, {"sku_parent": "PARENT-SELECT-1",
+                     "status": {"status_id": 0, "status_code": "OK"}}
+
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-SELECT-001"}],
+        "brand": "Brand", "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/item.jpg", "sort": 1}],
+        "attributes": {
+            "product_title": {"values": [{"value": "Shemagh", "language": "LANGUAGE_EN"}]},
+            "department": {"values": [{"value": "men's"}]},
+        },
+    }
+
+    with pytest.raises(noon_client.NoonApiError, match="官方选项代码") as error:
+        noon_client.upsert_content_product(payload)
+    assert error.value.code == "INVALID_PRODUCT"
+    assert [call[1] for call in calls] == ["/content/v1/categories/attributes/list"]
+
+    payload["attributes"]["department"]["values"][0]["value"] = "men"
+    result = noon_client.upsert_content_product(payload)
+    assert result["sku_parent"] == "PARENT-SELECT-1"
+    assert [call[1] for call in calls[-2:]] == [
+        "/content/v1/categories/attributes/list", "/content/v1/product/upsert"
+    ]
+
+
 def test_content_upsert_rejects_missing_official_mandatory_attributes_before_create(monkeypatch):
     calls = []
     monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))

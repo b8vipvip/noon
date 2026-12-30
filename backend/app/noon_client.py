@@ -319,6 +319,47 @@ def upsert_content_product(payload: dict) -> dict:
             "缺少 Noon 官方类目必填属性或属性值为空：" + ", ".join(missing)
         )
 
+    def iter_attribute_values(value):
+        if isinstance(value, dict):
+            if "values" in value:
+                entries = value.get("values")
+                if isinstance(entries, list):
+                    for entry in entries:
+                        if isinstance(entry, dict) and "value" in entry:
+                            yield from iter_attribute_values(entry["value"])
+                        else:
+                            yield from iter_attribute_values(entry)
+                return
+            if "value" in value:
+                yield from iter_attribute_values(value["value"])
+                return
+            for nested in value.values():
+                yield from iter_attribute_values(nested)
+            return
+        if isinstance(value, (list, tuple)):
+            for nested in value:
+                yield from iter_attribute_values(nested)
+            return
+        yield value
+
+    # SELECT attributes must use Noon-owned option codes. A non-empty value
+    # alone is not sufficient: silently accepting a display label or a stale
+    # code would submit a product that Noon cannot validate.
+    for attribute in category_schema["attributes"]:
+        code = attribute.get("attribute_code")
+        if attribute.get("attribute_type") != "ATTRIBUTE_TYPE_SELECT" or not isinstance(code, str):
+            continue
+        allowed = attribute.get("attribute_options")
+        if not isinstance(allowed, list) or not allowed:
+            continue
+        submitted = list(iter_attribute_values(attributes.get(code)))
+        invalid = [value for value in submitted if not isinstance(value, str) or value not in allowed]
+        if invalid:
+            raise NoonApiError(
+                "INVALID_PRODUCT",
+                f"Noon 类目属性 {code} 必须使用官方选项代码；当前提交值不在允许范围内"
+            )
+
     opener, project_code = authenticated_session()
     _, result = _request(opener, "POST", "/content/v1/product/upsert", payload,
                          {"X-Project": project_code})
