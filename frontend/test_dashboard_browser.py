@@ -185,6 +185,21 @@ def verify_browser(base, plan_id, playwright):
         expect(export_row.get_by_role("link", name="下载 Noon 报表")).to_have_attribute(
             "href", "https://cdn.example.test/report.csv?signature=opaque"
         )
+        # Preview a Noon FBN inventory CSV through the authenticated API.
+        page.locator("#fbnReportCloseDate").fill("2026-12-29")
+        page.locator("#fbnReportCountry").select_option("sa")
+        page.locator("#fbnReportFile").set_input_files({
+            "name": "synthetic-fbn-inventory.csv",
+            "mimeType": "text/csv",
+            "buffer": (
+                b"close_date,sku,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+                b"2026-12-29,BROWSER-FBN-REPORT-SKU,JED1,sa,fbn,Saleable live,7\n"
+            ),
+        })
+        page.locator("#previewFbnInventoryReport").click()
+        expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("校验通过")
+        expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("saleable live=7")
+        expect(page.locator("#fbnInventoryReportPreview")).to_contain_text("未导入或修改库存")
         assert not errors, errors
         page.unroute_all()
 
