@@ -375,4 +375,7 @@ def get_export_status(export_code: str) -> dict:
     _, result = _request(opener, "POST", "/impex/v1/export/status", {"export_code": export_code})
     if result.get("export_code") != export_code:
         raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 返回的导出任务编号不匹配")
+    export_status = result.get("export_status")
+    if not isinstance(export_status, str) or not export_status.strip():
+        raise NoonApiError("UPSTREAM_INVALID_RESPONSE", "Noon 未返回有效的导出任务状态")
     return result
