@@ -498,3 +498,46 @@ def test_fbn_report_stage_removes_new_file_when_database_commit_fails(client, mo
 
     assert staging_dir.exists()
     assert list(staging_dir.iterdir()) == []
+
+
+def test_fbn_report_stage_preserves_file_when_commit_succeeds_then_raises(client, monkeypatch, tmp_path):
+    from app import main
+    from sqlalchemy.orm import Session
+
+    content = (
+        "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
+        "country,warehouse_type,title,brand,family,inventory_type,exdoc_ref,qty,"
+        "volumetric_weight,longest_side,median_side,shortest_side,size_classification\\n"
+        "2026-12-29,123,PB-1,NOON-SKU-1,LOCAL-1,JED1,sa,fbn,Shemagh,Royal Ghutrah,"
+        "Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel\\n"
+    ).encode()
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    real_commit = Session.commit
+
+    def commit_then_raise(self):
+        real_commit(self)
+        raise RuntimeError("simulated lost commit acknowledgement")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, "commit", commit_then_raise)
+        with pytest.raises(RuntimeError, match="lost commit acknowledgement"):
+            client.post(
+                "/api/v1/noon/reports/fbn-inventory/stage",
+                headers=admin_headers(),
+                params={"country": "sa", "close_date": "2026-12-29"},
+                files={"file": ("inventory.csv", content, "text/csv")},
+            )
+
+    staging_dir = tmp_path / "fbn-inventory-report-staging"
+    files = list(staging_dir.glob("*.csv"))
+    assert len(files) == 1
+    retry = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        headers=admin_headers(),
+        params={"country": "sa", "close_date": "2026-12-29"},
+        files={"file": ("inventory-retry.csv", content, "text/csv")},
+    )
+    assert retry.status_code == 200
+    assert retry.json()["already_staged"] is True
+    assert retry.json()["inventory_mutated"] is False
+    assert files[0].is_file()
