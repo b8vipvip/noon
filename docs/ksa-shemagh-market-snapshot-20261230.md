@@ -143,3 +143,24 @@
 ### 采购成本边界的用法
 
 在拿到书面报价之前，不给供应商目标采购价承诺。报价到手后按同一包装/重量基准重新计算，并分别加入跨境物流、进口 VAT/关税、退货、广告与支付成本。建议将 SAR 99 作为基础压力测试价，而不是预先认定的最终零售价。
+
+
+## 14. SABER 纺织品合规费用与成本边界（2026-12-30）
+
+本轮 SABER 官方 HS Code 查询显示候选编码 621490130000（Headscarves）适用纺织品技术法规，要求列示 Product Conformity Certificate（COC）或 Quality Mark（QM）。该编码仅为待清关代理核验的候选，不能直接认定为本项目最终归类。
+
+SABER 官方服务页当前列示：
+- Product Conformity Certificate：SAR 500（未含 VAT）。
+- Shipment Certificate：SAR 350（未含 VAT）。
+
+上述为平台页面列示费用，不代表适用于本项目的全部认证成本，也不包含可能发生的实验室测试、认证机构服务、样品寄送、翻译、标签整改、证书更新等费用。必须在最终 HS 编码、产品型号、制造商和 COC/QM 路径确定后取得正式报价。
+
+成本模型要求：
+1. 将产品认证/检测费用作为独立 SKU 合规成本或按预计批量摊销，不要隐含到 FBN fee。
+2. 将每票 Shipment Certificate、报关服务费和单票文件费按实际装运批次计入。
+3. 对 10 件试单，固定认证费可能显著提高单位成本；必须对 10/30/50/100 件摊销分别做敏感性分析。
+4. 未取得清关代理书面 HS 分类与认证机构报价之前，关税及 SABER 实际成本保持“待核验”，不得用 500+350 作为完整合规预算。
+
+来源：
+- https://saber.sa/Home/Index?culture=en-US
+- https://saber.sa/Home/HSCodes?query=QNDi9mucYgACBNg3LWH0%2Fy9U+c7nq+AIa9x%2FW3Nq1FauEi2E7qtP3UvZEkwD%2Fv4H
