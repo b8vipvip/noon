@@ -2470,6 +2470,72 @@ def _profit_scenario_dict(row: ProfitScenario) -> dict[str, Any]:
             "result": _profit_result(data)}
 
 
+class GlobalChinaTransferPriceInput(BaseModel):
+    sku: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    product_cost_cny: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    target_profit_cny: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    domestic_shipping_to_hub_cny: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    other_cost_reserve_cny: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=4)
+    cny_per_usd: Decimal = Field(gt=0, max_digits=14, decimal_places=8)
+    actual_weight_kg: Decimal = Field(gt=0, max_digits=10, decimal_places=3)
+    length_cm: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    width_cm: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    height_cm: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+
+    @model_validator(mode="after")
+    def validate_global_china_weight(self):
+        volumetric = self.length_cm * self.width_cm * self.height_cm / Decimal("5000")
+        chargeable = max(self.actual_weight_kg, volumetric)
+        if chargeable > Decimal("2"):
+            raise ValueError("Global China 单件计费重量不得超过 2kg；请按 Noon Global Product Update 规则核实")
+        return self
+
+
+def _global_china_transfer_price_result(data: GlobalChinaTransferPriceInput) -> dict[str, Any]:
+    volumetric = data.length_cm * data.width_cm * data.height_cm / Decimal("5000")
+    chargeable = max(data.actual_weight_kg, volumetric)
+    domestic_total = data.domestic_shipping_to_hub_cny
+    total = (data.product_cost_cny + data.target_profit_cny
+             + domestic_total + data.other_cost_reserve_cny)
+    return {
+        "channel": "noon_global_china_directship",
+        "sku": data.sku,
+        "currency": "USD",
+        "transfer_price_cny_equivalent": _money(total),
+        "transfer_price_usd": _money(total / data.cny_per_usd),
+        "cost_breakdown_cny": {
+            "product_cost": _money(data.product_cost_cny),
+            "target_profit": _money(data.target_profit_cny),
+            "domestic_shipping_to_noon_hub": _money(domestic_total),
+            "other_cost_reserve": _money(data.other_cost_reserve_cny),
+        },
+        "target_profit_percent_of_transfer_price": _money(
+            data.target_profit_cny / total * Decimal("100") if total else Decimal("0")
+        ),
+        "weight_check": {
+            "actual_weight_kg": str(data.actual_weight_kg),
+            "volumetric_weight_kg": _money(volumetric),
+            "chargeable_weight_kg": _money(chargeable),
+            "unit_weight_limit_kg": "2.00",
+            "within_limit": chargeable <= Decimal("2"),
+        },
+        "assumptions": [
+            "公式依据 Noon Global China 指南：Transfer Price = product cost + target profit + domestic shipping to Noon hub。",
+            "USD transfer price 是卖家净结算价格，不是 Noon 面向消费者的零售价。",
+            "汇率由运营人员输入；计算结果不自动调用外汇行情。",
+            "目的国国际运费、关税和 VAT 按 Global China 指南由 Noon 管理/向消费者收取；仍须以卖家账号合同和 Seller Lab 结算明细为准。",
+            "本计算器不套用 FBN referral/storage/outbound 或普通 FBP Directship fee。",
+            "计费重量取实重与 L×W×H/5000 体积重的较高者；必须输入完整包装后的实测重量和尺寸。",
+            "仅供内部报价测算，不会写入 Noon 价格、库存、Offer 或发货系统。",
+        ],
+    }
+
+
+@app.post("/api/v1/profit/global-china-transfer-price/calculate", dependencies=[Depends(require_admin)])
+def calculate_global_china_transfer_price(body: GlobalChinaTransferPriceInput):
+    return _global_china_transfer_price_result(body)
+
+
 @app.post("/api/v1/profit/calculate", dependencies=[Depends(require_admin)])
 def calculate_profit(body: ProfitScenarioInput):
     return _profit_result(body)
