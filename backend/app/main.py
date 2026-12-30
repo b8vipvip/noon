@@ -5895,8 +5895,13 @@ def list_fbn_warehouse_snapshot_exception_queue(
     next_cursor = None
     if has_more and snapshots:
         last_snapshot = snapshots[-1]
+        cursor_as_of_value = last_snapshot.as_of
+        if cursor_as_of_value.tzinfo is None or cursor_as_of_value.utcoffset() is None:
+            cursor_as_of_value = cursor_as_of_value.replace(tzinfo=timezone.utc)
+        else:
+            cursor_as_of_value = cursor_as_of_value.astimezone(timezone.utc)
         next_cursor = {
-            "snapshot_as_of": last_snapshot.as_of.isoformat(),
+            "snapshot_as_of": cursor_as_of_value.isoformat(),
             "snapshot_id": last_snapshot.id,
         }
 
