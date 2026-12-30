@@ -233,3 +233,33 @@
 5. Haraj 两条线索：只作为低成本样品/价格线索，先做卖家与实物真实性核验，不预付大额货款。
 
 **本轮状态：** 只录入供应商线索；没有发送询价、没有获得供应商书面报价、没有付款或采购样品。所有报价工作台数据仍须以正式书面报价为准。
+
+
+## 12. 利雅得本地实地核验点（2026-12-30）
+
+以下来自公开商家目录/地图索引，只作为实地核验路线候选。地图评分是商家综合评分，不是 Shemagh 商品质量评分，也不代表接受批发订单。
+
+| 地点/商家 | 地址 | 公开电话 | 公开评分 | 适合核验的事项 |
+|---|---|---|---:|---|
+| Saudi Shemagh Factory | GVWH+PRC, Riyadh 14331, Saudi Arabia | +966 11 498 0558 | 5.0（4） | 生产主体、工厂资质、OEM/批发能力、产能、原产地和样品 |
+| Mohammed Saad Al Ajlan Sons Co. | 7308 King Fahd Rd, Al Olaya, Riyadh 12311, Saudi Arabia | +966 9200 15554 | 4.0（158） | AlBassam 系列的品牌/经销授权、批发价、10件小单可能性、VAT 发票 |
+| Alam Al-Hadf Trading Company | Al-Taamir, Ad Dirah, Gate 3, Shop 11001, Riyadh 12634, Saudi Arabia | +966 53 569 6660；另一目录列 +966 11 414 1048 | 3.8（127） | 店铺批发渠道、品牌型号、起订量和库存；注意不同门店/目录电话号码差异 |
+| Fan Al-Shemagh（المعيقلية） | Al Imam Turki, Ad Dirah, Riyadh 12634, Saudi Arabia | +966 53 775 7873 | 5.0（14） | 传统头巾零售/批发价格、不同档次实物对比 |
+| Souq Al Quds | King Fahd Rd, Utaiqah, Riyadh 12653, Saudi Arabia | +966 55 664 4163（市场目录） | 4.2（3,822） | 多商户面料/男装批发市场，可集中比较棉料、成品、包装和起订量 |
+
+补充渠道：
+- Al-Munaiei 官方合作页明确欢迎批发与零售合作，品类包含 Shemagh、Ghutra、Agal 和面料：https://almuniei.com/en/almuniei/page-166180356
+- Link Borders 面向企业、项目和零售客户供应 Shemagh/Ghutra，并称从 Riyadh 向 KSA 供货；联系邮箱 orders@linkborders.com：https://linkborders.com/services/thobes-abayas/shemagh
+- KHAIT 位于 Riyadh，公开企业礼赠/定制联系渠道：WhatsApp +966 50 541 4743、info@khait.shop：https://khait.shop/contact
+
+### 实地核验执行要求
+
+若委托当地采购/验货人员，按同一检查表采集：
+1. 现场拍摄门店/工厂招牌、营业执照/CR（遮蔽敏感号码）及 VAT 注册信息。
+2. 每家至少拿到红白 Shemagh、白色 Ghutra 各一件实物；记录品牌、型号、尺码、成分标签、原产地。
+3. 现场询问 10/30/50 件分档价、MOQ、是否含 VAT、送货到 Noon FBN 仓费用和交期。
+4. 记录实测净重、折叠包装后三边尺寸；拍摄包装和条码。
+5. 颜色、织法、手感、边缘、缝线、色牢度和洗后缩水均需留样/照片；不要仅凭口头“100% cotton”认定成分。
+6. 不接受个人账户大额预付；先核验法人主体、公司账户、正式报价单、VAT 发票和退换货条款。
+
+目前未安排当地人员、未预约拜访、未向上述商家发出询价。上述地点仅为下一步可执行的实地核验点。
