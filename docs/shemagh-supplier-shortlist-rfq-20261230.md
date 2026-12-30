@@ -1,0 +1,101 @@
+# Shemagh / Ghutrah 供应商候选与 RFQ 清单（2026-12-30）
+
+> 目的：为 KSA 首批 2–3 个 Shemagh SKU、每 SKU 约 10 件的试销计划筛选中国工厂与沙特本地采购候选。
+>
+> 重要：本文件是公开信息线索，不代表已完成供应商尽调、实物验厂、报价确认或质量验收。平台标价、MOQ、评价和公司自述均须通过正式 RFQ、样品和资质文件核实。不得把搜索展示价当成采购成交价。
+
+## 1. 中国供应商候选
+
+| 候选 | 公开 listing 线索 | MOQ / 价格线索 | 初步判断 | 来源 |
+|---|---|---|---|---|
+| Wujiang Yashmagh Textile Co., Ltd. | 公开 listing 声称 Saudi 100% Cotton / 100s/2；Alibaba 页面显示约 16–17 年供应商历史 | 一条 listing 显示 MOQ 10 件，展示价约 US$15；另一条同供应商 listing 有不同展示金额，需确认 SKU/计价单位 | 适合先询 10 件试单和样品；必须确认 US$15 是单件价还是样品/特殊款价格 | https://www.alibaba.com/search/page?SearchScene=imageTextSearch&productId=1601621799082 ; https://www.alibaba.com/countrysearch/CN/saudi-shemagh.html |
+| Wujiang Youbang Textile Co., Ltd. | 公开 listing：80S cotton Shemagh / Yashmagh | MOQ 1 件；展示 US$5–7；页面显示约 13 年供应商历史 | 适合先取样；批量价格和是否真正 100% cotton 需验证 | https://www.alibaba.com/search/page?SearchScene=imageTextSearch&productId=1601621799082 |
+| Yiwu Lanna Trading Co., Ltd. | 公开 listing：Full Cotton Shemagh | MOQ 5 件；展示约 US$8.65；页面显示约 5 年供应商历史、4.3/5（约 148 条评价） | 适合低 MOQ 样品对照；需确认贸易商还是工厂、实际织造来源 | https://www.alibaba.com/search/page?SearchScene=imageTextSearch&productId=1601621799082 |
+| Hebei Hyaline Chain Imp & Exp Co., Ltd. | 公开 listing：100% Cotton Plaid Canvas Amira Shemagh | MOQ 20 件；展示约 US$8.30；页面显示约 2 年供应商历史、4.8/5（9 条评价） | 可作为 20 件小批量备选；需核对面料规格、是否含定制包装 | https://www.alibaba.com/search/page?SearchScene=imageTextSearch&productId=1601621799082 |
+| Shanghai China Commandos Co., Ltd. | Made-in-China 页面展示 14 个 Shemagh 商品，含 Poly/Cotton、Polyester/Cotton 等混纺款 | 多个 listing MOQ 500–2,000 件；展示 FOB 约 US$1–5 / 件 | 当前试销批量不匹配；仅作为未来规模化或混纺产品备选 | https://commandos.en.made-in-china.com/product-group/oelaNGXPZIkH/Shemagh-catalog-1.html |
+| Al Andalus Textile | 官网自述中国 Shemagh/Ghutra/Arabic scarf 专业制造商，200+ 提花织机，提供刺绣、品牌定制、样品和验货 | MOQ 200 dozen / item（2,400 件） | 规模化供应商线索；明显不适合当前每 SKU 10 件首批试销 | https://alandalus-textile.com/ |
+
+### 中国供应商初步优先级
+
+1. 第一轮询价：Wujiang Yashmagh、Wujiang Youbang、Yiwu Lanna。
+2. 第二轮询价：Hebei Hyaline。
+3. 暂缓：MOQ 500+ 或 2,400 件的供应商，除非对方同意付费样品和小批量试单。
+
+公开报价只能作为联系线索，不能直接填入最终利润模型。正式报价必须明确：币种、单价计量单位、MOQ、样品费、包装、印标、出口文件、Incoterm、交期、付款条件及报价有效期。
+
+## 2. 沙特本地采购候选
+
+| 候选 | 公开信息 | 联系线索 | 初步判断 | 来源 |
+|---|---|---|---|---|
+| Saudi Shemagh Factory | 利雅得工业区；商家资料将其描述为 Shemagh 生产型工厂 | GVWH+PRC, Riyadh 14331；+966 11 498 0558 | 优先核实工厂主体、批发价、是否支持 10–30 件混合尺码 | 地图商家检索结果（2026-12-30） |
+| Mohammed Saad Al Ajlan Sons Co. | 利雅得传统男装/头巾品牌和贸易渠道；商家资料关联 Shmagh Al Bassam | 7308 King Fahd Rd, Al Olaya, Riyadh 12311；+966 9200 15554 | 优先询问品牌授权批发、无品牌 OEM 供货、发票和本地交货 | 地图商家检索结果（2026-12-30） |
+| Al-Thagar Arabia / Al-Taj | 官网自述从事 Shemagh 和纺织品生产，列出 Al-Taj White/Silver/Gold/Platinum 系列 | Al-Faisaliyah District, Jeddah；+966 920023452；info@althagar.sa | 优先询问本地采购价、批发 MOQ、Saudi Made 证明和发票 | https://althagar.sa/ |
+| Alam Al-Hadf Trading Company | 利雅得传统男装零售/批发线索，公开资料显示可通过 wholesale request 询价 | Al-Taamir, Ad Dirah, Riyadh；+966 53 569 6660 | 作为本地批发渠道备选，须核对是否自有库存和可开税务发票 | 地图商家检索结果（2026-12-30） |
+| Khaled Saleh Aldeini Est | Go4WorldBusiness 旧目录显示经营 Shemagh/Ghutra 等传统服饰，介绍为吉达纺织品进口与分销商 | 目录标价 US$70–80 / dozen FOB；页面日期 2025-04-29，MOQ 未注明 | 旧目录线索，必须重新询价，不能视为当前有效报价 | https://www.go4worldbusiness.com/suppliers/saudi-arabia/products/scarves.html |
+| Haraj 本地批发挂牌 | 一条吉达挂牌显示 Royal Cotton Shemagh 约 300 件、SAR 26/件、批发 | 平台卖家 msb99；非正式企业报价 | 仅作为二手/批发市场价格线索，不作为合格供应商或质量背书 | https://haraj.com.sa/en/11194806332/Royal_Cotton_Shemagh_Opportunity_Size_58_Wholesale/ |
+
+### 沙特候选注意事项
+
+- 线下商家评级不等于工厂资质、批发能力或商品质量认证。
+- 必须确认供应商法律主体、商业登记、VAT 发票、商品原产地、品牌授权和退换货条件。
+- “Saudi Made”或本地制造声明需取得可核验证明；不能因公司在沙特注册就认定商品为沙特原产。
+- 本地采购可能减少进口与清关复杂度，但不自动免除 KSA VAT 或 Noon Seller 义务。
+
+## 3. 统一 RFQ（询价）字段
+
+向每家候选供应商索取同一组信息，才能进行同口径比较：
+
+### 产品规格
+- 类型：Red/White Shemagh、White Ghutrah；分别报价。
+- 成分：100% cotton / cotton blend / polyester；提供纤维成分证明。
+- 纱支：例如 80s/2、100s/2；不得只写“premium cotton”。
+- 织法：Jacquard / printed；图案是否织入面料。
+- 成品尺寸：按 55 / 58 / 60 / 62 码分别列出；说明测量公差。
+- 克重（GSM）、单件净重、包装后重量和包装尺寸。
+- 色牢度、缩水率、起球、边缘缝制、色差控制及检验标准。
+- 包装：单件袋、礼盒、品牌吊牌、条码/Pbarcode 标签；分别报价。
+- 图片和样品：提供自然光实拍、细节图、包装图；样品需标注批次。
+
+### 数量和价格
+要求供应商分别报：
+- 样品 1–3 件；
+- 10 件；
+- 30 件；
+- 100 件；
+- 同款混尺码是否接受；
+- 每个颜色/款式是否单独 MOQ；
+- 单价、模具/印标/包装费用、样品费、快递费；
+- 报价有效期、交期、付款条件。
+
+### 物流与文件
+- 中国供应商：EXW / FOB / DDP 分别说明可提供的条件；DDP 不得默认其能合法承担 KSA Importer of Record。
+- 沙特供应商：本地交货地点、送仓费用、VAT 发票、原产地证明。
+- 提供商业发票、装箱单、原产地文件及适用产品合规资料样本。
+- 明确谁承担出口、进口、关税、进口 VAT、清关和货损风险。
+
+## 4. 样品验收卡
+
+每个样品按同一标准记录，至少留存照片和实测数据：
+
+| 检查项 | 验收方式 | 结果 |
+|---|---|---|
+| 成分 | 供应商证明；必要时第三方纤维检测 | 待测 |
+| 尺寸 | 平铺测量，记录长宽和公差 | 待测 |
+| 克重 | 称重并按面积换算 GSM | 待测 |
+| 色牢度 | 干/湿摩擦与洗涤测试 | 待测 |
+| 缩水 | 洗前/洗后尺寸对比 | 待测 |
+| 织纹与色差 | 检查经纬密度、图案、边缘、批次一致性 | 待测 |
+| 包装 | 运输挤压、条码、礼盒和标签检查 | 待测 |
+| 包装后尺寸/重量 | 实测 Noon VMS 计费输入 | 待测 |
+
+## 5. 当前采购决策
+
+- [ ] 先联系 3 家中国低 MOQ 候选，取得 1/3/10/30 件阶梯报价。
+- [ ] 联系至少 3 家沙特本地候选，取得含 VAT 发票的本地批发报价。
+- [ ] 先购买样品，不直接采购 10 件正式库存。
+- [ ] 对样品完成尺寸、重量、色牢度、缩水、包装和实物拍摄。
+- [ ] 用真实包装后的 Noon VMS 档位与重量重新运行 KSA FBN 费用估算器。
+- [ ] 取得 Noon 对中国大陆主体 Importer of Record、进口 VAT、当地销售 VAT、税务代表及 KSA FBN 仓库的书面答复。
+- [ ] 供应商、样品、税务与仓库决策门全部通过后，才批准每 SKU 约 10 件首批采购。
+
+**禁止把公开 listing 价格直接转成采购单；本文件没有批准采购、付款、发货或 Noon 库存写操作。**
