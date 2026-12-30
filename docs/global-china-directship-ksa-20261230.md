@@ -124,7 +124,7 @@ Transfer Price 官方公式：
 
 ## 7. SABER 与标签控制仍然适用
 
-Global China 专项物流由 Noon 管理，不等于商品本身豁免所有沙特产品安全/纺织品法规。SABER 官方候选 HS 621490130000（Headscarves）显示适用 Textile Products Technical Regulation，要求 COC 或 QM；最终 HS code 必须由清关/合规专业人员按实物确认。SABER 另公告自 2026-10-01 起，指定技术法规范围内的产品标签需包含供应商（进口商或本地制造商）名称及商业登记号；必须确认该纺织品编码是否落入公告适用法规清单，并按 Noon 书面答复/清关代理核验后设计标签。
+Global China 专项物流由 Noon 管理，不等于商品本身豁免所有沙特产品安全/纺织品法规。SABER 官方候选 HS 621490130000（Headscarves）显示适用 Textile Products Technical Regulation，要求 COC 或 QM；最终 HS code 必须由清关/合规专业人员按实物确认。**纺织品标签本身已有供应商名称及商业登记号要求**：SASO《纺织品技术法规》规定外包装须列供应商名称及商业登记号，并要求纤维成分及质量百分比、重量/尺码/尺寸、原产国、适用处理信息及护理/清洗说明；标签须清晰、牢固，并以阿拉伯语或阿拉伯语+英语呈现。另一个 2026-10-01 生效的 SABER 专项通告列出的 10 项技术法规中**没有纺织品法规**，因此不能把该通告误读为纺织品标签要求的唯一来源；纺织品供应商/进口商信息要求应直接按纺织品技术法规执行。
 
 官方来源：
 - SABER HS code lookup：https://saber.sa/Home/HSCodes?query=QNDi9mucYgACBNg3LWH0%2Fy9U+c7nq+AIa9x%2FW3Nq1FauEi2E7qtP3UvZEkwD%2Fv4H
