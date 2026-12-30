@@ -15,7 +15,8 @@ from app.main import (FbnInboundPlanTransition, app, ensure_dispatch_batch_ref_c
                       ensure_rejected_return_grn_batch_ref_column,
                       get_fbn_grn_reconciliation, get_fbn_procurement_grn_trace,
                       transition_fbn_inbound_plan)
-from app.models import FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, Product
+from app.models import (FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine,
+                        FbnWarehouseSnapshot, Product)
 
 
 @pytest.fixture()
@@ -2653,20 +2654,36 @@ def test_fbn_cross_snapshot_exception_queue_uses_stable_snapshot_cursor(client):
 
 def test_fbn_cross_snapshot_exception_queue_cursor_breaks_equal_timestamp_ties(client):
     product = make_product(client, "FBN-CURSOR-TIE-SKU")
-    as_of = "2026-12-26T10:00:00+03:00"
     created_snapshot_ids = []
     for index in range(3):
         response = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
             "snapshot_ref": f"FBN-CURSOR-TIE-{index + 1:03d}", "country": "sa",
-            "as_of": as_of, "source_ref": f"seller-lab://cursor-tie/{index + 1}",
+            "as_of": f"2026-12-26T10:0{index}:00+03:00",
+            "source_ref": f"seller-lab://cursor-tie/{index + 1}",
             "lines": [{
                 "product_id": product["id"], "on_hand_quantity": 10,
-                "reserved_quantity": 10 + index, "damaged_quantity": 1,
+                "reserved_quantity": 11 + index, "damaged_quantity": 1,
                 "inbound_quantity": 0
             }]
         })
         assert response.status_code == 201, response.text
         created_snapshot_ids.append(response.json()["id"])
+
+    # The public ingestion API correctly rejects equal/older timestamps. Seed
+    # a legacy/imported equal-timestamp state to exercise the cursor ID tie-breaker.
+    db_generator = app.dependency_overrides[get_db]()
+    db = next(db_generator)
+    try:
+        snapshots = db.query(FbnWarehouseSnapshot).filter(
+            FbnWarehouseSnapshot.id.in_(created_snapshot_ids)
+        ).all()
+        assert len(snapshots) == 3
+        shared_as_of = snapshots[0].as_of
+        for snapshot in snapshots:
+            snapshot.as_of = shared_as_of
+        db.commit()
+    finally:
+        db_generator.close()
 
     endpoint = "/api/v1/fbn/warehouse-snapshot-exceptions"
     cursor = None
