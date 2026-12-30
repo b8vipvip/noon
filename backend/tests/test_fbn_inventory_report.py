@@ -149,3 +149,12 @@ def test_rejects_empty_or_oversized_files():
 def test_rejects_header_only_report():
     with pytest.raises(FbnInventoryReportError, match="没有有效"):
         parse_fbn_inventory_detail_csv((HEADER + "\n").encode(), expected_country="sa")
+
+
+def test_allows_same_sku_inventory_type_and_source_for_distinct_warehouse_types():
+    result = parse_fbn_inventory_detail_csv(
+        _csv(_row(warehouse_type="fbn"), _row(warehouse_type="cross_dock")),
+        expected_country="sa",
+    )
+    assert result["row_count"] == 2
+    assert {row["warehouse_type"] for row in result["rows"]} == {"fbn", "cross_dock"}
