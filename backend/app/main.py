@@ -92,7 +92,7 @@ def ensure_supplier_qualification_columns(connection) -> None:
         )
     if "qualification_evidence_json" not in columns:
         connection.exec_driver_sql(
-            "ALTER TABLE suppliers ADD COLUMN qualification_evidence_json TEXT NOT NULL DEFAULT '{}'
+            "ALTER TABLE suppliers ADD COLUMN qualification_evidence_json TEXT NOT NULL DEFAULT '{}'"
         )
     if "qualified_at" not in columns:
         if connection.dialect.name == "postgresql":
