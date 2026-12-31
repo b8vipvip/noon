@@ -203,6 +203,13 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#qualificationMessage")).to_contain_text("已通过审核")
         expect(page.locator("#supplierDirectory")).to_contain_text("已通过审核")
 
+        page.locator("#supplierLeadTarget").select_option(label="Browser fixture lead supplier")
+        page.locator("#supplierLeadWebsite").fill("https://example.test/verified-contact")
+        page.locator("#supplierLeadNotes").fill("Official contact verified in browser fixture.")
+        page.locator("#supplierLeadSave").click()
+        expect(page.locator("#supplierLeadMessage")).to_contain_text("已通过审核")
+        expect(page.locator("#supplierDirectory")).to_contain_text("Official contact verified in browser fixture.")
+
         page.locator("#quoteSupplier").select_option(label="Browser fixture supplier")
         page.locator("#quoteProduct").select_option(label="BROWSER-TRACE-SKU · Browser trace fixture")
         page.locator("#quoteNumber").fill("Q-BROWSER-CNY")
