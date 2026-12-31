@@ -566,3 +566,46 @@ Noon 官方新增/更新的 Global China Directship 专项指南说明，中国�
 
 ### 外部业务阻断项
 Issue #191 跟踪 Noon 书面确认：Global China 账号资格、China origin Invoicing Profile/Legal Entity/Payment Method、KSA Delivery Model、USD 结算、退货扣款、VAT 条款以及纺织品 SABER/标签责任。Seller Support 邮件模板已准备但尚未发送。
+
+
+## 12. 2026-12-31 Noon KSA/UAE Fashion > Apparel 当前公开费率基线
+
+本项目 Shemagh/Ghutrah 的利润测算默认采用 Noon Fashion > Apparel 的公开 referral fee 作为工作假设；最终分类、PST/品牌例外及实际费率必须以 Seller Lab Fees & Revenue Calculator 和结算账单为准。Noon 公布的以下平台服务费均不含 VAT。
+
+### Referral fee
+
+| 市场 | Fashion > Apparel 默认 referral fee | 生效日期 | 最低单件 referral fee |
+|---|---:|---|---:|
+| KSA | 27% | 2026-09-10 | SAR 1 |
+| UAE | 27% | 2026-09-10 | AED 1 |
+
+两个市场均有 PST / Brand Level exceptions；27% 不是对所有头巾 SKU 的无条件承诺。商品类目映射、品牌和项目费率未在当前 Seller Lab 账号内核验前，保持可编辑费率并明确标记为假设。
+
+### FBN storage fee
+
+| 市场 | 月仓储费 | 生效日期 | 计量方式 |
+|---|---:|---|---|
+| KSA | SAR 2.75 / CBF / 月 | 2026-10-01 | 商品长×宽×高（cm）÷ 28,317 |
+| UAE | AED 1.75 / CBF / 月 | 2026-10-01 | 商品长×宽×高（cm）÷ 28,317 |
+
+### FBN outbound fee 的计费原则
+
+- 每件商品在订单首次达到 Delivered 或 NDR 时收取；退货不自动退还该 outbound fee。
+- 先根据完整包装后三边尺寸确定 packaging classification，再将商品实重与该分类的包装材料重量相加，按最近 50g 取整，并核对分类重量上限。
+- KSA / UAE outbound rate card 按市场、尺寸等级、shipping-weight slab 和 ASP 档位区分；不能用单一固定值覆盖所有 SKU。
+- 本项目 KSA 计算器采用 2026-09-10 起的 KSA 公布 outbound 表，并拒绝计算公开表未明确的 ASP 恰好 SAR 25 边界；UAE 费率以 UAE Seller Lab 计算器复核，不能直接复用 KSA 金额。
+- 入仓包装服务、长期仓储、库存移除、退货、广告、VAT、关税、跨境运输和特殊服务费须独立核算；不能把当前基础费率小计当作完整到岸成本。
+
+### 本轮代码与生产状态
+
+- [x] PR #227：后端报价利润预览、采购到岸利润预览、通用利润 API 默认 referral rate 从 15% 修正为 27%；前端利润工作台和任务价格分析默认值同步为 27%；KSA/UAE API 回归测试通过。
+- [x] PR #228：任务价格分析按币种切换 VAT 默认值（SAR 15%、AED 5%），用户手动覆盖值在切换市场时保留；Chromium 回归测试通过。
+- [x] 两项变更已合并并部署生产；利润 API 对 SAR / AED、售价 99 的只读烟雾测试均返回 referral fee 26.73，健康检查 HTTP 200。
+- [ ] 仍须在 Seller Lab 确认本账号 Shemagh/Ghutrah 的最终分类、PST/品牌例外、实际 FBN outbound fee 和合同费率；公开默认费率不是账号级最终报价。
+
+### 官方来源
+
+- Noon KSA FBN fees：https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/fulfilled-by-noon-fbn-fees-in-ksa
+- Noon UAE FBN fees：https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/fulfilled-by-noon-fbn-fees-in-uae
+- Noon KSA outbound calculation / packaging classification：https://helpcenter.noon.partners/en/category/fulfilled-by-noon-fbn/how-to-calculate-the-fbn-outbound-fee-and-the-inventory-removal-fee-in-ksa
+- Noon Fees & Revenue Calculator：https://helpcenter.noon.partners/en/category/price-and-inventory/fees-and-revenue-calculator
