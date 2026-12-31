@@ -94,6 +94,7 @@ def test_unqualified_supplier_cannot_approve_purchase_order_and_requires_evidenc
     })
     assert supplier.status_code == 201
     lead_id = supplier.json()["id"]
+    assert supplier.json()["qualification_status"] == "lead_only"
     created = client.post("/api/v1/purchase-orders", headers=auth(), json={
         "order_no": "PO-LEAD-BLOCKED", "supplier_id": lead_id,
         "lines": [{"product_id": product_id, "quantity": 10, "unit_cost": "20"}]
