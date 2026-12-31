@@ -2021,19 +2021,30 @@ $("stageFbnInventoryReport").onclick=async()=>{
     fbnInventoryPreviewState.staged=true;
   }catch(e){box.textContent="暂存失败："+e.message;button.disabled=false}
 };
+let noonReportCreationInFlight=false;
 $("createNoonReport").onclick=async()=>{
-  const category=$("noonReportCategory").value,box=$("noonReportCategoryInfo");
+  const button=$("createNoonReport"),category=$("noonReportCategory").value,
+    box=$("noonReportCategoryInfo");
+  if(noonReportCreationInFlight)return;
   if(!category){box.textContent="请先选择 Noon 官方报表类别";return}
   let params;
   try{params=JSON.parse($("noonReportParams").value||"{}")}catch(e){box.textContent="导出参数不是有效 JSON："+e.message;return}
   if(!params||typeof params!=="object"||Array.isArray(params)){box.textContent="导出参数必须是 JSON 对象";return}
   if(!confirm("将向 Noon 官方 Reports API 创建真实导出任务："+category+"。这会在 Noon 账号生成一个报表导出任务，但不会修改商品、价格、库存或订单。确认继续？"))return;
+  // Lock synchronously after confirmation so rapid clicks cannot enqueue duplicate
+  // external Noon exports while the first request is still pending.
+  noonReportCreationInFlight=true;
+  button.disabled=true;
   box.textContent="正在创建 Noon 官方报表导出任务…";
   try{
     const result=await api("/api/v1/noon/reports/exports",{method:"POST",body:JSON.stringify({export_category_code:category,params,confirm:true})});
     box.textContent="Noon 已接受导出任务："+result.export_code+" · 状态："+result.export_status;
     await refreshNoonExports();
   }catch(e){box.textContent="创建 Noon 报表导出任务失败："+e.message}
+  finally{
+    noonReportCreationInFlight=false;
+    button.disabled=false;
+  }
 };
 </script>
 </body></html>
