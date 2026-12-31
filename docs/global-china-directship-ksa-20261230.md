@@ -196,3 +196,49 @@ Global China 专项物流由 Noon 管理，不等于商品本身豁免所有沙�
 - Global China Transfer Price 或结算条款已批准。
 
 后续必须以 Seller Lab 对应项目页面、签署合同及 Noon 官方书面答复为证据，不把空的 FBPI Warehouse API 结果误用为 FBN/Global China 的权限结论。
+
+
+
+## 8. 2026-12-31 Noon 官方 Global China Directship 指南刷新
+
+本轮重新核对 Noon 官方《Overview of noon Global China selling & step-by-step setup guide》（页面最近一周更新）。与本项目 FBN 预入仓模式不同，Global China Directship 是中国发货的订单履约模式：卖家在中国备货并将订单包裹交至 Noon 中国/香港集运 Hub，Noon 负责国际空运、目的国清关和末端配送。
+
+### 官方指南明确的经营边界
+
+- 中国卖家可面向 UAE/KSA 销售；指南称该模式无需目的国本地商业注册、贸易许可或本地 VAT 设置，但仍须完成当前账号的 Legal Entity、授权签字人、合同及 Invoicing Profile 审核。
+- Transfer Price 公式：Transfer Price = Product Cost + Target Profit + Domestic Shipping to noon hubs。
+- Transfer Price 是卖家期望收到的每件 USD 净结算金额，不是消费者零售价；不得再叠加 FBN referral/storage/outbound 或普通 FBP Directship fee。
+- 指南要求最终消费者售价低于 1,000 SAR/AED。
+- 中国起运商品可投放 noon Ads，但不能参加 Deal/Discount promotions。
+- 需要先完成 Cross-border Invoicing Profile，再创建中国/香港 Directship Warehouse；仓库处理时效最多 5 天。
+- 仓库 Delivery Model 需分别配置 UAE Marketplace 和 KSA Marketplace 的 International Logistics / Non-Bulky Items。
+- 每个变体必须有唯一可扫描 1D barcode；条码绑定后不可删除。
+- 每件商品实际重量与体积重量（L×W×H/5000）取较高者，单件计费重量不得超过 2kg；必须提供 country of origin 和 HS code。
+- Global Price Update 使用 USD Transfer Price；FBP Stock 批量导入时 UAE/KSA 必须分开记录 country_code。
+
+### 账号级验证仍未完成
+
+官方公开指南说明的是项目通用规则，不等于当前 Seller ID 已获项目资格。生产 API 认证成功、whoami 成功以及 FBN Warehouse API 返回空列表，也不能单独证明 Global China Directship 项目是否已启用。
+
+仍需在 Seller Lab 只读确认或通过 Noon 官方支持取得书面答复：
+1. 当前 Seller ID 是否已获 Global China Directship（China origin）资格，而不只是 International Seller/FBN。
+2. Cross-border Invoicing Profile 是否存在 China origin；Legal Entity、Authorized Signatory、Agreement、Payment Method 是否均为 approved/signed/linked。
+3. 是否可创建 China Directship Warehouse，Delivery Model 中是否出现 KSA Marketplace / UAE Marketplace 的 International Logistics / Non-Bulky Items。
+4. KSA 与 UAE 的 Global Price Update、FBP Stock、Directship shipment 权限是否已开启。
+5. 订单妥投后 Transfer Price 的结算币种、周期、汇率规则，以及取消、拒收、退货、丢件和损坏的扣款责任。
+6. Shemagh/Ghutrah 最终 HS code、原产地、标签和 SABER 责任是否按该项目规则由 Noon 处理；须取得具体条款而非只引用通用宣传页。
+
+### 项目放行门
+
+- [x] 内部 Transfer Price 计算器已部署；按 USD 计算卖家净结算价格，使用实重/体积重较高值验证 2kg 上限。
+- [ ] Seller Lab 账号级 Global China Directship 项目资格与 China origin Invoicing Profile 尚未核验。
+- [ ] 尚未创建真实中国仓库、SKU Barcode、Transfer Price、库存或订单发货。
+- [ ] 在资格、合同、付款和商品合规证据齐备前，不上传真实 Transfer Price/Stock，不创建 Shipment，不向 Hub 交货。
+
+### 官方来源
+
+- Noon Global China Directship setup guide：https://helpcenter.noon.partners/en/category/global-selling/overview-of-noon-global-china-selling-and-step-by-step-setup-guide
+- Global Selling Invoicing Profile：https://helpcenter.noon.partners/en/category/global-selling/how-to-setup-the-invoicing-profile-for-global-selling
+- Noon Global Shipping program（与 Global China Directship 的项目术语需按 Seller Lab 合同区分）：https://helpcenter.noon.partners/en/category/global-selling/noon-global-shipping-program
+
+注意：Noon 帮助中心的 Global China Directship 与 Global Shipping/NGS 页面在名称、账户流程和部分费用说明上并不完全相同。不得把其中一个项目的资格、费用或税务条款自动套用到另一个项目；最终以当前 Seller Lab 所选项目及签署协议为准。
