@@ -517,7 +517,7 @@ const TASK_PAYLOAD_FIELDS={
     {id:"taskFulfilmentFee",label:"FBN 履约费",kind:"number",value:"0",min:"0",step:"0.01"},
     {id:"taskOtherCost",label:"其他费用",kind:"number",value:"0",min:"0",step:"0.01"},
     {id:"taskReferralRate",label:"平台佣金比例（%）",kind:"number",value:"27",min:"0",max:"100",step:"0.1",help:"KSA/UAE Fashion > Apparel 当前默认 27%；品牌/PST 例外以 Seller Lab 为准。"},
-    {id:"taskVatRate",label:"VAT 比例（%）",kind:"number",value:"15",min:"0",max:"100",step:"0.1"}
+    {id:"taskVatRate",label:"VAT 比例（%）",kind:"number",value:"15",min:"0",max:"100",step:"0.1",help:"默认随币种切换：KSA 15%，UAE 5%；可手动调整并以实际税务处理为准。"}
   ],
   inventory_check:[
     {id:"taskOnHand",label:"现有库存数量",kind:"number",required:true,placeholder:"10",min:"0",step:"1"},
@@ -545,9 +545,23 @@ function renderTaskPayloadFields(){
     if(field.value!==undefined)input.value=field.value;
     if(field.min!==undefined)input.min=field.min;if(field.max!==undefined)input.max=field.max;if(field.step!==undefined)input.step=field.step;
     if(field.required)input.required=true;
+    if(field.id==="taskVatRate")input.dataset.defaultValue=String(field.value??"");
     wrap.append(label,input);
     if(field.help){const help=document.createElement("div");help.className="task-payload-help";help.textContent=field.help;wrap.append(help)}
     box.append(wrap);
+  }
+  if(type==="pricing_analysis"){
+    const currency=$("taskCurrency"),vat=$("taskVatRate");
+    if(currency&&vat){
+      currency.addEventListener("change",()=>{
+        const previousDefault=Number(vat.dataset.defaultValue);
+        if(vat.value===""||Number(vat.value)===previousDefault){
+          const nextDefault=currency.value==="AED"?"5":"15";
+          vat.value=nextDefault;
+          vat.dataset.defaultValue=nextDefault;
+        }
+      });
+    }
   }
 }
 function collectTaskPayload(){
