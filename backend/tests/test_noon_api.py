@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
-from app.main import app
+from app.main import InventoryAdjustmentCreate, app
 
 
 @pytest.fixture()
@@ -808,3 +808,19 @@ def test_fbn_reconciliation_resolves_canonical_identity_across_rows(
     assert "psku_canonical" not in raw
     assert "pbarcode_canonical" not in raw
     assert preview.json()["inventory_mutated"] is False
+
+
+def test_inventory_adjustment_rejects_zero_quantity_delta():
+    with pytest.raises(ValueError, match="quantity_delta must not be zero"):
+        InventoryAdjustmentCreate(
+            adjustment_no="ADJ-ZERO-001", product_id=1, quantity_delta=0, reason="zero delta regression"
+        )
+
+
+@pytest.mark.parametrize("quantity_delta", [-1, 1])
+def test_inventory_adjustment_accepts_nonzero_quantity_delta(quantity_delta):
+    adjustment = InventoryAdjustmentCreate(
+        adjustment_no=f"ADJ-NONZERO-{quantity_delta}", product_id=1,
+        quantity_delta=quantity_delta, reason="valid stock correction"
+    )
+    assert adjustment.quantity_delta == quantity_delta

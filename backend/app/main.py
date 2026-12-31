@@ -588,7 +588,14 @@ class PurchaseReceipt(BaseModel):
 class InventoryAdjustmentCreate(BaseModel):
     adjustment_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     product_id: int = Field(gt=0)
-    quantity_delta: int = Field(ne=0, ge=-100000, le=100000)
+    quantity_delta: int = Field(ge=-100000, le=100000)
+
+    @field_validator("quantity_delta")
+    @classmethod
+    def quantity_delta_must_be_nonzero(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("quantity_delta must not be zero")
+        return value
     reason: str = Field(min_length=3, max_length=500)
 
 
