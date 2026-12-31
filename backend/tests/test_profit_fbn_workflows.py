@@ -4563,3 +4563,49 @@ def test_global_china_transfer_price_requires_valid_exchange_rate_and_dimensions
     response = client.post("/api/v1/profit/global-china-transfer-price/calculate",
         headers=headers(), json=base)
     assert response.status_code == 422
+
+
+
+def test_fbn_inventory_report_snapshot_comparison_does_not_call_uncomparable_report_products_snapshot_only(
+    client, monkeypatch, tmp_path
+):
+    from app import main
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    reported_but_uncomparable = make_product(client, "RECON-UNCOMPARABLE-001")
+    truly_snapshot_only = make_product(client, "RECON-SNAPSHOT-ONLY-001")
+    snapshot = client.post("/api/v1/fbn/warehouse-snapshots", headers=headers(), json={
+        "snapshot_ref": "RECON-UNCOMPARABLE-PRESENCE-SA", "country": "sa",
+        "as_of": "2026-12-29T10:00:00Z", "source_ref": "local seller lab snapshot",
+        "lines": [
+            {"product_id": reported_but_uncomparable["id"], "on_hand_quantity": 9,
+             "reserved_quantity": 1, "damaged_quantity": 0},
+            {"product_id": truly_snapshot_only["id"], "on_hand_quantity": 4,
+             "reserved_quantity": 0, "damaged_quantity": 0},
+        ],
+    })
+    assert snapshot.status_code == 201, snapshot.text
+    payload = (
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-RESEARCHING-ONLY,RECON-UNCOMPARABLE-001,,JED1,sa,fbn,Researching,2\n"
+    ).encode()
+    staged = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        params={"country": "sa", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("uncomparable-presence.csv", payload, "text/csv")},
+    )
+    assert staged.status_code == 201, staged.text
+    response = client.get(
+        f"/api/v1/noon/reports/fbn-inventory/stages/{staged.json()['report_ref']}/reconciliation",
+        headers=headers(),
+    )
+    assert response.status_code == 200, response.text
+    comparison = response.json()["snapshot_comparison"]
+    assert comparison["snapshot_only_product_count"] == 1
+    items = {item["product_id"]: item for item in comparison["items"]}
+    report_item = items[reported_but_uncomparable["id"]]
+    assert report_item["status"] == "present_in_report_uncomparable"
+    assert report_item["report_inventory_types"] == ["researching"]
+    assert report_item["variances"] == {}
+    snapshot_only_item = items[truly_snapshot_only["id"]]
+    assert snapshot_only_item["status"] == "not_listed_in_report"
+    assert snapshot_only_item["report_inventory_types"] == []
