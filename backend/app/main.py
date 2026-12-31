@@ -27,6 +27,7 @@ from .db import Base, engine, get_db
 from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, FbnInventoryReportStage, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent, ProductImageAsset)
 from .noon_client import (DATA_DIR, NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 from .fbn_inventory_report import (FbnInventoryReportError, MAX_REPORT_BYTES, parse_fbn_inventory_detail_csv)
+from .fbn_ksa_fees import KsaFbnFeeInput, calculate_ksa_fbn_fees
 
 
 def ensure_task_claim_token_index(connection) -> None:
@@ -2541,6 +2542,12 @@ def _global_china_transfer_price_result(data: GlobalChinaTransferPriceInput) -> 
 @app.post("/api/v1/profit/global-china-transfer-price/calculate", dependencies=[Depends(require_admin)])
 def calculate_global_china_transfer_price(body: GlobalChinaTransferPriceInput):
     return _global_china_transfer_price_result(body)
+
+
+@app.post("/api/v1/profit/fbn-ksa-fees/calculate", dependencies=[Depends(require_admin)])
+def calculate_ksa_fbn_fee_estimate(body: KsaFbnFeeInput):
+    """Estimate published KSA FBN per-unit fees; no persistence or Noon writes."""
+    return calculate_ksa_fbn_fees(body)
 
 
 @app.post("/api/v1/profit/calculate", dependencies=[Depends(require_admin)])
