@@ -164,3 +164,43 @@ SABER 官方服务页当前列示：
 来源：
 - https://saber.sa/Home/Index?culture=en-US
 - https://saber.sa/Home/HSCodes?query=QNDi9mucYgACBNg3LWH0%2Fy9U+c7nq+AIa9x%2FW3Nq1FauEi2E7qtP3UvZEkwD%2Fv4H
+
+
+## 15. 2026-12-31 Noon KSA 竞品刷新快照
+
+本节按2026-12-31公开搜索索引重新抽样。记录的是页面/搜索结果可见展示价，不保证在用户结账时仍可购买；促销、Offer、库存、配送和尺码可能变化。评价数是平台评价样本，不代表销量；不同产品规格不一致，不直接混合计算均价。
+
+| 品牌/Listing | 展示价（SAR） | 页面可见评价/规格 | 卖家/履约线索 | 备注 |
+|---|---:|---|---|---|
+| Alyashmac Classic Shemagh Red/White | 149 | Brand rating 4.2；Cotton；One Size；无商品评价 | Al-Yashmac；页面显示 8+ 年合作 | 同品牌多个 Offer/型号价格不同 |
+| Alyashmac Cotton Shemagh Red/White | 130 | 4.3 / 9 ratings；Cotton；55/58/60 UK | Al-Yashmac | 红白棉款中档锚点 |
+| Alyashmac Formal Printed Shemagh Red/White | 120 | 4.6 / 7 ratings；Cotton；55/58/60 UK | Al-Yashmac | 页面标注 printed，不能与提花款等同 |
+| Alyashmac Classic Style Cotton Ghatra White | 99 | 4.6 / 11 ratings；Cotton；54/56/58/60 UK | Al-Yashmac | 白色款入门价锚点 |
+| Lebbson Premium White Cotton Ghutra | 90 | 4.9 / 14 ratings；54/56/58/60；页面显示仅剩1件 | Raweat Albalad | 库存提示动态变化；卖家评分与商品评分须区分 |
+| OARGZAM Men's Red Shemagh OR508 R | 95 | 4.4 / 17 ratings；55/58/60 | Al Sanad；页面提示低评价卖家 | 核验卖家可靠性、棉成分和商品细节 |
+| LUIS FIGO Casual Red/White Shemagh | 115 | 3.9 / 7 ratings；52/55/58/60 | fan alshamagh | 样品阶段核验颜色深浅与做工 |
+| Generic Ravina Red Shemagh 2026 | 141.55 | 页面声称100% Cotton；55/58/60 | Ward Robe Foundation | 材质为卖家声明，必须索取检测报告 |
+| ROYALIST Special Royal Shemagh | 179（分类页快照） | 4.1 / 19 ratings；分类页显示 #26 in Keffiyeh | Noon KSA 分类页 | 分类页价格与排名须回到单品页复核 |
+| Albassam Al-Bassam Black Seal Shemagh | 129（分类页快照） | 4.2 / 70 ratings；分类页显示 #1 in Keffiyeh | Noon KSA 分类页 | 评价量相对较高；排名是搜索快照，不是销量 |
+| Albassam Basmah 30 New Shemagh | 269–289（分类页/搜索快照） | 4.9 / 12–13 ratings；分类页排名出现 #2/#11 | Noon KSA 分类页 | 高价品牌定位样本；不同Offer价格/排名需复核 |
+| Molteno Men's White MOLTENO Shemagh M214 W | 89（分类页快照） | 3.7 / 11 ratings | Noon KSA 分类页 | 白色竞品低价样本 |
+
+### 主要来源
+
+- Alyashmac Classic Red/White：https://www.noon.com/saudi-en/classic-shemagh-red-white/N39513710V/p/
+- Alyashmac Cotton Red/White：https://www.noon.com/saudi-en/cotton-shemagh-red-white/N25968152V/p/
+- Alyashmac Formal Printed：https://www.noon.com/saudi-en/formal-printed-shemagh-red-white/N25753452V/p/
+- Alyashmac White Ghatra：https://www.noon.com/saudi-en/classic-style-cotton-ghatra-white/N20416141V/p/
+- Lebbson White Ghutra：https://www.noon.com/saudi-en/lebbson-premium-white-cotton-ghutra/Z00537F35D9B333B9767EZ/p/
+- OARGZAM：https://www.noon.com/saudi-en/men-s-oargzam-red-shemagh-or508-r/ZE492A4BE4090B678A919Z/p/
+- LUIS FIGO：https://www.noon.com/saudi-en/luis-figo-casual-shemagh-red-and-white-excellent-material/ZCAE04FADDB33488B07ABZ/p/
+- Generic Ravina：https://www.noon.com/saudi-en/ravina-red-shemagh-2026-100-cotton/ZD0D6FE46D62DAB14E7A8Z/p/
+- Men's Keffiyeh 分类页（Albassam、ROYALIST、Molteno等）：https://www.noon.com/saudi-en/keffiyeh/
+
+### 本轮结论与后续动作
+
+1. 红白 Shemagh 可见价格锚点主要落在 SAR 95–149 的普通/中档样本；高端品牌款可明显高于此区间，但不同材质、品牌和包装不可直接比较。
+2. 白色 Ghutra 本轮可见样本约 SAR 89–99；需要补足更高规格/高克重样本，并确认实际包装与 FBN 费用。
+3. 当前适合继续做低、中、高三档售价敏感性测试的临时价格为 SAR 99、120、149；SAR 179+ 作为品牌溢价情景，不预先设为目标价。
+4. 本轮没有可见销量、转化率或广告数据；不根据评分/评价数推算销量，也不把排名当销量。
+5. 需通过 Seller Lab 或实际购物车再次核验当前价格、可售尺码、卖家、FBN/Global Shipping标识、运费和退货条款；并补录商品图片、材质/成分、GSM、包装尺寸重量。
