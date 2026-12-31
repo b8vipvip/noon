@@ -6309,10 +6309,22 @@ def reconcile_noon_fbn_inventory_report_catalog(
         "identifier_conflict": 0, "ambiguous_local_sku": 0,
         "ambiguous_local_pbarcode": 0, "unmapped": 0,
     }
-    unique_noon_skus: dict[str, dict[str, Any]] = {}
+    # The parser guarantees non-empty canonical identifiers are consistent
+    # across all rows for a Noon SKU. Resolve the complete identity once per
+    # SKU, including values supplied by another warehouse/inventory row.
+    # Leave the parsed source rows unchanged for raw preview and audit.
+    identifiers_by_noon_sku: dict[str, dict[str, str]] = {}
     for item in parsed["rows"]:
-        psku = str(item.get("psku_canonical") or "").strip().casefold()
-        pbarcode = str(item.get("pbarcode_canonical") or "").strip().casefold()
+        identifiers = identifiers_by_noon_sku.setdefault(item["sku"], {})
+        for field in ("psku_canonical", "pbarcode_canonical"):
+            if item.get(field):
+                identifiers.setdefault(field, item[field])
+
+    unique_noon_skus: dict[str, dict[str, Any]] = {}
+    mapping_by_noon_sku: dict[str, tuple[str, Product | None]] = {}
+    for noon_sku, identifiers in identifiers_by_noon_sku.items():
+        psku = identifiers.get("psku_canonical", "").strip().casefold()
+        pbarcode = identifiers.get("pbarcode_canonical", "").strip().casefold()
         psku_matches = by_sku.get(psku, []) if psku else []
         barcode_matches = by_barcode.get(pbarcode, []) if pbarcode else []
         psku_product = psku_matches[0] if len(psku_matches) == 1 else None
@@ -6329,17 +6341,21 @@ def reconcile_noon_fbn_inventory_report_catalog(
             mapping_status, product = "matched_by_pbarcode", barcode_product
         else:
             mapping_status, product = "unmapped", None
-        mapping_counts[mapping_status] += 1
-        noon_sku = item["sku"]
-        unique_noon_skus.setdefault(noon_sku, {
+        mapping_by_noon_sku[noon_sku] = (mapping_status, product)
+        unique_noon_skus[noon_sku] = {
             "noon_sku": noon_sku,
-            "psku_canonical": item.get("psku_canonical"),
-            "pbarcode_canonical": item.get("pbarcode_canonical"),
+            "psku_canonical": identifiers.get("psku_canonical"),
+            "pbarcode_canonical": identifiers.get("pbarcode_canonical"),
             "product_id": product.id if product else None,
             "local_sku": product.sku if product else None,
             "local_product_name": product.name if product else None,
             "mapping_status": mapping_status,
-        })
+        }
+
+    for item in parsed["rows"]:
+        noon_sku = item["sku"]
+        mapping_status, product = mapping_by_noon_sku[noon_sku]
+        mapping_counts[mapping_status] += 1
         group_key = (
             product.id if product else None, item["warehouse_code"],
             item["warehouse_type"], item["inventory_type"],
@@ -6387,23 +6403,9 @@ def reconcile_noon_fbn_inventory_report_catalog(
         }
         report_by_product: dict[int, dict[str, int]] = {}
         for item in parsed["rows"]:
-            psku = str(item.get("psku_canonical") or "").strip().casefold()
-            pbarcode = str(item.get("pbarcode_canonical") or "").strip().casefold()
-            psku_matches = by_sku.get(psku, []) if psku else []
-            barcode_matches = by_barcode.get(pbarcode, []) if pbarcode else []
-            # Snapshot comparison must use the same fail-closed mapping rules
-            # as the catalog summary; ambiguous identifiers are not candidates.
-            if len(psku_matches) > 1 or len(barcode_matches) > 1:
-                continue
-            psku_product = psku_matches[0] if len(psku_matches) == 1 else None
-            barcode_product = barcode_matches[0] if len(barcode_matches) == 1 else None
-            # A valid identifier on one field must not override a contradictory
-            # identifier on the other field. Keep this fail-closed rule identical
-            # to the catalog mapping above, otherwise snapshot deltas can be
-            # falsely reported as reconciled against the wrong local product.
-            if psku_product and barcode_product and psku_product.id != barcode_product.id:
-                continue
-            product = psku_product or barcode_product
+            # Use the same resolved identity as catalog aggregates. This
+            # also excludes every row of a conflicted or ambiguous Noon SKU.
+            _, product = mapping_by_noon_sku[item["sku"]]
             field = report_field_by_type.get(str(item["inventory_type"]).strip().casefold())
             if product is None or field is None:
                 continue
@@ -6482,7 +6484,7 @@ def reconcile_noon_fbn_inventory_report_catalog(
         "aggregates": list(grouped.values())[:1000],
         "sku_mappings_truncated": len(unique_noon_skus) > 500,
         "aggregates_truncated": len(grouped) > 1000,
-        "mapping_rule": "psku_canonical exact-match to local Product.sku; fallback pbarcode_canonical exact-match to local Product.pbarcode; Noon system sku is never treated as local SKU",
+        "mapping_rule": "psku_canonical exact-match to local Product.sku; fallback pbarcode_canonical exact-match to local Product.pbarcode; Noon system sku is never treated as local SKU; stable canonical identifiers resolved across rows of the same Noon SKU before mapping",
     }
 
 
