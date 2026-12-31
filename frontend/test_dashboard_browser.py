@@ -304,6 +304,33 @@ def verify_browser(base, plan_id, playwright):
         expect(export_row.get_by_role("link", name="下载 Noon 报表")).to_have_attribute(
             "href", "https://cdn.example.test/report.csv?signature=opaque"
         )
+        # A rapid double-click must enqueue only one real Noon export request.
+        creation_requests = []
+        dialog_messages = []
+        page.on("dialog", lambda dialog: (dialog_messages.append(dialog.message), dialog.accept()))
+        def create_export_once(route):
+            if route.request.method == "POST":
+                creation_requests.append(route.request.post_data_json)
+                time.sleep(0.25)
+                route.fulfill(status=201, content_type="application/json", body=json.dumps({
+                    "id": 2, "export_code": "EXP-BROWSER-CREATE-001",
+                    "export_category_code": "SALES", "export_status": "REQUESTED",
+                }))
+            else:
+                route.fallback()
+        page.route("**/api/v1/noon/reports/exports", create_export_once)
+        page.locator("#noonReportCategory").select_option("SALES")
+        page.locator("#noonReportParams").fill("{}")
+        create_button = page.locator("#createNoonReport")
+        create_button.click()
+        expect(create_button).to_be_disabled()
+        page.evaluate("document.querySelector('#createNoonReport').click()")
+        expect(page.locator("#noonReportCategoryInfo")).to_contain_text("Noon 已接受导出任务")
+        expect(create_button).to_be_enabled()
+        assert len(creation_requests) == 1, creation_requests
+        assert len(dialog_messages) == 1, dialog_messages
+        page.unroute("**/api/v1/noon/reports/exports", create_export_once)
+
         # Preparing the FBN report parameters is local-only and must not submit an export.
         page.evaluate("""() => {
           noonReportCategoriesCache = [{
