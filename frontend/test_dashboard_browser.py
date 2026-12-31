@@ -186,6 +186,23 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#supplierDirectory")).to_contain_text("Browser fixture lead supplier")
         expect(page.locator("#supplierDirectory")).to_contain_text("LEAD_ONLY")
 
+        # The qualification console must reject incomplete evidence, then save a
+        # complete evidence set through the authenticated API without using prod data.
+        page.locator("#qualificationSupplier").select_option(label="Browser fixture lead supplier · 待尽调")
+        page.locator("#qualificationStatus").select_option("approved")
+        page.locator("#qualificationBusinessRef").fill("test:business-registration")
+        page.locator("#qualificationSave").click()
+        expect(page.locator("#qualificationMessage")).to_contain_text("税务登记/VAT 证明")
+        page.locator("#qualificationTaxRef").fill("test:tax-registration")
+        page.locator("#qualificationQuoteRef").fill("test:formal-quote")
+        page.locator("#qualificationSampleRef").fill("test:sample-approval")
+        page.locator("#qualificationSpecRef").fill("test:product-spec")
+        page.locator("#qualificationOriginRef").fill("test:origin-evidence")
+        page.locator("#qualificationNotes").fill("Browser fixture evidence verified.")
+        page.locator("#qualificationSave").click()
+        expect(page.locator("#qualificationMessage")).to_contain_text("已通过审核")
+        expect(page.locator("#supplierDirectory")).to_contain_text("已通过审核")
+
         page.locator("#quoteSupplier").select_option(label="Browser fixture supplier")
         page.locator("#quoteProduct").select_option(label="BROWSER-TRACE-SKU · Browser trace fixture")
         page.locator("#quoteNumber").fill("Q-BROWSER-CNY")
