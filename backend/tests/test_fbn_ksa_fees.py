@@ -92,7 +92,7 @@ def test_small_envelope_uses_its_packaging_allowance_and_fixed_outbound_fee():
 
 def test_dimensions_outside_selected_tier_are_rejected():
     with pytest.raises(ValueError, match="包装尺寸超过所选尺寸等级限制"):
-        base(size_tier="standard_envelope")
+        base(size_tier="standard_envelope", width_cm="25")
 
 
 def test_oversize_parcel_packaging_allowance_is_applied():
