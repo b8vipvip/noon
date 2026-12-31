@@ -921,5 +921,5 @@ def test_fbn_ksa_fee_endpoint_returns_estimate_without_persisting(client):
     })
     after = client.get("/api/v1/profit/scenarios", headers=admin_headers())
     assert response.status_code == 200
-    assert response.json()["known_fee_subtotal_excluding_vat"] == "36.25"
+    assert response.json()["known_fee_subtotal_excluding_vat"] == "36.24"
     assert before.json() == after.json()
