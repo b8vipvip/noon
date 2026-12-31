@@ -835,7 +835,7 @@ from app.fbn_ksa_fees import KsaFbnFeeInput, calculate_ksa_fbn_fees
 
 def test_fbn_ksa_fee_endpoint_requires_admin(client):
     response = client.post("/api/v1/profit/fbn-ksa-fees/calculate", json={
-        "asp_sar": "100", "size_tier": "standard_parcel", "shipping_weight_kg": "0.25",
+        "asp_sar": "100", "size_tier": "standard_parcel", "product_physical_weight_kg": "0.18",
         "length_cm": "30", "width_cm": "20", "height_cm": "2",
     })
     assert response.status_code == 401
@@ -844,10 +844,11 @@ def test_fbn_ksa_fee_endpoint_requires_admin(client):
 def test_fbn_ksa_fee_endpoint_returns_estimate_without_persisting(client):
     before = client.get("/api/v1/profit/scenarios", headers=admin_headers())
     response = client.post("/api/v1/profit/fbn-ksa-fees/calculate", headers=admin_headers(), json={
-        "asp_sar": "100", "size_tier": "standard_parcel", "shipping_weight_kg": "0.25",
+        "asp_sar": "100", "size_tier": "standard_parcel", "product_physical_weight_kg": "0.18",
         "length_cm": "30", "width_cm": "20", "height_cm": "2",
     })
     after = client.get("/api/v1/profit/scenarios", headers=admin_headers())
     assert response.status_code == 200
-    assert response.json()["known_fee_subtotal_excluding_vat"] == "36.32"
+    assert response.json()["classification"]["shipping_weight_kg"] == "0.30"
+    assert response.json()["known_fee_subtotal_excluding_vat"] == "36.62"
     assert before.json() == after.json()
