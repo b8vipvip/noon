@@ -605,8 +605,6 @@ def test_fbn_staged_report_preview_is_paginated_and_read_only(client, monkeypatc
 
 def test_fbn_staged_report_preview_rejects_tampered_source(client, monkeypatch, tmp_path):
     from app import main
-    from app.models import FbnInventoryReportStage
-    from sqlalchemy import select
 
     content = (
         "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
@@ -624,17 +622,9 @@ def test_fbn_staged_report_preview_rejects_tampered_source(client, monkeypatch, 
     )
     assert staged.status_code == 201
     report_ref = staged.json()["report_ref"]
-
-    from app.db import SessionLocal
-    db = SessionLocal()
-    try:
-        record = db.scalar(select(FbnInventoryReportStage).where(
-            FbnInventoryReportStage.report_ref == report_ref
-        ))
-        source_path = Path(record.source_path)
-        source_path.write_bytes(content + b"#tampered\\n")
-    finally:
-        db.close()
+    digest = hashlib.sha256(content).hexdigest()
+    source_path = tmp_path / "fbn-inventory-report-staging" / f"{digest}.csv"
+    source_path.write_bytes(content + b"#tampered\\n")
 
     response = client.get(
         f"/api/v1/noon/reports/fbn-inventory/stages/{report_ref}/preview",
