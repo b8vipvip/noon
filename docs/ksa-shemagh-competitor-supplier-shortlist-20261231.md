@@ -18,7 +18,7 @@
 | 5 | Dilbaro Modern Shemagh in Pomegranate Red | 159 | 4.8 / 5 | 红色现代款；尺码 55/58/60；页面显示低库存 | https://www.noon.com/saudi-en/dilbaro-modern-shemagh-in-pomegranate-red/Z930CE11C927C04A0BDB9Z/p/ |
 | 6 | Braes Al Bassam Breeze Shemagh | 229 | 品牌评分 4.4 | 页面文案称 100% natural cotton；尺码 55/58/60 | https://www.noon.com/saudi-en/al-bassam-breeze-shemagh/Z0B57303111B279B4F3D1Z/p/ |
 | 7 | Generic Classic Casual Red Shemagh H53 | 99 | 4.1 / 18 | 页面标注 Cotton Blend；尺码 58/60 | https://www.noon.com/saudi-en/classic-casual-men-s-red-shemagh-premium-cotton-blend-material-h53/Z917BD2AB938F729D4ACAZ/p/ |
-| 8 | ROYALIST Special Royal Shemagh | 179 | 4.1 / 19 | 类目列表可见 100% natural cotton 文案 | https://www.noon.com/saudi-en/ |
+| 8 | Malaky Khas Shemagh Classic | 190 | 3.0 / 3 | 经典款；页面显示尺码 55/58/60 | https://www.noon.com/saudi-en/malaky-khas-shemagh-classic/ZCDC2BEA995012023515EZ/p/ |
 | 9 | ELTON Red and White Saudi Shemagh | 275 | 搜索页未显示评分/评论 | 红白传统格纹；页面描述 cotton | https://www.noon.com/saudi-en/elton-red-and-white-saudi-shemagh-traditional-arabic-ghutra-with-classic-pattern/ZB1AF5851088A396C1E6FZ/p/ |
 | 10 | phoneme Active Man Formal White Shemagh | 159 | 品牌评分 3.7 | 白色；尺码 55/58/60 | https://www.noon.com/saudi-en/active-man-formal-white-shemagh/ZC7062A89DFAD1E2418DEZ/p/ |
 
