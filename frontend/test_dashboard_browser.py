@@ -319,6 +319,10 @@ def verify_browser(base, plan_id, playwright):
             else:
                 route.fallback()
         page.route("**/api/v1/noon/reports/exports", create_export_once)
+        page.evaluate("""() => {
+          noonReportCategoriesCache = [{export_category_code: "SALES", params: {fields: {}}}];
+          renderNoonReportCategories();
+        }""")
         page.locator("#noonReportCategory").select_option("SALES")
         page.locator("#noonReportParams").fill("{}")
         create_button = page.locator("#createNoonReport")
