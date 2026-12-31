@@ -6395,8 +6395,12 @@ def reconcile_noon_fbn_inventory_report_catalog(
             # as the catalog summary; ambiguous identifiers are not candidates.
             if len(psku_matches) > 1 or len(barcode_matches) > 1:
                 continue
-            psku_product = psku_matches[0] if psku_matches else None
-            barcode_product = barcode_matches[0] if barcode_matches else None
+            psku_product = psku_matches[0] if len(psku_matches) == 1 else None
+            barcode_product = barcode_matches[0] if len(barcode_matches) == 1 else None
+            # A valid identifier on one field must not override a contradictory
+            # identifier on the other field. Keep this fail-closed rule identical
+            # to the catalog mapping above, otherwise snapshot deltas can be
+            # falsely reported as reconciled against the wrong local product.
             if psku_product and barcode_product and psku_product.id != barcode_product.id:
                 continue
             product = psku_product or barcode_product
