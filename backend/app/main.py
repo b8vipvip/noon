@@ -6235,20 +6235,36 @@ def reconcile_noon_fbn_inventory_report_catalog(
         raise HTTPException(status_code=409, detail=f"暂存文件重新校验失败：{exc}") from None
 
     products = db.scalars(select(Product)).all()
-    by_sku = {str(p.sku).strip().casefold(): p for p in products if p.sku}
-    by_barcode = {str(p.pbarcode).strip().casefold(): p for p in products if p.pbarcode}
+    # Product.sku and pbarcode are unique with database-native, case-sensitive
+    # comparison. Noon identifiers are reconciled case-insensitively, so a
+    # case-fold collision in the local catalog must never be resolved by
+    # whichever row happened to be returned last by the database.
+    by_sku: dict[str, list[Product]] = {}
+    by_barcode: dict[str, list[Product]] = {}
+    for product in products:
+        if product.sku:
+            by_sku.setdefault(str(product.sku).strip().casefold(), []).append(product)
+        if product.pbarcode:
+            by_barcode.setdefault(str(product.pbarcode).strip().casefold(), []).append(product)
     grouped: dict[tuple[Any, ...], dict[str, Any]] = {}
     mapping_counts = {
         "matched_by_psku": 0, "matched_by_pbarcode": 0,
-        "identifier_conflict": 0, "unmapped": 0,
+        "identifier_conflict": 0, "ambiguous_local_sku": 0,
+        "ambiguous_local_pbarcode": 0, "unmapped": 0,
     }
     unique_noon_skus: dict[str, dict[str, Any]] = {}
     for item in parsed["rows"]:
         psku = str(item.get("psku_canonical") or "").strip().casefold()
         pbarcode = str(item.get("pbarcode_canonical") or "").strip().casefold()
-        psku_product = by_sku.get(psku) if psku else None
-        barcode_product = by_barcode.get(pbarcode) if pbarcode else None
-        if psku_product and barcode_product and psku_product.id != barcode_product.id:
+        psku_matches = by_sku.get(psku, []) if psku else []
+        barcode_matches = by_barcode.get(pbarcode, []) if pbarcode else []
+        psku_product = psku_matches[0] if len(psku_matches) == 1 else None
+        barcode_product = barcode_matches[0] if len(barcode_matches) == 1 else None
+        if len(psku_matches) > 1:
+            mapping_status, product = "ambiguous_local_sku", None
+        elif len(barcode_matches) > 1:
+            mapping_status, product = "ambiguous_local_pbarcode", None
+        elif psku_product and barcode_product and psku_product.id != barcode_product.id:
             mapping_status, product = "identifier_conflict", None
         elif psku_product:
             mapping_status, product = "matched_by_psku", psku_product
