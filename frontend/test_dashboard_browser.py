@@ -180,7 +180,7 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-CNY")
         expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-USD")
         expect(page.locator("#quoteComparison")).to_contain_text("Different currencies are deliberately not converted")
-        # FBN preflight uses only Noon read endpoints and clearly blocks guessing a warehouse when none is visible.
+        # FBN readiness must not infer failure from an empty FBP/FBPI partner-warehouse directory.
         page.route("**/api/v1/noon/test-connection", lambda route: route.fulfill(
             status=200, content_type="application/json",
             body='{"authenticated":true,"identity_verified":true,"project_code":"FIXTURE"}'
@@ -195,8 +195,10 @@ def verify_browser(base, plan_id, playwright):
         ))
         page.locator("#noonFbnPreflight").click()
         expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("API 身份认证成功")
-        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("0 个可见仓库")
-        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("不要创建 ASN")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("Partner 仓库目录当前返回 0 条")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("不影响 FBN 仓库判断")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("FBN 使用 Noon 履约仓")
+        expect(page.locator("#noonFbnPreflightMsg")).not_to_contain_text("KSA FBN 仓库授权尚未确认")
         expect(page.locator("#noonFbnPreflight")).to_be_enabled()
         page.unroute_all()
         page.route("**/*", lambda route: route.continue_()
