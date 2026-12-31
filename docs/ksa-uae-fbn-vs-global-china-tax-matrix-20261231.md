@@ -65,7 +65,7 @@ Noon 的 Global China 指南称，中国卖家可向 KSA/UAE 消费者销售，�
 
 | 事项 | 当前状态 | 放行要求 |
 |---|---|---|
-| KSA FBN 税务责任 | <span>未获 Noon 针对当前 Seller ID 的书面答复</span> | 取得 IOR / import VAT / local VAT / invoice / tax representative 书面责任矩阵 |
+| KSA FBN 税务责任 | 未获 Noon 针对当前 Seller ID 的书面答复 | 取得 IOR / import VAT / local VAT / invoice / tax representative 书面责任矩阵 |
 | UAE FBN 税务责任 | 未核实 | UAE FTA 规则 + Noon 合同 + 实际交易结构复核 |
 | Global China 资格 | 公开指南存在，当前 Seller Lab 资格未核实 | Seller Lab 显示项目、Invoicing Profile 和合同状态均完成 |
 | 供应商样品 | 未收到 | 实物样品通过材质、尺寸、缩水、色牢度和包装验收 |
