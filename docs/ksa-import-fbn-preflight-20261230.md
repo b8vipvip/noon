@@ -250,3 +250,24 @@ https://saber.sa/Assets/Home/Circular_Supplier_Name_and_CR_on_Product.pdf
 2. 如果 Global China 模式下由 Noon 或第三方担任进口商/供应商，必须先向 Noon 确认纺织品外包装应显示哪个供应商名称及 CR；不得自行把中国卖家或 Noon 的 CR 印在产品上。
 3. 样品和量产包装稿必须经 SABER 合规机构/沙特进口责任方确认后再印刷。
 4. 纤维成分、尺寸/重量、原产国、护理标签应在供应商报价和样品验收阶段收集，不能等到发货时补做。
+
+
+## 16. 生产 Noon Warehouse API 再核验（2026-12-31）
+
+通过已部署 Noon Ops 管理 API 对当前生产 Service Account 执行只读查询：
+
+| 查询 | HTTP | 返回 warehouses | 分页 |
+|---|---:|---:|---|
+| 不带过滤条件 | 200 | 0 | pages=1, has_more=false |
+| fulfillment_system_code=FBN | 200 | 0 | pages=1, has_more=false |
+
+这再次确认：当前生产 API 凭据在 Warehouse List 端点没有返回仓库记录。它不能单独证明 Seller Lab UI 不存在 KSA 仓库，也不能断言卖家账号完全没有 FBN 权限；仍需 Noon Support / Seller Lab 对 Seller ID、Project Code、Service Account 权限和市场仓库可见性进行书面确认。
+
+### 决策
+
+- [x] 2026-12-31 生产只读复核：两种查询均 HTTP 200、0 仓库、无下一页。
+- [ ] 获取 Noon 对当前 Seller ID / Service Account 的 KSA FBN 仓库权限和项目配置的书面答复。
+- [ ] 在 Seller Lab 页面确认 KSA 仓库、可用容量、ASN 权限及预约入口。
+- [ ] 在以上证据齐备前，不创建/封存/预约 ASN，不向 FBN 发货，不写入 Noon 库存。
+
+查询为只读操作，没有创建 ASN、Offer、价格、库存或其他 Noon 业务数据。
