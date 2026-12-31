@@ -467,6 +467,12 @@ class SupplierQualificationUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class SupplierLeadUpdate(BaseModel):
+    country: str | None = Field(default=None, min_length=2, max_length=80)
+    website: str | None = Field(default=None, max_length=300)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 class SupplierQuoteCreate(BaseModel):
     quote_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     supplier_id: int = Field(gt=0)
@@ -686,6 +692,30 @@ def create_supplier(body: SupplierCreate, db: Session = Depends(get_db)):
 def list_suppliers(limit: int = 100, db: Session = Depends(get_db)):
     rows = db.scalars(select(Supplier).order_by(Supplier.id.desc()).limit(max(1, min(limit, 500)))).all()
     return [supplier_dict(row) for row in rows]
+
+
+@app.patch("/api/v1/suppliers/{supplier_id}", dependencies=[Depends(require_admin)])
+def update_supplier_lead(supplier_id: int, body: SupplierLeadUpdate, db: Session = Depends(get_db)):
+    supplier = db.get(Supplier, supplier_id)
+    if supplier is None:
+        raise HTTPException(status_code=404, detail="供应商不存在")
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=422, detail="至少提供一个需要更新的供应商线索字段")
+    before = {}
+    after = {}
+    for key, value in changes.items():
+        normalized = value.strip() if isinstance(value, str) else value
+        if key in {"website", "notes"} and normalized == "":
+            normalized = None
+        before[key] = getattr(supplier, key)
+        setattr(supplier, key, normalized)
+        after[key] = normalized
+    audit(db, None, "supplier.lead.updated", json.dumps(before, ensure_ascii=False),
+          json.dumps(after, ensure_ascii=False), {"supplier_id": supplier.id, "changed_fields": sorted(changes)})
+    db.commit()
+    db.refresh(supplier)
+    return supplier_dict(supplier)
 
 
 @app.post("/api/v1/suppliers/{supplier_id}/qualification", dependencies=[Depends(require_admin)])
