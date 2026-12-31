@@ -312,6 +312,9 @@ def verify_browser(base, plan_id, playwright):
           }];
           renderNoonReportCategories();
         }""")
+        # Explicit fixture date avoids depending on the CI runner calendar day.
+        page.locator("#fbnReportCloseDate").fill("2026-12-29")
+        page.locator("#fbnReportCountry").select_option("sa")
         page.locator("#prepareFbnInventoryExport").click()
         expect(page.locator("#noonReportCategory")).to_have_value("fbn_inventory_fbninventorydetailreport")
         assert json.loads(page.locator("#noonReportParams").input_value()) == {"close_date": "2026-12-29", "country": "sa"}
