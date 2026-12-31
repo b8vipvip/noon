@@ -28,6 +28,7 @@ def seed(request):
         "pbarcode": "BROWSER-TRACE-BAR", "length_cm": 20, "width_cm": 20,
         "height_cm": 2, "weight_kg": 0.18,
     })
+    post("products", {"sku": "BROWSER-ALTERNATE-SKU", "name": "Alternate browser fixture"})
     post("fbn/warehouse-snapshots", {
         "snapshot_ref": "BROWSER-FBN-SNAPSHOT", "country": "sa",
         "as_of": "2026-12-29T10:00:00Z", "source_ref": "browser fixture snapshot",
@@ -92,6 +93,10 @@ def verify_browser(base, plan_id, playwright):
         # Global China Directship has a separate net-payout calculator and must not
         # reuse FBN VAT/referral/storage assumptions.
         expect(page.locator("#globalChinaWorkbench")).to_contain_text("Noon Global China Directship")
+        page.locator("#globalChinaCalculate").click()
+        expect(page.locator("#globalChinaResult")).to_contain_text("请先选择")
+        expect(page.locator("#globalChinaSku option[value=BROWSER-TRACE-SKU]")).to_have_count(1)
+        page.locator("#globalChinaSku").select_option("BROWSER-TRACE-SKU")
         page.locator("#globalChinaProductCost").fill("28")
         page.locator("#globalChinaTargetProfit").fill("20")
         page.locator("#globalChinaDomesticShipping").fill("3")
@@ -104,6 +109,42 @@ def verify_browser(base, plan_id, playwright):
         page.locator("#globalChinaCalculate").click()
         expect(page.locator("#globalChinaResult")).to_contain_text("USD 7.36")
         expect(page.locator("#globalChinaResult")).to_contain_text("计费重量 0.30kg")
+        expect(page.locator("#globalChinaResult")).to_contain_text("BROWSER-TRACE-SKU")
+        page.locator("#globalChinaTargetProfit").fill("21")
+        expect(page.locator("#globalChinaResult")).not_to_contain_text("USD 7.36")
+        expect(page.locator("#globalChinaResult")).to_contain_text("重新计算")
+        page.locator("#globalChinaCalculate").click()
+        expect(page.locator("#globalChinaResult")).to_contain_text("USD 7.50")
+        # A delayed response for a previous assumption must never overwrite the new state.
+        page.evaluate("""() => {
+          window.__transferOriginalFetch = window.fetch.bind(window);
+          window.fetch = (url, options) => String(url).includes("/global-china-transfer-price/calculate")
+            ? new Promise(resolve => {
+                window.__transferPayload = JSON.parse(options.body);
+                window.__transferResolve = resolve;
+              })
+            : window.__transferOriginalFetch(url, options);
+        }""")
+        page.locator("#globalChinaCalculate").click()
+        expect(page.locator("#globalChinaCalculate")).to_be_disabled()
+        assert page.evaluate("window.__transferPayload.product_cost_cny") == "28"
+        assert page.evaluate("window.__transferPayload.cny_per_usd") == "7.2"
+        page.locator("#globalChinaSku").select_option("BROWSER-ALTERNATE-SKU")
+        expect(page.locator("#globalChinaProductCost")).to_have_value("")
+        expect(page.locator("#globalChinaWeight")).to_have_value("")
+        expect(page.locator("#globalChinaFx")).to_have_value("7.2")
+        expect(page.locator("#globalChinaResult")).to_contain_text("SKU 已变更")
+        expect(page.locator("#globalChinaCalculate")).to_be_enabled()
+        page.evaluate("""async () => {
+          window.__transferResolve(new Response(JSON.stringify({sku:"BROWSER-TRACE-SKU"}), {
+            status: 200, headers: {"Content-Type":"application/json"}
+          }));
+          await new Promise(resolve => setTimeout(resolve, 0));
+          window.fetch = window.__transferOriginalFetch;
+        }""")
+        expect(page.locator("#globalChinaResult")).to_contain_text("SKU 已变更")
+        page.locator("#globalChinaCalculate").click()
+        expect(page.locator("#globalChinaResult")).to_contain_text("有效的商品成本")
         # Supplier leads can be recorded with provenance notes, and formal quotes
         # are compared only within the same currency.
         expect(page.locator("#supplierDirectory")).to_contain_text("Browser fixture supplier")
