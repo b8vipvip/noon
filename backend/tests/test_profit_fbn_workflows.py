@@ -1326,10 +1326,25 @@ def test_supplier_quote_profit_preview_uses_explicit_fx_and_market_assumptions(c
     assert data["currency"] == "SAR"
     assert data["purchase_cost_from_quote"]["converted_unit_cost"] == "15.6000"
     assert data["purchase_cost_from_quote"]["quote_currency"] == "CNY"
-    assert data["estimated_total_cost"] == "45.45"
+    assert data["estimated_referral_fee"] == "26.73"
+    assert data["estimated_total_cost"] == "57.33"
     assert "not a live FX quote" in data["assumptions"][-1]
     assert "CALCULATION_ONLY" in preview.json()["workflow_boundary"]
 
+
+
+
+@pytest.mark.parametrize(("country", "currency"), [("sa", "SAR"), ("ae", "AED")])
+def test_profit_calculator_defaults_apparel_referral_to_current_noon_rate(client, country, currency):
+    response = client.post("/api/v1/profit/calculate", headers=headers(), json={
+        "name": "Apparel default fee check", "sku": "SHEMAGH-DEFAULT-FEE",
+        "country": country, "selling_price": "99", "purchase_cost": "20"
+    })
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["currency"] == currency
+    assert result["estimated_referral_fee"] == "26.73"
+    assert result["estimated_total_cost"] == "46.73"
 
 def test_supplier_quote_profit_preview_rejects_withdrawn_quotes_and_invalid_fx(client):
     product = make_product(client, "QUOTE-PROFIT-GUARD")
