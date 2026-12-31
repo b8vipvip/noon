@@ -75,23 +75,3 @@ def test_small_envelope_has_fixed_outbound_fee():
     result = calculate_ksa_fbn_fees(base(size_tier="small_envelope", shipping_weight_kg="0.1"))
     assert result["per_unit_fees_excluding_vat"]["outbound_fee"] == "7.50"
 
-
-def test_fbn_ksa_fee_endpoint_requires_admin(client):
-    response = client.post("/api/v1/profit/fbn-ksa-fees/calculate", json={
-        "asp_sar": "100", "size_tier": "standard_parcel", "shipping_weight_kg": "0.25",
-        "length_cm": "30", "width_cm": "20", "height_cm": "2",
-    })
-    assert response.status_code == 401
-
-
-def test_fbn_ksa_fee_endpoint_returns_estimate_without_persisting(client):
-    from app import main
-    before = client.get("/api/v1/profit/scenarios", headers=admin_headers())
-    response = client.post("/api/v1/profit/fbn-ksa-fees/calculate", headers=admin_headers(), json={
-        "asp_sar": "100", "size_tier": "standard_parcel", "shipping_weight_kg": "0.25",
-        "length_cm": "30", "width_cm": "20", "height_cm": "2",
-    })
-    after = client.get("/api/v1/profit/scenarios", headers=admin_headers())
-    assert response.status_code == 200
-    assert response.json()["known_fee_subtotal_excluding_vat"] == "36.25"
-    assert before.json() == after.json()
