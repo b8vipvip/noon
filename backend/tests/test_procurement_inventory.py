@@ -40,12 +40,12 @@ def approve_supplier(client, supplier_id):
     response = client.post(f"/api/v1/suppliers/{supplier_id}/qualification", headers=auth(), json={
         "qualification_status": "approved",
         "evidence": {
-            "business_registration_ref": "test:business-registration",
-            "vat_or_tax_registration_ref": "test:tax-registration",
-            "formal_quote_ref": "test:formal-quote",
-            "sample_approval_ref": "test:sample-approval",
-            "product_spec_ref": "test:product-spec",
-            "origin_evidence_ref": "test:origin-evidence"
+            "business_registration_ref": "DOC:business-registration",
+            "vat_or_tax_registration_ref": "DOC:tax-registration",
+            "formal_quote_ref": "DOC:formal-quote",
+            "sample_approval_ref": "DOC:sample-approval",
+            "product_spec_ref": "DOC:product-spec",
+            "origin_evidence_ref": "DOC:origin-evidence"
         }
     })
     assert response.status_code == 200, response.text
@@ -59,12 +59,12 @@ def setup_catalog(client):
     qualification = client.post(f"/api/v1/suppliers/{supplier.json()['id']}/qualification", headers=auth(), json={
         "qualification_status": "approved",
         "evidence": {
-            "business_registration_ref": "test:business-registration",
-            "vat_or_tax_registration_ref": "test:tax-registration",
-            "formal_quote_ref": "test:formal-quote",
-            "sample_approval_ref": "test:sample-approval",
-            "product_spec_ref": "test:product-spec",
-            "origin_evidence_ref": "test:origin-evidence"
+            "business_registration_ref": "DOC:business-registration",
+            "vat_or_tax_registration_ref": "DOC:tax-registration",
+            "formal_quote_ref": "DOC:formal-quote",
+            "sample_approval_ref": "DOC:sample-approval",
+            "product_spec_ref": "DOC:product-spec",
+            "origin_evidence_ref": "DOC:origin-evidence"
         }
     })
     assert qualification.status_code == 200, qualification.text
@@ -107,6 +107,27 @@ def test_unqualified_supplier_cannot_approve_purchase_order_and_requires_evidenc
         "evidence": {"business_registration_ref": "doc:business"}
     })
     assert incomplete.status_code == 422
+
+    # Non-empty free text and malformed URLs must not satisfy the evidence gate.
+    fake_evidence = {
+        "business_registration_ref": "looks good",
+        "vat_or_tax_registration_ref": "https://",
+        "formal_quote_ref": "unknown",
+        "sample_approval_ref": "to be provided",
+        "product_spec_ref": "https://example.com/spec",
+        "origin_evidence_ref": "DOC:origin-evidence",
+    }
+    invalid = client.post(f"/api/v1/suppliers/{lead_id}/qualification", headers=auth(), json={
+        "qualification_status": "approved", "evidence": fake_evidence
+    })
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"]["invalid_evidence"] == [
+        "营业主体登记证明", "税务登记/VAT 证明"
+    ]
+    assert invalid.json()["detail"]["missing_evidence"] == [
+        "正式报价文件", "样品验收记录"
+    ]
+
     evidence = {
         "business_registration_ref": "doc:business",
         "vat_or_tax_registration_ref": "doc:tax",
