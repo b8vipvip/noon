@@ -277,18 +277,28 @@ def upsert_content_product(payload: dict) -> dict:
         ) from exc
 
     mandatory = []
+    schema_by_code = {}
     for attribute in category_schema["attributes"]:
         if not isinstance(attribute, dict):
             raise NoonApiError("PRE_SUBMISSION_CHECK_FAILED", "Noon 类目属性格式无效，未提交商品创建请求")
+        code = attribute.get("attribute_code")
+        if not isinstance(code, str) or not code.strip():
+            raise NoonApiError("PRE_SUBMISSION_CHECK_FAILED", "Noon 类目属性缺少 attribute_code，未提交商品创建请求")
+        code = code.strip()
+        if code in schema_by_code:
+            raise NoonApiError("PRE_SUBMISSION_CHECK_FAILED", "Noon 类目属性包含重复 attribute_code，未提交商品创建请求")
+        schema_by_code[code] = attribute
         required = attribute.get("is_mandatory") is True or str(
             attribute.get("is_mandatory", "")
         ).strip().lower() in {"true", "1", "yes"}
-        if not required:
-            continue
-        code = attribute.get("attribute_code")
-        if not isinstance(code, str) or not code.strip():
-            raise NoonApiError("PRE_SUBMISSION_CHECK_FAILED", "Noon 必填类目属性缺少 attribute_code，未提交商品创建请求")
-        mandatory.append(code.strip())
+        if required:
+            mandatory.append(code)
+    unknown_attributes = sorted(set(attributes) - set(schema_by_code))
+    if unknown_attributes:
+        raise NoonApiError(
+            "INVALID_PRODUCT",
+            "商品资料包含不属于当前 Noon 官方类目的属性：" + ", ".join(unknown_attributes)
+        )
 
     def has_value(value):
         if value is None:
@@ -345,14 +355,22 @@ def upsert_content_product(payload: dict) -> dict:
     # SELECT attributes must use Noon-owned option codes. A non-empty value
     # alone is not sufficient: silently accepting a display label or a stale
     # code would submit a product that Noon cannot validate.
-    for attribute in category_schema["attributes"]:
-        code = attribute.get("attribute_code")
-        if attribute.get("attribute_type") != "ATTRIBUTE_TYPE_SELECT" or not isinstance(code, str):
-            continue
-        allowed = attribute.get("attribute_options")
-        if not isinstance(allowed, list) or not allowed:
+    for code, attribute in schema_by_code.items():
+        if attribute.get("attribute_type") != "ATTRIBUTE_TYPE_SELECT":
             continue
         submitted = list(iter_attribute_values(attributes.get(code)))
+        if not submitted:
+            continue
+        allowed = attribute.get("attribute_options")
+        if (
+            not isinstance(allowed, list) or not allowed
+            or any(not isinstance(value, str) or not value.strip() for value in allowed)
+            or len(allowed) != len(set(allowed))
+        ):
+            raise NoonApiError(
+                "PRE_SUBMISSION_CHECK_FAILED",
+                f"Noon 类目属性 {code} 的官方选项列表缺失或无效，未提交商品创建请求"
+            )
         invalid = [value for value in submitted if not isinstance(value, str) or value not in allowed]
         if invalid:
             raise NoonApiError(
