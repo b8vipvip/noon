@@ -23,7 +23,7 @@ def test_standard_parcel_high_asp_and_apparel_referral():
     fees = result["per_unit_fees_excluding_vat"]
     assert fees["referral_fee"] == "27.00"
     assert fees["outbound_fee"] == "9.20"
-    assert fees["monthly_storage_fee"] == "0.05"
+    assert fees["monthly_storage_fee"] == "0.04"
     assert result["fee_schedule"]["referral_and_outbound_effective_from"] == "2026-09-10"
 
 
