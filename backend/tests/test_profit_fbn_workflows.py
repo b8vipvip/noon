@@ -4301,8 +4301,8 @@ def test_fbn_inventory_report_reconciliation_rejects_casefold_ambiguous_local_sk
     assert second.status_code == 201, second.text
 
     payload = (
-        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\\n"
-        "2026-12-29,NOON-CASEFOLD-1,CaseFold-Recon-001,,JED1,sa,fbn,Saleable live,7\\n"
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-CASEFOLD-1,CaseFold-Recon-001,,JED1,sa,fbn,Saleable live,7\n"
     ).encode()
     staged = client.post(
         "/api/v1/noon/reports/fbn-inventory/stage",
@@ -4322,6 +4322,44 @@ def test_fbn_inventory_report_reconciliation_rejects_casefold_ambiguous_local_sk
     assert mapping["mapping_status"] == "ambiguous_local_sku"
     assert mapping["product_id"] is None
     assert mapping["local_sku"] is None
+    assert result["inventory_mutated"] is False
+
+
+def test_fbn_inventory_report_reconciliation_rejects_casefold_ambiguous_local_pbarcode(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    first = client.post("/api/v1/products", headers=headers(), json={
+        "sku": "BARCODE-CASE-001", "name": "First barcode collision",
+        "pbarcode": "RG-BARCODE-CASE-001",
+    })
+    second = client.post("/api/v1/products", headers=headers(), json={
+        "sku": "BARCODE-CASE-002", "name": "Second barcode collision",
+        "pbarcode": "rg-barcode-case-001",
+    })
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+
+    payload = (
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\\n"
+        "2026-12-29,NOON-BARCODE-CASE-1,,RG-BARCODE-CASE-001,JED1,sa,fbn,Saleable live,7\\n"
+    ).encode()
+    staged = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        params={"country": "sa", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("barcode-casefold.csv", payload, "text/csv")},
+    )
+    assert staged.status_code == 201, staged.text
+    response = client.get(
+        f"/api/v1/noon/reports/fbn-inventory/stages/{staged.json()['report_ref']}/reconciliation",
+        headers=headers(),
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["mapping_counts"]["ambiguous_local_pbarcode"] == 1
+    assert result["mapping_counts"]["matched_by_pbarcode"] == 0
+    mapping = result["sku_mappings"][0]
+    assert mapping["mapping_status"] == "ambiguous_local_pbarcode"
+    assert mapping["product_id"] is None
     assert result["inventory_mutated"] is False
 
 
