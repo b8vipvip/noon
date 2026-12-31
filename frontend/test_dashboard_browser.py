@@ -101,6 +101,15 @@ def verify_browser(base, plan_id, playwright):
         page.locator("#loginBtn").click()
         expect(page.locator("#app")).to_be_visible()
         expect(page.locator("#login")).to_be_hidden()
+        # Task pricing analysis defaults VAT by market currency, while preserving
+        # a user-entered override when the market is changed afterwards.
+        page.locator("#taskType").select_option("pricing_analysis")
+        expect(page.locator("#taskVatRate")).to_have_value("15")
+        page.locator("#taskCurrency").select_option("AED")
+        expect(page.locator("#taskVatRate")).to_have_value("5")
+        page.locator("#taskVatRate").fill("7")
+        page.locator("#taskCurrency").select_option("SAR")
+        expect(page.locator("#taskVatRate")).to_have_value("7")
         # Global China Directship has a separate net-payout calculator and must not
         # reuse FBN VAT/referral/storage assumptions.
         expect(page.locator("#globalChinaWorkbench")).to_contain_text("Noon Global China Directship")
