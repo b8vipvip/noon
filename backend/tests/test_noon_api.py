@@ -549,11 +549,11 @@ def test_fbn_staged_report_preview_is_paginated_and_read_only(client, monkeypatc
     content = (
         "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
         "country,warehouse_type,title,brand,family,inventory_type,exdoc_ref,qty,"
-        "volumetric_weight,longest_side,median_side,shortest_side,size_classification\\n"
+        "volumetric_weight,longest_side,median_side,shortest_side,size_classification\n"
         "2026-12-29,123,PB-1,NOON-SKU-1,LOCAL-1,JED1,sa,fbn,Shemagh,Royal Ghutrah,"
-        "Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel\\n"
+        "Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel\n"
         "2026-12-29,124,PB-2,NOON-SKU-2,LOCAL-2,JED1,sa,fbn,Ghutrah,Royal Ghutrah,"
-        "Ghutrah,Reserved,,3,0.6,31,21,3,standard_parcel\\n"
+        "Ghutrah,Reserved,,3,0.6,31,21,3,standard_parcel\n"
     ).encode()
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     staged = client.post(
@@ -609,9 +609,9 @@ def test_fbn_staged_report_preview_rejects_tampered_source(client, monkeypatch, 
     content = (
         "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
         "country,warehouse_type,title,brand,family,inventory_type,exdoc_ref,qty,"
-        "volumetric_weight,longest_side,median_side,shortest_side,size_classification\\n"
+        "volumetric_weight,longest_side,median_side,shortest_side,size_classification\n"
         "2026-12-29,123,PB-1,NOON-SKU-1,LOCAL-1,JED1,sa,fbn,Shemagh,Royal Ghutrah,"
-        "Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel\\n"
+        "Shemagh,Saleable live,,10,0.5,30,20,2,standard_parcel\n"
     ).encode()
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     staged = client.post(
@@ -624,7 +624,7 @@ def test_fbn_staged_report_preview_rejects_tampered_source(client, monkeypatch, 
     report_ref = staged.json()["report_ref"]
     digest = hashlib.sha256(content).hexdigest()
     source_path = tmp_path / "fbn-inventory-report-staging" / f"{digest}.csv"
-    source_path.write_bytes(content + b"#tampered\\n")
+    source_path.write_bytes(content + b"#tampered\n")
 
     response = client.get(
         f"/api/v1/noon/reports/fbn-inventory/stages/{report_ref}/preview",
