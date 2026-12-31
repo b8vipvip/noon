@@ -332,19 +332,19 @@ section[id]{scroll-margin-top:22px}
 <div class="section-head"><div><div class="workflow-kicker">CROSS-BORDER · CHINA ORIGIN</div><h2>Noon Global China Directship</h2><div class="small muted">按专项项目的 USD Transfer Price 公式测算，不套用 FBN 利润公式。</div></div><span class="small muted">KSA / UAE</span></div>
 <div class="notice small">官方公式：商品成本 + 目标利润 + 发往 Noon 深圳/香港集货点的国内运费。USD Transfer Price 是卖家净结算金额，不是消费者零售价。目的国国际运费、关税和 VAT 按专项指南由 Noon 管理；最终以账号获批项目及签署合同为准。此工具只做内部测算，不写入 Noon 价格、库存、Offer 或发货。</div>
 <div class="profit-grid">
-<div><label class="small muted" for="globalChinaSku">候选 SKU</label><select id="globalChinaSku"><option value="SHEMAGH-RW-CAND-001">SHEMAGH-RW-CAND-001 · 红白 Shemagh</option><option value="GHUTRAH-WH-CAND-001">GHUTRAH-WH-CAND-001 · 白色 Ghutra</option></select></div>
-<div><label class="small muted" for="globalChinaProductCost">商品成本（CNY / 件）</label><input id="globalChinaProductCost" type="number" min="0" step="0.01" placeholder="取得正式报价后填写"></div>
-<div><label class="small muted" for="globalChinaTargetProfit">目标利润（CNY / 件）</label><input id="globalChinaTargetProfit" type="number" min="0" step="0.01" placeholder="填写目标利润"></div>
-<div><label class="small muted" for="globalChinaDomesticShipping">送 Noon 国内集货点运费（CNY / 件）</label><input id="globalChinaDomesticShipping" type="number" min="0" step="0.01" placeholder="深圳/香港实际报价"></div>
-<div><label class="small muted" for="globalChinaOtherReserve">其他成本准备金（CNY / 件）</label><input id="globalChinaOtherReserve" type="number" min="0" step="0.01" value="0"></div>
-<div><label class="small muted" for="globalChinaFx">汇率（CNY / USD）</label><input id="globalChinaFx" type="number" min="0.00000001" step="0.0001" placeholder="输入实际结算测算汇率"></div>
-<div><label class="small muted" for="globalChinaWeight">完整包装实重（kg）</label><input id="globalChinaWeight" type="number" min="0.001" max="2" step="0.001" placeholder="样品实测"></div>
-<div><label class="small muted" for="globalChinaLength">包装长（cm）</label><input id="globalChinaLength" type="number" min="0.1" step="0.1" placeholder="样品实测"></div>
-<div><label class="small muted" for="globalChinaWidth">包装宽（cm）</label><input id="globalChinaWidth" type="number" min="0.1" step="0.1" placeholder="样品实测"></div>
-<div><label class="small muted" for="globalChinaHeight">包装高（cm）</label><input id="globalChinaHeight" type="number" min="0.1" step="0.1" placeholder="样品实测"></div>
+<div><label class="small muted" for="globalChinaSku">本地商品 SKU</label><select id="globalChinaSku" required><option value="">正在读取商品主档…</option></select></div>
+<div><label class="small muted" for="globalChinaProductCost">商品成本（CNY / 件）</label><input id="globalChinaProductCost" type="number" min="0" step="0.0001" required placeholder="取得正式报价后填写"></div>
+<div><label class="small muted" for="globalChinaTargetProfit">目标利润（CNY / 件）</label><input id="globalChinaTargetProfit" type="number" min="0" step="0.0001" required placeholder="填写目标利润"></div>
+<div><label class="small muted" for="globalChinaDomesticShipping">送 Noon 国内集货点运费（CNY / 件）</label><input id="globalChinaDomesticShipping" type="number" min="0" step="0.0001" required placeholder="深圳/香港实际报价"></div>
+<div><label class="small muted" for="globalChinaOtherReserve">其他成本准备金（CNY / 件）</label><input id="globalChinaOtherReserve" type="number" min="0" step="0.0001" value="0"></div>
+<div><label class="small muted" for="globalChinaFx">汇率（CNY / USD）</label><input id="globalChinaFx" type="number" min="0.00000001" step="0.00000001" required placeholder="输入实际结算测算汇率"></div>
+<div><label class="small muted" for="globalChinaWeight">完整包装实重（kg）</label><input id="globalChinaWeight" type="number" min="0.001" max="2" step="0.001" required placeholder="样品实测"></div>
+<div><label class="small muted" for="globalChinaLength">包装长（cm）</label><input id="globalChinaLength" type="number" min="0.01" step="0.01" required placeholder="样品实测"></div>
+<div><label class="small muted" for="globalChinaWidth">包装宽（cm）</label><input id="globalChinaWidth" type="number" min="0.01" step="0.01" required placeholder="样品实测"></div>
+<div><label class="small muted" for="globalChinaHeight">包装高（cm）</label><input id="globalChinaHeight" type="number" min="0.01" step="0.01" required placeholder="样品实测"></div>
 </div>
 <div class="row" style="margin-top:12px"><button id="globalChinaCalculate">计算 USD Transfer Price</button></div>
-<div id="globalChinaResult" class="small muted" style="margin-top:12px" aria-live="polite">等待输入正式成本、汇率及完整包装实测数据。当前两个候选 SKU 均未完成规格和报价，不应据此创建价格或库存。</div>
+<div id="globalChinaResult" class="small muted" style="margin-top:12px" aria-live="polite">请先选择本地商品，填写正式成本、汇率及完整包装实测数据。FBN 仍是首选履约路线；本测算不代表直发项目获批。</div>
 </section>
 <section class="card" id="fbnInboundWorkbench">
 <div class="section-head"><h2>FBN 入仓计划与 GRN 跟踪</h2><span class="small muted">本地计划 · Seller Lab 人工 ASN</span></div>
@@ -716,7 +716,7 @@ function renderMiniMetrics(container,items){
     container.append(card);
   }
 }
-async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const supplierDirectory=$("supplierDirectory");supplierDirectory.replaceChildren();if(!suppliers.length){supplierDirectory.textContent="尚无供应商线索；可先将公开候选加入档案，但请在备注中标注 LEAD_ONLY。"}for(const item of suppliers){const row=document.createElement("div");row.className="task";const name=document.createElement("span");name.textContent=item.name+" · "+item.country+" · "+(item.status==="active"?"档案启用（非采购批准）":"档案停用");const details=document.createElement("div");details.className="small muted";details.textContent=[item.website,item.notes].filter(Boolean).join(" · ")||"尚无联系方式或核验备注";row.append(name,details);supplierDirectory.append(row)}const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const quoteSupplier=$("quoteSupplier"),quoteProduct=$("quoteProduct"),oldQuoteSupplier=quoteSupplier.value,oldQuoteProduct=quoteProduct.value;quoteSupplier.replaceChildren(new Option("选择供应商",""));quoteProduct.replaceChildren(new Option("选择商品 SKU",""));for(const item of suppliers)quoteSupplier.add(new Option(item.name,item.id));for(const item of products)quoteProduct.add(new Option(item.sku+" · "+item.name,item.id));if(oldQuoteSupplier)quoteSupplier.value=oldQuoteSupplier;if(oldQuoteProduct)quoteProduct.value=oldQuoteProduct;loadSupplierQuotes();loadListingReadiness();const dimBox=$("productDimensions");
+async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);updateGlobalChinaSkus(products);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const supplierDirectory=$("supplierDirectory");supplierDirectory.replaceChildren();if(!suppliers.length){supplierDirectory.textContent="尚无供应商线索；可先将公开候选加入档案，但请在备注中标注 LEAD_ONLY。"}for(const item of suppliers){const row=document.createElement("div");row.className="task";const name=document.createElement("span");name.textContent=item.name+" · "+item.country+" · "+(item.status==="active"?"档案启用（非采购批准）":"档案停用");const details=document.createElement("div");details.className="small muted";details.textContent=[item.website,item.notes].filter(Boolean).join(" · ")||"尚无联系方式或核验备注";row.append(name,details);supplierDirectory.append(row)}const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const quoteSupplier=$("quoteSupplier"),quoteProduct=$("quoteProduct"),oldQuoteSupplier=quoteSupplier.value,oldQuoteProduct=quoteProduct.value;quoteSupplier.replaceChildren(new Option("选择供应商",""));quoteProduct.replaceChildren(new Option("选择商品 SKU",""));for(const item of suppliers)quoteSupplier.add(new Option(item.name,item.id));for(const item of products)quoteProduct.add(new Option(item.sku+" · "+item.name,item.id));if(oldQuoteSupplier)quoteSupplier.value=oldQuoteSupplier;if(oldQuoteProduct)quoteProduct.value=oldQuoteProduct;loadSupplierQuotes();loadListingReadiness();const dimBox=$("productDimensions");
 const readyCount=products.filter(p=>Boolean(p.pbarcode&&p.length_cm&&p.width_cm&&p.height_cm&&p.weight_kg)).length;
 const readyPercent=products.length?Math.round(readyCount/products.length*100):0;
 renderMiniMetrics($("productReadinessSummary"),[
@@ -1635,38 +1635,73 @@ async function estimateKsaFbnFees(){
   }catch(e){box.textContent="费率估算失败："+e.message}
 }
 $("ksaFbnEstimate").onclick=estimateKsaFbnFees;
+const GLOBAL_CHINA_FIELDS={
+  product_cost_cny:"globalChinaProductCost",
+  target_profit_cny:"globalChinaTargetProfit",
+  domestic_shipping_to_hub_cny:"globalChinaDomesticShipping",
+  other_cost_reserve_cny:"globalChinaOtherReserve",
+  cny_per_usd:"globalChinaFx",
+  actual_weight_kg:"globalChinaWeight",
+  length_cm:"globalChinaLength",
+  width_cm:"globalChinaWidth",
+  height_cm:"globalChinaHeight"
+};
+let globalChinaRevision=0;
+const globalChinaInputIds=Object.values(GLOBAL_CHINA_FIELDS);
+function invalidateGlobalChinaResult(message="测算条件已变更，请重新计算。"){
+  globalChinaRevision++;
+  $("globalChinaResult").textContent=message;
+  $("globalChinaCalculate").disabled=false;
+}
+function resetGlobalChinaSkuInputs(){
+  for(const id of globalChinaInputIds){
+    if(id==="globalChinaFx")continue; // Exchange rate is a shared assumption, not SKU-specific.
+    $(id).value=id==="globalChinaOtherReserve"?"0":"";
+  }
+  invalidateGlobalChinaResult("SKU 已变更，请填写该商品的成本和完整包装实测数据后重新计算。");
+}
+function updateGlobalChinaSkus(products){
+  const select=$("globalChinaSku"),old=select.value;
+  select.replaceChildren(new Option(products.length?"选择本地商品 SKU":"暂无商品，请先登记商品主档",""));
+  for(const p of products)select.add(new Option(p.sku+" · "+p.name,p.sku));
+  if(old&&products.some(p=>p.sku===old))select.value=old;
+  else if(old)resetGlobalChinaSkuInputs();
+}
 async function calculateGlobalChinaTransferPrice(){
-  const box=$("globalChinaResult");
-  const number=(id)=>Number($(id).value);
-  const required=["globalChinaProductCost","globalChinaTargetProfit","globalChinaDomesticShipping","globalChinaFx","globalChinaWeight","globalChinaLength","globalChinaWidth","globalChinaHeight"];
-  if(required.some(id=>$(id).value.trim()==="")){box.textContent="请先填写成本、目标利润、国内运费、汇率及完整包装实测重量/尺寸。";return}
-  const payload={
-    sku:$("globalChinaSku").value,
-    product_cost_cny:number("globalChinaProductCost"),
-    target_profit_cny:number("globalChinaTargetProfit"),
-    domestic_shipping_to_hub_cny:number("globalChinaDomesticShipping"),
-    other_cost_reserve_cny:number("globalChinaOtherReserve"),
-    cny_per_usd:number("globalChinaFx"),
-    actual_weight_kg:number("globalChinaWeight"),
-    length_cm:number("globalChinaLength"),
-    width_cm:number("globalChinaWidth"),
-    height_cm:number("globalChinaHeight")
-  };
+  const box=$("globalChinaResult"),button=$("globalChinaCalculate");
+  const revision=++globalChinaRevision;
+  button.disabled=false;
+  const payload={sku:$("globalChinaSku").value};
+  if(!payload.sku){box.textContent="请先选择已登记的本地商品 SKU。";return}
+  for(const [key,id] of Object.entries(GLOBAL_CHINA_FIELDS)){
+    const input=$(id),value=input.value.trim();
+    if(!input.checkValidity()){
+      box.textContent="请填写有效的"+input.labels[0].textContent+"（检查必填项、数值范围和精度）。";
+      return;
+    }
+    // Preserve decimal strings exactly for server-side Decimal arithmetic.
+    payload[key]=value||"0";
+  }
+  button.disabled=true;
   try{
     box.textContent="正在计算…";
     const data=await api("/api/v1/profit/global-china-transfer-price/calculate",{method:"POST",body:JSON.stringify(payload)});
+    if(revision!==globalChinaRevision)return;
     box.replaceChildren();
     const title=document.createElement("strong");
-    title.textContent="建议内部 Transfer Price · USD "+data.transfer_price_usd+" / 件";
+    title.textContent=data.sku+" · 建议内部 Transfer Price · USD "+data.transfer_price_usd+" / 件";
     const detail=document.createElement("div");detail.className="small";
     detail.textContent="CNY 等值 "+data.transfer_price_cny_equivalent+" · 目标利润占比 "+data.target_profit_percent_of_transfer_price+"% · 实重 "+data.weight_check.actual_weight_kg+"kg · 体积重 "+data.weight_check.volumetric_weight_kg+"kg · 计费重量 "+data.weight_check.chargeable_weight_kg+"kg";
     const breakdown=document.createElement("div");breakdown.className="small";
     breakdown.textContent="成本构成（CNY）：商品 "+data.cost_breakdown_cny.product_cost+" · 目标利润 "+data.cost_breakdown_cny.target_profit+" · 国内运费 "+data.cost_breakdown_cny.domestic_shipping_to_noon_hub+" · 其他准备金 "+data.cost_breakdown_cny.other_cost_reserve;
     const note=document.createElement("div");note.className="small muted";note.textContent=data.assumptions.join(" ");
     box.append(title,detail,breakdown,note);
-  }catch(e){box.textContent="测算失败："+e.message}
+  }catch(e){if(revision===globalChinaRevision)box.textContent="测算失败："+e.message}
+  finally{if(revision===globalChinaRevision)button.disabled=false}
 }
 $("globalChinaCalculate").onclick=calculateGlobalChinaTransferPrice;
+$("globalChinaSku").onchange=resetGlobalChinaSkuInputs;
+for(const id of globalChinaInputIds)$(id).addEventListener("input",()=>invalidateGlobalChinaResult());
 async function calculateProfit(save){
   const box=$("profitResult");
   try{
