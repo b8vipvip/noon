@@ -4276,7 +4276,8 @@ def test_fbn_inventory_report_catalog_reconciliation_matches_psku_and_barcode(cl
     assert result["source_integrity"] == "verified"
     assert result["mapping_counts"] == {
         "matched_by_psku": 1, "matched_by_pbarcode": 1,
-        "identifier_conflict": 0, "unmapped": 1,
+        "identifier_conflict": 0, "ambiguous_local_sku": 0,
+        "ambiguous_local_pbarcode": 0, "unmapped": 1,
     }
     assert result["mapping_coverage_percent"] == 66.67
     assert result["inventory_mutated"] is False
@@ -4285,6 +4286,43 @@ def test_fbn_inventory_report_catalog_reconciliation_matches_psku_and_barcode(cl
     assert mappings["NOON-PSKU-1"]["product_id"] == psku["id"]
     assert mappings["NOON-BAR-1"]["mapping_status"] == "matched_by_pbarcode"
     assert mappings["NOON-UNMAPPED-1"]["mapping_status"] == "unmapped"
+
+
+def test_fbn_inventory_report_reconciliation_rejects_casefold_ambiguous_local_sku(client, monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    first = client.post("/api/v1/products", headers=headers(), json={
+        "sku": "CASEFOLD-RECON-001", "name": "First case-fold collision",
+    })
+    second = client.post("/api/v1/products", headers=headers(), json={
+        "sku": "casefold-recon-001", "name": "Second case-fold collision",
+    })
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+
+    payload = (
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\\n"
+        "2026-12-29,NOON-CASEFOLD-1,CaseFold-Recon-001,,JED1,sa,fbn,Saleable live,7\\n"
+    ).encode()
+    staged = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        params={"country": "sa", "close_date": "2026-12-29"},
+        headers=headers(), files={"file": ("casefold.csv", payload, "text/csv")},
+    )
+    assert staged.status_code == 201, staged.text
+    response = client.get(
+        f"/api/v1/noon/reports/fbn-inventory/stages/{staged.json()['report_ref']}/reconciliation",
+        headers=headers(),
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["mapping_counts"]["ambiguous_local_sku"] == 1
+    assert result["mapping_counts"]["matched_by_psku"] == 0
+    mapping = result["sku_mappings"][0]
+    assert mapping["mapping_status"] == "ambiguous_local_sku"
+    assert mapping["product_id"] is None
+    assert mapping["local_sku"] is None
+    assert result["inventory_mutated"] is False
 
 
 def test_fbn_inventory_report_reconciliation_compares_same_day_snapshot_without_zero_filling(client, monkeypatch, tmp_path):
