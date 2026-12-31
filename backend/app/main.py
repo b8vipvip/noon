@@ -83,6 +83,27 @@ def ensure_grn_dispatch_batch_ref_column(connection) -> None:
     )
 
 
+def ensure_supplier_qualification_columns(connection) -> None:
+    """Add supplier qualification state/evidence without rewriting existing supplier records."""
+    columns = {column["name"] for column in inspect(connection).get_columns("suppliers")}
+    if "qualification_status" not in columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE suppliers ADD COLUMN qualification_status VARCHAR(24) NOT NULL DEFAULT 'lead_only'"
+        )
+    if "qualification_evidence_json" not in columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE suppliers ADD COLUMN qualification_evidence_json TEXT NOT NULL DEFAULT '{}'"
+        )
+    if "qualified_at" not in columns:
+        if connection.dialect.name == "postgresql":
+            column_type = "TIMESTAMP WITH TIME ZONE"
+        elif connection.dialect.name == "sqlite":
+            column_type = "DATETIME"
+        else:
+            raise RuntimeError(f"Unsupported database dialect for qualified_at migration: {connection.dialect.name}")
+        connection.exec_driver_sql(f"ALTER TABLE suppliers ADD COLUMN qualified_at {column_type}")
+
+
 def ensure_rejected_return_grn_batch_ref_column(connection) -> None:
     """Add the optional GRN batch link to existing rejected-return ledgers."""
     columns = {column["name"] for column in inspect(connection).get_columns(
@@ -124,6 +145,7 @@ async def lifespan(_: FastAPI):
         ensure_dispatch_batch_ref_column(conn)
         ensure_grn_dispatch_batch_ref_column(conn)
         ensure_rejected_return_grn_batch_ref_column(conn)
+        ensure_supplier_qualification_columns(conn)
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_status_claimed_at ON tasks (status, claimed_at)")
@@ -439,6 +461,12 @@ class SupplierCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class SupplierQualificationUpdate(BaseModel):
+    qualification_status: str = Field(pattern=r"^(lead_only|under_review|approved|rejected)$")
+    evidence: dict[str, str] = Field(default_factory=dict)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 class SupplierQuoteCreate(BaseModel):
     quote_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     supplier_id: int = Field(gt=0)
@@ -601,8 +629,15 @@ class InventoryAdjustmentCreate(BaseModel):
 
 
 def supplier_dict(item: Supplier):
+    try:
+        qualification_evidence = json.loads(item.qualification_evidence_json or "{}")
+    except (TypeError, ValueError):
+        qualification_evidence = {}
     return {"id": item.id, "name": item.name, "country": item.country,
             "website": item.website, "notes": item.notes, "status": item.status,
+            "qualification_status": item.qualification_status,
+            "qualification_evidence": qualification_evidence,
+            "qualified_at": item.qualified_at,
             "created_at": item.created_at}
 
 
@@ -651,6 +686,42 @@ def create_supplier(body: SupplierCreate, db: Session = Depends(get_db)):
 def list_suppliers(limit: int = 100, db: Session = Depends(get_db)):
     rows = db.scalars(select(Supplier).order_by(Supplier.id.desc()).limit(max(1, min(limit, 500)))).all()
     return [supplier_dict(row) for row in rows]
+
+
+@app.post("/api/v1/suppliers/{supplier_id}/qualification", dependencies=[Depends(require_admin)])
+def update_supplier_qualification(supplier_id: int, body: SupplierQualificationUpdate,
+                                  db: Session = Depends(get_db)):
+    supplier = db.get(Supplier, supplier_id)
+    if supplier is None:
+        raise HTTPException(status_code=404, detail="供应商不存在")
+    evidence = {str(key).strip(): str(value).strip() for key, value in body.evidence.items()
+                if str(key).strip() and str(value).strip()}
+    if body.qualification_status == "approved":
+        required = {
+            "business_registration_ref": "营业主体登记证明",
+            "vat_or_tax_registration_ref": "税务登记/VAT 证明",
+            "formal_quote_ref": "正式报价文件",
+            "sample_approval_ref": "样品验收记录",
+            "product_spec_ref": "商品规格书",
+            "origin_evidence_ref": "原产地/来源证明",
+        }
+        missing = [label for key, label in required.items()
+                   if not evidence.get(key) or evidence[key].lower() in {"pending", "tbd", "n/a", "none"}]
+        if missing:
+            raise HTTPException(status_code=422, detail={"message": "供应商资料未满足采购准入要求", "missing_evidence": missing})
+        supplier.qualified_at = datetime.now(timezone.utc)
+    else:
+        supplier.qualified_at = None
+    previous = supplier.qualification_status
+    supplier.qualification_status = body.qualification_status
+    supplier.qualification_evidence_json = json.dumps(evidence, ensure_ascii=False, sort_keys=True)
+    audit(db, None, "supplier.qualification.updated", previous, body.qualification_status, {
+        "supplier_id": supplier.id, "evidence_keys": sorted(evidence.keys()),
+        "notes": body.notes,
+    })
+    db.commit()
+    db.refresh(supplier)
+    return supplier_dict(supplier)
 
 
 def supplier_quote_dict(db: Session, row: SupplierQuote):
@@ -1446,6 +1517,9 @@ def approve_purchase_order(order_id: int, db: Session = Depends(get_db)):
     order = db.get(PurchaseOrder, order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="采购单不存在")
+    supplier = db.get(Supplier, order.supplier_id)
+    if supplier is None or supplier.qualification_status != "approved":
+        raise HTTPException(status_code=409, detail="供应商尚未完成资质、正式报价、样品和商品规格审核，不能审批采购单")
     changed = db.execute(update(PurchaseOrder).where(
         PurchaseOrder.id == order_id, PurchaseOrder.status == "draft"
     ).values(status="approved"))

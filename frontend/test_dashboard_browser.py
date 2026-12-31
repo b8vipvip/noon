@@ -36,6 +36,17 @@ def seed(request):
                    "reserved_quantity": 1, "damaged_quantity": 1}],
     })
     supplier = post("suppliers", {"name": "Browser fixture supplier", "country": "China"})
+    post(f"suppliers/{supplier['id']}/qualification", {
+        "qualification_status": "approved",
+        "evidence": {
+            "business_registration_ref": "test:business-registration",
+            "vat_or_tax_registration_ref": "test:tax-registration",
+            "formal_quote_ref": "test:formal-quote",
+            "sample_approval_ref": "test:sample-approval",
+            "product_spec_ref": "test:product-spec",
+            "origin_evidence_ref": "test:origin-evidence",
+        },
+    })
     order = post("purchase-orders", {
         "order_no": "BROWSER-TRACE-PO", "supplier_id": supplier["id"],
         "currency": "CNY", "lines": [{"product_id": product["id"], "quantity": 10,

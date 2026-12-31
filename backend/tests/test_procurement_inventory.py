@@ -36,11 +36,38 @@ def auth():
     return {"Authorization": "Bearer ops-test-token"}
 
 
+def approve_supplier(client, supplier_id):
+    response = client.post(f"/api/v1/suppliers/{supplier_id}/qualification", headers=auth(), json={
+        "qualification_status": "approved",
+        "evidence": {
+            "business_registration_ref": "test:business-registration",
+            "vat_or_tax_registration_ref": "test:tax-registration",
+            "formal_quote_ref": "test:formal-quote",
+            "sample_approval_ref": "test:sample-approval",
+            "product_spec_ref": "test:product-spec",
+            "origin_evidence_ref": "test:origin-evidence"
+        }
+    })
+    assert response.status_code == 200, response.text
+
+
 def setup_catalog(client):
     supplier = client.post("/api/v1/suppliers", headers=auth(), json={
         "name": "Guangzhou Cotton Textile Co", "country": "China"
     })
     assert supplier.status_code == 201, supplier.text
+    qualification = client.post(f"/api/v1/suppliers/{supplier.json()['id']}/qualification", headers=auth(), json={
+        "qualification_status": "approved",
+        "evidence": {
+            "business_registration_ref": "test:business-registration",
+            "vat_or_tax_registration_ref": "test:tax-registration",
+            "formal_quote_ref": "test:formal-quote",
+            "sample_approval_ref": "test:sample-approval",
+            "product_spec_ref": "test:product-spec",
+            "origin_evidence_ref": "test:origin-evidence"
+        }
+    })
+    assert qualification.status_code == 200, qualification.text
     product = client.post("/api/v1/products", headers=auth(), json={
         "sku": "SHEMAGH-RED-55", "name": "Royal cotton shemagh",
         "material": "100% cotton", "size": "55 inch", "color_or_pattern": "red-white"
@@ -57,6 +84,46 @@ def test_supplier_and_product_creation_are_authenticated(client):
         "sku": "SHEMAGH-RED-55", "name": "Duplicate product"
     })
     assert duplicate.status_code == 409
+
+
+def test_unqualified_supplier_cannot_approve_purchase_order_and_requires_evidence(client):
+    supplier_id, product_id = setup_catalog(client)
+    # A second supplier is deliberately left as a lead-only record.
+    supplier = client.post("/api/v1/suppliers", headers=auth(), json={
+        "name": "Unqualified supplier lead", "country": "China", "notes": "LEAD_ONLY"
+    })
+    assert supplier.status_code == 201
+    lead_id = supplier.json()["id"]
+    assert supplier.json()["qualification_status"] == "lead_only"
+    created = client.post("/api/v1/purchase-orders", headers=auth(), json={
+        "order_no": "PO-LEAD-BLOCKED", "supplier_id": lead_id,
+        "lines": [{"product_id": product_id, "quantity": 10, "unit_cost": "20"}]
+    })
+    assert created.status_code == 201
+    blocked = client.post(f"/api/v1/purchase-orders/{created.json()['id']}/approve", headers=auth())
+    assert blocked.status_code == 409
+    incomplete = client.post(f"/api/v1/suppliers/{lead_id}/qualification", headers=auth(), json={
+        "qualification_status": "approved",
+        "evidence": {"business_registration_ref": "doc:business"}
+    })
+    assert incomplete.status_code == 422
+    evidence = {
+        "business_registration_ref": "doc:business",
+        "vat_or_tax_registration_ref": "doc:tax",
+        "formal_quote_ref": "doc:quote",
+        "sample_approval_ref": "doc:sample",
+        "product_spec_ref": "doc:spec",
+        "origin_evidence_ref": "doc:origin"
+    }
+    approved_supplier = client.post(f"/api/v1/suppliers/{lead_id}/qualification", headers=auth(), json={
+        "qualification_status": "approved", "evidence": evidence, "notes": "All required evidence verified"
+    })
+    assert approved_supplier.status_code == 200
+    assert approved_supplier.json()["qualification_status"] == "approved"
+    assert approved_supplier.json()["qualified_at"] is not None
+    approved_order = client.post(f"/api/v1/purchase-orders/{created.json()['id']}/approve", headers=auth())
+    assert approved_order.status_code == 200
+    assert approved_order.json()["status"] == "approved"
 
 
 def test_purchase_order_requires_approval_and_receipt_updates_stock(client):
