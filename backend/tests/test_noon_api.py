@@ -717,3 +717,94 @@ def test_fbn_snapshot_reconciliation_excludes_conflicting_psku_and_pbarcode(clie
     assert product_a_comparison["variances"] == {}
     assert body["inventory_mutated"] is False
 
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+@pytest.mark.parametrize("reverse_rows", [False, True])
+def test_fbn_reconciliation_resolves_canonical_identity_across_rows(
+    client, monkeypatch, tmp_path, conflict, reverse_rows,
+):
+    from app import main
+    from datetime import datetime, timezone
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    db_generator = app.dependency_overrides[get_db]()
+    db = next(db_generator)
+    try:
+        product_a = main.Product(sku="LOCAL-A", pbarcode="BAR-A", name="Product A")
+        product_b = main.Product(sku="LOCAL-B", pbarcode="BAR-B", name="Product B")
+        db.add_all([product_a, product_b])
+        db.flush()
+        snapshot = main.FbnWarehouseSnapshot(
+            snapshot_ref="SNAP-SA-2026-12-29-MULTIROW",
+            country="sa", as_of=datetime(2026, 12, 29, tzinfo=timezone.utc),
+            source_ref="multirow-test",
+        )
+        db.add(snapshot)
+        db.flush()
+        db.add(main.FbnWarehouseSnapshotLine(
+            snapshot_id=snapshot.id, product_id=product_a.id,
+            on_hand_quantity=15, reserved_quantity=0, damaged_quantity=0,
+            inbound_quantity=0,
+        ))
+        db.commit()
+    finally:
+        db_generator.close()
+
+    barcode = "BAR-B" if conflict else "BAR-A"
+    rows = [
+        "2026-12-29,NOON-1,,,JED1,sa,fbn,Saleable live,3",
+        "2026-12-29,NOON-1,LOCAL-A,,RUH1,sa,fbn,Saleable live,5",
+        f"2026-12-29,NOON-1,,{barcode},DMM1,sa,fbn,Saleable live,7",
+    ]
+    if reverse_rows:
+        rows.reverse()
+    content = (
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,"
+        "country,warehouse_type,inventory_type,qty\n" + "\n".join(rows) + "\n"
+    ).encode()
+    staged = client.post(
+        "/api/v1/noon/reports/fbn-inventory/stage",
+        headers=admin_headers(),
+        params={"country": "sa", "close_date": "2026-12-29"},
+        files={"file": ("inventory.csv", content, "text/csv")},
+    )
+    assert staged.status_code == 201, staged.text
+    stage_url = "/api/v1/noon/reports/fbn-inventory/stages/" + staged.json()["report_ref"]
+
+    response = client.get(stage_url + "/reconciliation", headers=admin_headers())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    status = "identifier_conflict" if conflict else "matched_by_psku"
+    assert body["unique_noon_sku_count"] == 1
+    assert body["mapping_counts"][status] == 3
+    assert sum(body["mapping_counts"].values()) == 3
+    assert body["mapping_coverage_percent"] == (0 if conflict else 100)
+    mapping = body["sku_mappings"][0]
+    assert mapping["psku_canonical"] == "LOCAL-A"
+    assert mapping["pbarcode_canonical"] == barcode
+    assert mapping["local_sku"] == (None if conflict else "LOCAL-A")
+    assert mapping["mapping_status"] == status
+    assert {x["warehouse_code"]: x["qty"] for x in body["aggregates"]} == {
+        "JED1": 3, "RUH1": 5, "DMM1": 7,
+    }
+    assert all(x["mapping_status"] == status for x in body["aggregates"])
+    comparison = body["snapshot_comparison"]
+    assert comparison["comparable_product_count"] == (0 if conflict else 1)
+    item = next(x for x in comparison["items"] if x["sku"] == "LOCAL-A")
+    if conflict:
+        assert item["status"] == "not_listed_in_report"
+        assert item["variances"] == {}
+    else:
+        assert item["variances"]["available"]["report_quantity"] == 15
+        assert item["variances"]["available"]["delta_report_minus_snapshot"] == 0
+    assert body["inventory_mutated"] is False
+
+    # Raw preview must still expose the source row with both identifiers
+    # absent; consolidation is only for reconciliation, never source edits.
+    preview = client.get(stage_url + "/preview", headers=admin_headers())
+    assert preview.status_code == 200
+    raw = next(x for x in preview.json()["preview_rows"] if x["warehouse_code"] == "JED1")
+    assert "psku_canonical" not in raw
+    assert "pbarcode_canonical" not in raw
+    assert preview.json()["inventory_mutated"] is False
