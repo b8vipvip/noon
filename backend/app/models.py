@@ -69,6 +69,9 @@ class Supplier(Base):
     website: Mapped[str | None] = mapped_column(String(300), nullable=True)
     notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    qualification_status: Mapped[str] = mapped_column(String(24), nullable=False, default="lead_only")
+    qualification_evidence_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    qualified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
