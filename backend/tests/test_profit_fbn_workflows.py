@@ -46,6 +46,21 @@ def headers():
     return {"Authorization": "Bearer noon-api-test-token"}
 
 
+def approve_supplier(client, supplier_id):
+    response = client.post(f"/api/v1/suppliers/{supplier_id}/qualification", headers=headers(), json={
+        "qualification_status": "approved",
+        "evidence": {
+            "business_registration_ref": "test:business-registration",
+            "vat_or_tax_registration_ref": "test:tax-registration",
+            "formal_quote_ref": "test:formal-quote",
+            "sample_approval_ref": "test:sample-approval",
+            "product_spec_ref": "test:product-spec",
+            "origin_evidence_ref": "test:origin-evidence"
+        }
+    })
+    assert response.status_code == 200, response.text
+
+
 def make_product(client, sku="GHUTRAH-RED-55"):
     response = client.post("/api/v1/products", headers=headers(), json={
         "sku": sku, "name": "Generic red-white Shemagh",
@@ -389,6 +404,7 @@ def test_fbn_inbound_plan_has_manual_seller_lab_lifecycle(client):
         "order_no": "PO-FBN-TEST-001", "supplier_id": supplier["id"], "currency": "CNY",
         "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "28"}]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers())
     received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
                            headers={**headers(), "Idempotency-Key": "FBN-RECEIPT-001"},
@@ -687,6 +703,7 @@ def test_purchase_order_cannot_be_cancelled_after_approval_or_receipt(client):
         "order_no": "PO-LOCK-001", "supplier_id": supplier["id"],
         "lines": [{"product_id": product["id"], "quantity": 2, "unit_cost": "8"}]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     approved = client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers())
     assert approved.status_code == 200
     denied = client.post(f"/api/v1/purchase-orders/{order['id']}/cancel", headers=headers())
@@ -1665,6 +1682,7 @@ def test_purchase_order_landed_cost_allocates_only_received_units_and_replays_im
             {"product_id": product_b["id"], "quantity": 2, "unit_cost": "20.00"}
         ]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     approved = client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers())
     assert approved.status_code == 200
     received = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
@@ -1718,6 +1736,7 @@ def test_purchase_order_landed_cost_cannot_allocate_unreceived_or_previously_cos
     before_receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/landed-cost-allocations",
         headers=headers(), json=payload)
     assert before_receipt.status_code == 409
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers()).status_code == 200
     receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
         headers={**headers(), "Idempotency-Key": "PO-LANDED-COST-LIMIT-RECEIPT"},
@@ -1743,6 +1762,7 @@ def test_purchase_order_landed_cost_weight_basis_and_admin_auth(client):
         "order_no": "PO-LANDED-COST-WEIGHT-001", "supplier_id": supplier["id"],
         "lines": [{"product_id": product["id"], "quantity": 2, "unit_cost": "5.00"}]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers()).status_code == 200
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
         headers={**headers(), "Idempotency-Key": "PO-LANDED-COST-WEIGHT-RECEIPT"},
@@ -1763,6 +1783,7 @@ def test_purchase_order_landed_cost_csv_export_and_filters(client):
         "order_no": "PO-LANDED-CSV-001", "supplier_id": supplier["id"], "currency": "CNY",
         "lines": [{"product_id": product_a["id"], "quantity": 3, "unit_cost": "12.50"}]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers()).status_code == 200
     receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
         headers={**headers(), "Idempotency-Key": "PO-LANDED-CSV-RECEIPT"},
@@ -1851,6 +1872,7 @@ def test_purchase_order_landed_cost_readiness_reconciles_received_and_costed_uni
             {"product_id": product_b["id"], "quantity": 3, "unit_cost": "20.00"}
         ]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
         headers=headers()).status_code == 200
     receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
@@ -1904,6 +1926,7 @@ def test_purchase_order_landed_cost_profit_preview_uses_allocated_weighted_cost_
         "exchange_rate_to_market": "0.5", "fx_note": "manual CNY to SAR test rate"}
     before_receipt = client.post(preview_url, headers=headers(), json=payload)
     assert before_receipt.status_code == 409
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
         headers=headers()).status_code == 200
     receipt = client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
@@ -2136,6 +2159,7 @@ def test_fbn_procurement_source_mapping_tracks_received_and_landed_costed_po_uni
         "order_no": "FBN-TRACE-PO-001", "supplier_id": supplier["id"], "currency": "CNY",
         "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "12.00"}]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
         headers=headers()).status_code == 200
     po_line_id = order["lines"][0]["id"]
@@ -2279,6 +2303,7 @@ def test_fbn_procurement_source_mapping_rejects_sku_and_quantity_mismatches(clie
         "order_no": "FBN-TRACE-PO-VALIDATION", "supplier_id": supplier["id"],
         "lines": [{"product_id": product["id"], "quantity": 5, "unit_cost": "5.00"}]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     client.post(f"/api/v1/purchase-orders/{order['id']}/approve", headers=headers())
     po_line_id = order["lines"][0]["id"]
     client.post(f"/api/v1/purchase-orders/{order['id']}/receive",
@@ -2448,6 +2473,7 @@ def test_fbn_procurement_traceability_emits_po_line_totals_once_across_multiple_
         "order_no": "FBN-PO-GRAIN-001", "supplier_id": supplier["id"], "currency": "CNY",
         "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "8.00"}]
     }).json()
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
         headers=headers()).status_code == 200
     po_line_id = order["lines"][0]["id"]
@@ -2889,6 +2915,7 @@ def test_fbn_procurement_trace_summary_reports_partial_source_coverage(client):
         "order_no": "FBN-PROCUREMENT-SUMMARY-PO", "supplier_id": supplier["id"],
         "lines": [{"product_id": product["id"], "quantity": 10, "unit_cost": "5.00"}],
     }).json()
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
         headers=headers()).status_code == 200
     po_line_id = order["lines"][0]["id"]
@@ -2931,6 +2958,7 @@ def test_fbn_procurement_trace_exposes_po_landed_cost_allocation_evidence(client
         "currency": "CNY",
         "lines": [{"product_id": product["id"], "quantity": 5, "unit_cost": "10.00"}],
     }).json()
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
         headers=headers()).status_code == 200
     po_line_id = order["lines"][0]["id"]
@@ -2990,6 +3018,7 @@ def test_fbn_procurement_traceability_csv_exports_cost_allocation_details_once(c
         "currency": "CNY",
         "lines": [{"product_id": product["id"], "quantity": 4, "unit_cost": "8.00"}],
     }).json()
+    approve_supplier(client, order["supplier_id"])
     assert client.post(f"/api/v1/purchase-orders/{order['id']}/approve",
         headers=headers()).status_code == 200
     po_line_id = order["lines"][0]["id"]
