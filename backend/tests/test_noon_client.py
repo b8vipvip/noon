@@ -343,6 +343,64 @@ def test_content_upsert_rejects_select_values_outside_official_category_options(
     ]
 
 
+def test_content_upsert_rejects_attributes_not_in_selected_category_schema(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append(path)
+        return 200, {"attributes": [
+            {"attribute_code": "product_title", "attribute_type": "ATTRIBUTE_TYPE_TEXT", "is_mandatory": True},
+            {"attribute_code": "department", "attribute_type": "ATTRIBUTE_TYPE_SELECT",
+             "attribute_options": ["men", "unisex"], "is_mandatory": True},
+        ]}
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-UNKNOWN-001"}],
+        "brand": "Brand", "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/item.jpg", "sort": 1}],
+        "attributes": {
+            "product_title": {"values": [{"value": "Shemagh"}]},
+            "department": {"values": [{"value": "men"}]},
+            "legacy_material": {"values": [{"value": "cotton"}]},
+        },
+    }
+    with pytest.raises(noon_client.NoonApiError, match="不属于当前 Noon 官方类目") as error:
+        noon_client.upsert_content_product(payload)
+    assert error.value.code == "INVALID_PRODUCT"
+    assert calls == ["/content/v1/categories/attributes/list"]
+
+
+def test_content_upsert_fails_closed_when_submitted_select_has_no_official_options(monkeypatch):
+    calls = []
+    monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
+    def fake_request(session, method, path, payload=None, headers=None):
+        calls.append(path)
+        if path == "/content/v1/categories/attributes/list":
+            return 200, {"attributes": [
+                {"attribute_code": "product_title", "attribute_type": "ATTRIBUTE_TYPE_TEXT", "is_mandatory": True},
+                {"attribute_code": "department", "attribute_type": "ATTRIBUTE_TYPE_SELECT",
+                 "is_mandatory": True, "attribute_options": ["men"]},
+                {"attribute_code": "material", "attribute_type": "ATTRIBUTE_TYPE_SELECT",
+                 "is_mandatory": False, "attribute_options": []},
+            ]}
+        raise AssertionError("product create must not be dispatched with an unverifiable select code")
+    monkeypatch.setattr(noon_client, "_request", fake_request)
+    payload = {
+        "skus": [{"partner_sku": "NB-SHEMAGH-EMPTY-OPTIONS-001"}],
+        "brand": "Brand", "category": "apparel-traditional_wear-shemagh",
+        "images": [{"url": "https://cdn.example.test/item.jpg", "sort": 1}],
+        "attributes": {
+            "product_title": {"values": [{"value": "Shemagh"}]},
+            "department": {"values": [{"value": "men"}]},
+            "material": {"values": [{"value": "cotton"}]},
+        },
+    }
+    with pytest.raises(noon_client.NoonApiError, match="官方选项列表缺失或无效") as error:
+        noon_client.upsert_content_product(payload)
+    assert error.value.code == "PRE_SUBMISSION_CHECK_FAILED"
+    assert calls == ["/content/v1/categories/attributes/list"]
+
+
 def test_content_upsert_rejects_missing_official_mandatory_attributes_before_create(monkeypatch):
     calls = []
     monkeypatch.setattr(noon_client, "authenticated_session", lambda: ("session", "PRJ688067"))
