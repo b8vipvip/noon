@@ -383,6 +383,76 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("available 报表 7 / 快照 8 / 差异 -1")
         expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("未映射库存类型：researching")
         expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("未修改库存、采购单")
+        page.locator("#loadFbnStagedPreview").click()
+        expect(page.locator("#fbnStagedPreviewRows")).to_contain_text("BROWSER-FBN-REPORT-SKU")
+
+        # Deterministic out-of-order responses, without sleeps or real Noon calls.
+        # Even switching back to the same ref must invalidate the old request.
+        page.evaluate("""() => {
+          const originalFetch = window.fetch;
+          const deferred = [];
+          window.fetch = (url, ...args) => {
+            if (String(url).includes("/fbn-inventory/stages/") &&
+                /\\/preview\\?|\\/reconciliation$/.test(String(url))) {
+              return new Promise(resolve => deferred.push(resolve));
+            }
+            return originalFetch(url, ...args);
+          };
+          const select = document.querySelector("#fbnStagedReportSelect");
+          const originalRef = select.value;
+          const oldPreview = loadFbnStagedPreview(0);
+          const oldReconciliation = document.querySelector("#reconcileFbnStagedReport").onclick();
+          select.add(new Option("Other report", "TEST-OTHER"));
+          select.value = "TEST-OTHER";
+          select.dispatchEvent(new Event("change"));
+          select.value = originalRef;
+          select.dispatchEvent(new Event("change"));
+          const newPreview = loadFbnStagedPreview(0);
+          const newReconciliation = document.querySelector("#reconcileFbnStagedReport").onclick();
+          window.fbnFinishNew = async () => {
+            deferred[2](new Response(JSON.stringify({
+              country:"sa",close_date:"2026-12-29",row_count:1,offset:0,returned:1,
+              next_offset:null,has_more:false,source_sha256:"new-hash",
+              preview_rows:[{sku:"CURRENT-REPORT"}]
+            })));
+            deferred[3](new Response(JSON.stringify({
+              country:"sa",close_date:"2026-12-29",row_count:1,unique_noon_sku_count:1,
+              source_integrity:"CURRENT-VERIFIED",mapping_counts:{matched_by_psku:1},
+              mapping_coverage_percent:100,qty_by_inventory_type:{},mapping_rule:"test",
+              sku_mappings:[],snapshot_comparison:{status:"no_snapshot"}
+            })));
+            await Promise.all([newPreview,newReconciliation]);
+          };
+          window.fbnFinishOld = async () => {
+            deferred[0](new Response(JSON.stringify({
+              country:"ae",close_date:"2026-12-28",row_count:1,offset:0,returned:1,
+              next_offset:null,has_more:false,source_sha256:"old-hash",
+              preview_rows:[{sku:"STALE-REPORT"}]
+            })));
+            deferred[1](new Response(JSON.stringify({detail:"STALE-ERROR"}),{status:409}));
+            await Promise.all([oldPreview,oldReconciliation]);
+            window.fetch = originalFetch;
+          };
+        }""")
+        page.evaluate("window.fbnFinishNew()")
+        expect(page.locator("#fbnStagedPreviewRows")).to_contain_text("CURRENT-REPORT")
+        expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("CURRENT-VERIFIED")
+        page.evaluate("window.fbnFinishOld()")
+        expect(page.locator("#fbnStagedPreviewRows")).to_contain_text("CURRENT-REPORT")
+        expect(page.locator("#fbnStagedPreviewRows")).not_to_contain_text("STALE-REPORT")
+        expect(page.locator("#fbnStagedReportReconciliation")).to_contain_text("CURRENT-VERIFIED")
+        expect(page.locator("#fbnStagedReportReconciliation")).not_to_contain_text("STALE-ERROR")
+
+        # Refresh clears the report selection, previous result and pagination.
+        page.locator("#refreshFbnStagedReports").click()
+        expect(page.locator("#fbnStagedReportSelect")).to_contain_text("synthetic-fbn-inventory.csv")
+        expect(page.locator("#fbnStagedReportSelect")).to_have_value("")
+        expect(page.locator("#fbnStagedPreviewPageStatus")).to_contain_text("尚未读取原始明细")
+        expect(page.locator("#loadFbnStagedPreview")).to_be_disabled()
+        expect(page.locator("#prevFbnStagedPreview")).to_be_disabled()
+        expect(page.locator("#nextFbnStagedPreview")).to_be_disabled()
+        expect(page.locator("#reconcileFbnStagedReport")).to_be_disabled()
+        expect(page.locator("#fbnStagedReportReconciliation")).not_to_contain_text("CURRENT-VERIFIED")
         assert not errors, errors
         page.unroute_all()
 
