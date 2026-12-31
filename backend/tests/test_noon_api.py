@@ -648,8 +648,8 @@ def test_fbn_snapshot_reconciliation_excludes_conflicting_psku_and_pbarcode(clie
     Base.metadata.create_all(engine)
     content = (
         "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
-        "country,warehouse_type,inventory_type,exdoc_ref,qty\\n"
-        "2026-12-29,123,BAR-B,NOON-1,LOCAL-A,JED1,sa,fbn,Saleable live,,10\\n"
+        "country,warehouse_type,inventory_type,exdoc_ref,qty\n"
+        "2026-12-29,123,BAR-B,NOON-1,LOCAL-A,JED1,sa,fbn,Saleable live,,10\n"
     ).encode()
     digest = hashlib.sha256(content).hexdigest()
     staging_dir = tmp_path / "fbn-inventory-report-staging"
