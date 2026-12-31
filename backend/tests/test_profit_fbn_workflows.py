@@ -50,12 +50,12 @@ def approve_supplier(client, supplier_id):
     response = client.post(f"/api/v1/suppliers/{supplier_id}/qualification", headers=headers(), json={
         "qualification_status": "approved",
         "evidence": {
-            "business_registration_ref": "test:business-registration",
-            "vat_or_tax_registration_ref": "test:tax-registration",
-            "formal_quote_ref": "test:formal-quote",
-            "sample_approval_ref": "test:sample-approval",
-            "product_spec_ref": "test:product-spec",
-            "origin_evidence_ref": "test:origin-evidence"
+            "business_registration_ref": "DOC:business-registration",
+            "vat_or_tax_registration_ref": "DOC:tax-registration",
+            "formal_quote_ref": "DOC:formal-quote",
+            "sample_approval_ref": "DOC:sample-approval",
+            "product_spec_ref": "DOC:product-spec",
+            "origin_evidence_ref": "DOC:origin-evidence"
         }
     })
     assert response.status_code == 200, response.text

@@ -735,10 +735,35 @@ def update_supplier_qualification(supplier_id: int, body: SupplierQualificationU
             "product_spec_ref": "商品规格书",
             "origin_evidence_ref": "原产地/来源证明",
         }
-        missing = [label for key, label in required.items()
-                   if not evidence.get(key) or evidence[key].lower() in {"pending", "tbd", "n/a", "none"}]
-        if missing:
-            raise HTTPException(status_code=422, detail={"message": "供应商资料未满足采购准入要求", "missing_evidence": missing})
+        missing = []
+        invalid = []
+        placeholder_values = {
+            "pending", "tbd", "n/a", "na", "none", "unknown",
+            "not received", "not available", "placeholder", "to be provided",
+            "待补充", "待提供", "暂无", "无", "未提供",
+        }
+        reference_pattern = re.compile(r"^(?:LIBRARY|DOC|FILE|AUDIT):[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}$", re.IGNORECASE)
+        for key, label in required.items():
+            value = evidence.get(key, "")
+            normalized = value.strip()
+            lowered = normalized.casefold()
+            if not normalized or lowered in placeholder_values:
+                missing.append(label)
+                continue
+            if reference_pattern.fullmatch(normalized):
+                continue
+            if normalized.startswith("https://"):
+                parsed = urlsplit(normalized)
+                if parsed.hostname and not parsed.username and not parsed.password:
+                    continue
+            invalid.append(label)
+        if missing or invalid:
+            raise HTTPException(status_code=422, detail={
+                "message": "供应商资料未满足采购准入要求",
+                "missing_evidence": missing,
+                "invalid_evidence": invalid,
+                "accepted_reference_formats": ["LIBRARY:<id>", "DOC:<id>", "FILE:<id>", "AUDIT:<id>", "https://<controlled-document-url>"],
+            })
         supplier.qualified_at = datetime.now(timezone.utc)
     else:
         supplier.qualified_at = None

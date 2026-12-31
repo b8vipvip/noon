@@ -22,6 +22,14 @@
 
 证据缺失时 API 返回 422，并列出缺少的资料；通过后记录 `qualified_at` 和审计事件。将状态改回其他状态会清除当前 `qualified_at`，历史变更保留在审计日志。
 
+### 证据引用格式校验
+
+批准时不再接受任意非空文本。每项证据必须是以下受控引用之一：
+- `LIBRARY:<id>`、`DOC:<id>`、`FILE:<id>` 或 `AUDIT:<id>`；
+- 指向受控文档的 HTTPS URL（必须包含有效主机名，不能包含 URL 内嵌用户名/密码）。
+
+常见占位符（如 `pending`、`unknown`、`to be provided`、`待补充`）视为缺失；格式不符合要求的引用会在 422 响应的 `invalid_evidence` 中列出。该校验验证引用格式，不代替管理员核验文件真实性、签发主体、有效期及其是否对应当前供应商/SKU。
+
 ## API
 
 `POST /api/v1/suppliers/{supplier_id}/qualification`

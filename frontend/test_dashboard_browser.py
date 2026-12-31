@@ -39,12 +39,12 @@ def seed(request):
     post(f"suppliers/{supplier['id']}/qualification", {
         "qualification_status": "approved",
         "evidence": {
-            "business_registration_ref": "test:business-registration",
-            "vat_or_tax_registration_ref": "test:tax-registration",
-            "formal_quote_ref": "test:formal-quote",
-            "sample_approval_ref": "test:sample-approval",
-            "product_spec_ref": "test:product-spec",
-            "origin_evidence_ref": "test:origin-evidence",
+            "business_registration_ref": "DOC:business-registration",
+            "vat_or_tax_registration_ref": "DOC:tax-registration",
+            "formal_quote_ref": "DOC:formal-quote",
+            "sample_approval_ref": "DOC:sample-approval",
+            "product_spec_ref": "DOC:product-spec",
+            "origin_evidence_ref": "DOC:origin-evidence",
         },
     })
     order = post("purchase-orders", {
@@ -199,14 +199,14 @@ def verify_browser(base, plan_id, playwright):
         # complete evidence set through the authenticated API without using prod data.
         page.locator("#qualificationSupplier").select_option(label="Browser fixture lead supplier · 待尽调")
         page.locator("#qualificationStatus").select_option("approved")
-        page.locator("#qualificationBusinessRef").fill("test:business-registration")
+        page.locator("#qualificationBusinessRef").fill("DOC:business-registration")
         page.locator("#qualificationSave").click()
         expect(page.locator("#qualificationMessage")).to_contain_text("税务登记/VAT 证明")
-        page.locator("#qualificationTaxRef").fill("test:tax-registration")
-        page.locator("#qualificationQuoteRef").fill("test:formal-quote")
-        page.locator("#qualificationSampleRef").fill("test:sample-approval")
-        page.locator("#qualificationSpecRef").fill("test:product-spec")
-        page.locator("#qualificationOriginRef").fill("test:origin-evidence")
+        page.locator("#qualificationTaxRef").fill("DOC:tax-registration")
+        page.locator("#qualificationQuoteRef").fill("DOC:formal-quote")
+        page.locator("#qualificationSampleRef").fill("DOC:sample-approval")
+        page.locator("#qualificationSpecRef").fill("DOC:product-spec")
+        page.locator("#qualificationOriginRef").fill("DOC:origin-evidence")
         page.locator("#qualificationNotes").fill("Browser fixture evidence verified.")
         page.locator("#qualificationSave").click()
         expect(page.locator("#qualificationMessage")).to_contain_text("已通过审核")
