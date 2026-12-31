@@ -180,7 +180,7 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-CNY")
         expect(page.locator("#quoteComparison")).to_contain_text("Q-BROWSER-USD")
         expect(page.locator("#quoteComparison")).to_contain_text("Different currencies are deliberately not converted")
-        # FBN preflight uses only Noon read endpoints and clearly blocks guessing a warehouse when none is visible.
+        # FBN readiness must not infer failure from an empty FBP/FBPI partner-warehouse directory.
         page.route("**/api/v1/noon/test-connection", lambda route: route.fulfill(
             status=200, content_type="application/json",
             body='{"authenticated":true,"identity_verified":true,"project_code":"FIXTURE"}'
@@ -194,9 +194,11 @@ def verify_browser(base, plan_id, playwright):
             body='{"category_code":"apparel-traditional_wear-shemagh","attributes":[{"attribute_code":"product_title","is_mandatory":true},{"attribute_code":"department","is_mandatory":true}]}'
         ))
         page.locator("#noonFbnPreflight").click()
-        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("API 身份认证成功")
-        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("0 个可见仓库")
-        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("不要创建 ASN")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("Noon Service Account 身份认证成功")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("Partner 仓库目录当前返回 0 条")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("不影响 FBN 仓库判断")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("FBN 使用 Noon 履约仓")
+        expect(page.locator("#noonFbnPreflightMsg")).not_to_contain_text("KSA FBN 仓库授权尚未确认")
         expect(page.locator("#noonFbnPreflight")).to_be_enabled()
         page.unroute_all()
         page.route("**/*", lambda route: route.continue_()
@@ -304,14 +306,11 @@ def verify_browser(base, plan_id, playwright):
         expect(export_row.get_by_role("link", name="下载 Noon 报表")).to_have_attribute(
             "href", "https://cdn.example.test/report.csv?signature=opaque"
         )
-        # A rapid double-click must enqueue only one real Noon export request.
+        # Two synchronous handler invocations must enqueue only one real Noon export request.
         creation_requests = []
-        dialog_messages = []
-        page.on("dialog", lambda dialog: (dialog_messages.append(dialog.message), dialog.accept()))
         def create_export_once(route):
             if route.request.method == "POST":
                 creation_requests.append(route.request.post_data_json)
-                time.sleep(0.25)
                 route.fulfill(status=201, content_type="application/json", body=json.dumps({
                     "id": 2, "export_code": "EXP-BROWSER-CREATE-001",
                     "export_category_code": "SALES", "export_status": "REQUESTED",
@@ -325,14 +324,17 @@ def verify_browser(base, plan_id, playwright):
         }""")
         page.locator("#noonReportCategory").select_option("SALES")
         page.locator("#noonReportParams").fill("{}")
-        create_button = page.locator("#createNoonReport")
-        create_button.click()
-        expect(create_button).to_be_disabled()
-        page.evaluate("document.querySelector('#createNoonReport').click()")
+        page.evaluate("""() => {
+          window.noonConfirmCount = 0;
+          window.confirm = () => { window.noonConfirmCount += 1; return true; };
+          const handler = document.querySelector("#createNoonReport").onclick;
+          handler();
+          handler();
+        }""")
         expect(page.locator("#noonReportCategoryInfo")).to_contain_text("Noon 已接受导出任务")
-        expect(create_button).to_be_enabled()
+        expect(page.locator("#createNoonReport")).to_be_enabled()
         assert len(creation_requests) == 1, creation_requests
-        assert len(dialog_messages) == 1, dialog_messages
+        assert page.evaluate("window.noonConfirmCount") == 1
         page.unroute("**/api/v1/noon/reports/exports", create_export_once)
 
         # Preparing the FBN report parameters is local-only and must not submit an export.

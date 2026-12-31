@@ -124,7 +124,8 @@ def main() -> int:
     for required_behavior in (
         "noonFbnPreflight", "/api/v1/noon/test-connection",
         "/api/v1/noon/warehouses/list", "/api/v1/noon/content/category-attributes",
-        "当前 Project 返回 0 个可见仓库", "不要创建 ASN 或选择猜测的仓库"
+        "Partner 仓库目录当前返回 0 条", "不影响 FBN 仓库判断",
+        "FBN 使用 Noon 履约仓"
     ):
         if required_behavior not in source:
             raise SystemExit("Noon FBN live readiness preflight is missing: " + required_behavior)
