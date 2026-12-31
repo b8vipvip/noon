@@ -1928,15 +1928,21 @@ $("previewFbnInventoryReport").onclick=async()=>{
   }catch(e){invalidateFbnInventoryPreview();box.textContent="报表预览失败："+e.message}
   finally{button.disabled=false}
 };
+let fbnStagedListRequest=0,fbnStagedPreviewRequest=0,fbnStagedReconciliationRequest=0;
 async function refreshFbnStagedReports(){
+  const requestId=++fbnStagedListRequest;
   const select=$("fbnStagedReportSelect"),box=$("fbnStagedReportReconciliation"),
     button=$("reconcileFbnStagedReport");
-  button.disabled=true;select.replaceChildren(new Option("正在读取暂存报表…",""));
+  select.disabled=true;select.replaceChildren(new Option("正在读取暂存报表…",""));
+  ++fbnStagedReconciliationRequest;
+  button.disabled=true;box.textContent="正在读取暂存报表…";
+  resetFbnStagedPreview();
   try{
     const response=await fetch("/api/v1/noon/reports/fbn-inventory/stages?limit=100",{
       headers:{"Authorization":"Bearer "+auth}
     });
     const result=await response.json();
+    if(requestId!==fbnStagedListRequest)return;
     if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:JSON.stringify(result.detail||result));
     select.replaceChildren();
     if(!result.items.length){
@@ -1950,16 +1956,26 @@ async function refreshFbnStagedReports(){
       select.add(new Option(label,item.report_ref));
     }
     box.textContent="已加载 "+result.count+" 条暂存报表。";
-  }catch(e){select.replaceChildren(new Option("加载失败",""));box.textContent="暂存列表读取失败："+e.message}
+  }catch(e){
+    if(requestId!==fbnStagedListRequest)return;
+    select.replaceChildren(new Option("加载失败",""));box.textContent="暂存列表读取失败："+e.message;
+  }finally{
+    if(requestId===fbnStagedListRequest)select.disabled=false;
+  }
 }
 $("refreshFbnStagedReports").onclick=refreshFbnStagedReports;
 $("fbnStagedReportSelect").addEventListener("change",()=>{
-  $("reconcileFbnStagedReport").disabled=!$("fbnStagedReportSelect").value;
+  ++fbnStagedReconciliationRequest;
+  const selected=$("fbnStagedReportSelect").value;
+  $("reconcileFbnStagedReport").disabled=!selected;
+  $("fbnStagedReportReconciliation").textContent=selected?
+    "请选择目录匹配以读取当前报表的对账结果。":"请选择报表。";
 });
 let fbnStagedPreviewOffset=0;
 let fbnStagedPreviewNextOffset=null;
 const FBN_STAGED_PREVIEW_PAGE_SIZE=100;
 function resetFbnStagedPreview(){
+  ++fbnStagedPreviewRequest;
   fbnStagedPreviewOffset=0;fbnStagedPreviewNextOffset=null;
   $("loadFbnStagedPreview").disabled=!$("fbnStagedReportSelect").value;
   $("prevFbnStagedPreview").disabled=true;$("nextFbnStagedPreview").disabled=true;
@@ -1970,6 +1986,8 @@ $("fbnStagedReportSelect").addEventListener("change",resetFbnStagedPreview);
 async function loadFbnStagedPreview(offset=0){
   const reportRef=$("fbnStagedReportSelect").value;
   if(!reportRef)return;
+  const requestId=++fbnStagedPreviewRequest;
+  const isCurrent=()=>requestId===fbnStagedPreviewRequest&&$("fbnStagedReportSelect").value===reportRef;
   const loadButton=$("loadFbnStagedPreview"),prevButton=$("prevFbnStagedPreview"),
     nextButton=$("nextFbnStagedPreview"),status=$("fbnStagedPreviewPageStatus"),
     box=$("fbnStagedPreviewRows");
@@ -1981,6 +1999,7 @@ async function loadFbnStagedPreview(offset=0){
         offset:String(offset),limit:String(FBN_STAGED_PREVIEW_PAGE_SIZE)
       }),{headers:{"Authorization":"Bearer "+auth}});
     const result=await response.json();
+    if(!isCurrent())return;
     if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:JSON.stringify(result.detail||result));
     fbnStagedPreviewOffset=result.offset;
     fbnStagedPreviewNextOffset=result.next_offset;
@@ -1999,10 +2018,11 @@ async function loadFbnStagedPreview(offset=0){
     prevButton.disabled=result.offset===0;
     nextButton.disabled=!result.has_more;
   }catch(e){
+    if(!isCurrent())return;
     status.textContent="读取失败";
     box.textContent="暂存原始明细读取失败："+e.message;
   }finally{
-    loadButton.disabled=!$("fbnStagedReportSelect").value;
+    if(isCurrent())loadButton.disabled=false;
   }
 }
 $("loadFbnStagedPreview").onclick=()=>loadFbnStagedPreview(0);
@@ -2014,12 +2034,15 @@ $("reconcileFbnStagedReport").onclick=async()=>{
   const reportRef=$("fbnStagedReportSelect").value,box=$("fbnStagedReportReconciliation"),
     button=$("reconcileFbnStagedReport");
   if(!reportRef)return;
+  const requestId=++fbnStagedReconciliationRequest;
+  const isCurrent=()=>requestId===fbnStagedReconciliationRequest&&$("fbnStagedReportSelect").value===reportRef;
   button.disabled=true;box.textContent="正在校验原文件 SHA-256 并执行只读目录匹配…";
   try{
     const response=await fetch("/api/v1/noon/reports/fbn-inventory/stages/"+encodeURIComponent(reportRef)+"/reconciliation",{
       headers:{"Authorization":"Bearer "+auth}
     });
     const result=await response.json();
+    if(!isCurrent())return;
     if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:JSON.stringify(result.detail||result));
     const summary=document.createElement("div");
     summary.textContent="来源完整性："+result.source_integrity+" · "+result.country.toUpperCase()+" · "+result.close_date+" · "+result.row_count+" 行 · "+result.unique_noon_sku_count+" 个 Noon SKU";
@@ -2056,8 +2079,8 @@ $("reconcileFbnStagedReport").onclick=async()=>{
     const safety=document.createElement("div");safety.className="small muted";
     safety.textContent="只读结果：未修改库存、采购单或 Noon 平台数据。";
     box.replaceChildren(summary,counts,totals,rules,snapshot,samples,safety);
-  }catch(e){box.textContent="目录匹配失败："+e.message}
-  finally{button.disabled=!$("fbnStagedReportSelect").value}
+  }catch(e){if(isCurrent())box.textContent="目录匹配失败："+e.message}
+  finally{if(isCurrent())button.disabled=false}
 };
 $("stageFbnInventoryReport").onclick=async()=>{
   const box=$("fbnInventoryReportPreview"),button=$("stageFbnInventoryReport"),
