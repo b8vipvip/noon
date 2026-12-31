@@ -195,15 +195,20 @@ def verify_browser(base, plan_id, playwright):
                 {"attribute_code": "product_title", "attribute_type": "ATTRIBUTE_TYPE_TEXT", "is_mandatory": True},
                 {"attribute_code": "department", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": True,
                  "attribute_options": ["men", "unisex", "adult_unisex"]},
-                {"attribute_code": "material", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
-                 "attribute_options": ["cotton", "polyester"]},
                 {"attribute_code": "colour_family", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
                  "attribute_options": ["white", "red"]},
                 {"attribute_code": "country_of_origin", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
                  "attribute_options": ["china", "india"]},
-                {"attribute_code": "weave_type", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
-                 "attribute_options": ["woven", "knitted"]},
             ]
+            if category == "apparel-traditional_wear-shemagh":
+                attributes.extend([
+                    {"attribute_code": "material", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
+                     "attribute_options": ["cotton", "polyester"]},
+                    {"attribute_code": "weave_type", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
+                     "attribute_options": ["woven", "knitted"]},
+                ])
+            else:
+                attributes[1]["attribute_options"] = ["adult_unisex", "women"]
             route.fulfill(status=200, content_type="application/json",
                           body=json.dumps({"category_code": category, "attributes": attributes}))
         page.route("**/api/v1/noon/content/category-attributes", category_schema)
@@ -230,6 +235,10 @@ def verify_browser(base, plan_id, playwright):
         page.locator("#contentCategoryCheck").click()
         expect(page.locator("#contentCategoryAttrs")).to_contain_text("apparel-traditional_wear-ghatra")
         expect(page.locator("#contentDepartment option[value='adult_unisex']")).to_have_count(1)
+        expect(page.locator("#contentDepartment option[value='men']")).to_have_count(0)
+        expect(page.locator("#contentMaterial option")).to_have_count(1)
+        expect(page.locator("#contentWeaveType option")).to_have_count(1)
+        expect(page.locator("#contentOrigin option[value='china']")).to_have_count(1)
         page.unroute_all()
         page.route("**/*", lambda route: route.continue_()
                    if route.request.url.startswith(base + "/") else route.abort())
