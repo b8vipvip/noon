@@ -5,7 +5,8 @@ import pytest
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import make_url
 
-from app.main import ensure_task_claimed_at_column, ensure_task_claim_token_index
+from app.main import (ensure_supplier_qualification_columns, ensure_task_claimed_at_column,
+                      ensure_task_claim_token_index)
 
 
 def test_sqlite_additive_claimed_at_migration_uses_datetime(tmp_path):
@@ -91,3 +92,20 @@ def test_postgres_additive_claim_token_index_is_created_idempotently():
         with admin.begin() as connection:
             connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
         admin.dispose()
+
+
+def test_sqlite_supplier_qualification_migration_defaults_existing_rows_to_lead_only(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy-suppliers.sqlite3'}")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE suppliers (id INTEGER PRIMARY KEY, name VARCHAR(180))")
+        connection.exec_driver_sql("INSERT INTO suppliers (id, name) VALUES (1, 'Legacy supplier')")
+        ensure_supplier_qualification_columns(connection)
+        row = connection.exec_driver_sql(
+            "SELECT qualification_status, qualification_evidence_json, qualified_at FROM suppliers WHERE id=1"
+        ).one()
+        assert row[0] == "lead_only"
+        assert row[1] == "{}"
+        assert row[2] is None
+        ensure_supplier_qualification_columns(connection)
+    engine.dispose()
+
