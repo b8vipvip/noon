@@ -6207,6 +6207,63 @@ def list_noon_fbn_inventory_report_stages(
     }
 
 
+@app.get("/api/v1/noon/reports/fbn-inventory/stages/{report_ref}/preview",
+         dependencies=[Depends(require_admin)])
+def preview_staged_noon_fbn_inventory_report(
+    report_ref: str,
+    offset: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+):
+    """Read a bounded page from an immutable staged report; never writes inventory."""
+    if offset < 0 or offset > 250_000:
+        raise HTTPException(status_code=422, detail="offset 必须在 0 到 250000 之间")
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="limit 必须在 1 到 200 之间")
+    stage = db.scalar(select(FbnInventoryReportStage).where(
+        FbnInventoryReportStage.report_ref == report_ref
+    ))
+    if stage is None:
+        raise HTTPException(status_code=404, detail="FBN 报表暂存记录不存在")
+    staging_dir = (DATA_DIR / "fbn-inventory-report-staging").resolve()
+    source_path = Path(stage.source_path).resolve()
+    if source_path.parent != staging_dir or source_path.name != f"{stage.source_sha256}.csv":
+        raise HTTPException(status_code=409, detail="暂存文件路径与来源记录不一致，拒绝读取")
+    if not source_path.is_file():
+        raise HTTPException(status_code=409, detail="暂存原始文件缺失，无法预览")
+    content = source_path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != stage.source_sha256:
+        raise HTTPException(status_code=409, detail="暂存原始文件 SHA-256 校验失败")
+    try:
+        parsed = parse_fbn_inventory_detail_csv(
+            content, expected_country=stage.country, expected_close_date=stage.close_date
+        )
+    except FbnInventoryReportError as exc:
+        raise HTTPException(status_code=409, detail=f"暂存文件重新校验失败：{exc}") from None
+    rows = parsed["rows"]
+    page = rows[offset:offset + limit]
+    next_offset = offset + len(page) if offset + len(page) < len(rows) else None
+    return {
+        "report_ref": stage.report_ref,
+        "country": stage.country,
+        "close_date": stage.close_date.isoformat(),
+        "source_sha256": stage.source_sha256,
+        "row_count": parsed["row_count"],
+        "sku_count": parsed["sku_count"],
+        "warehouse_count": parsed["warehouse_count"],
+        "qty_by_inventory_type": parsed["qty_by_inventory_type"],
+        "offset": offset,
+        "limit": limit,
+        "returned": len(page),
+        "next_offset": next_offset,
+        "has_more": next_offset is not None,
+        "preview_rows": page,
+        "imported": False,
+        "inventory_mutated": False,
+        "persistence": "read_only_paged_preview_of_verified_staged_source",
+    }
+
+
 @app.get("/api/v1/noon/reports/fbn-inventory/stages/{report_ref}/reconciliation",
          dependencies=[Depends(require_admin)])
 def reconcile_noon_fbn_inventory_report_catalog(
