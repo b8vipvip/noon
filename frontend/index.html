@@ -2030,11 +2030,15 @@ $("createNoonReport").onclick=async()=>{
   let params;
   try{params=JSON.parse($("noonReportParams").value||"{}")}catch(e){box.textContent="导出参数不是有效 JSON："+e.message;return}
   if(!params||typeof params!=="object"||Array.isArray(params)){box.textContent="导出参数必须是 JSON 对象";return}
-  if(!confirm("将向 Noon 官方 Reports API 创建真实导出任务："+category+"。这会在 Noon 账号生成一个报表导出任务，但不会修改商品、价格、库存或订单。确认继续？"))return;
-  // Lock synchronously after confirmation so rapid clicks cannot enqueue duplicate
-  // external Noon exports while the first request is still pending.
+  // Lock before opening the confirmation dialog: queued/programmatic clicks must
+  // not open a second confirmation or race the first external export request.
   noonReportCreationInFlight=true;
   button.disabled=true;
+  if(!confirm("将向 Noon 官方 Reports API 创建真实导出任务："+category+"。这会在 Noon 账号生成一个报表导出任务，但不会修改商品、价格、库存或订单。确认继续？")){
+    noonReportCreationInFlight=false;
+    button.disabled=false;
+    return;
+  }
   box.textContent="正在创建 Noon 官方报表导出任务…";
   try{
     const result=await api("/api/v1/noon/reports/exports",{method:"POST",body:JSON.stringify({export_category_code:category,params,confirm:true})});
