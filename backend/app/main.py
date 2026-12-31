@@ -6402,21 +6402,33 @@ def reconcile_noon_fbn_inventory_report_catalog(
             "damaged": "damaged",
         }
         report_by_product: dict[int, dict[str, int]] = {}
+        report_inventory_types_by_product: dict[int, set[str]] = {}
+        report_product_ids: set[int] = set()
         for item in parsed["rows"]:
-            # Use the same resolved identity as catalog aggregates. This
-            # also excludes every row of a conflicted or ambiguous Noon SKU.
+            # Track product presence independently from comparable inventory
+            # types. Noon may report Researching/NDR/CIR rows for a product;
+            # those rows are not equivalent to local available/reserved/damaged
+            # quantities, but they still prove the product is present in the
+            # report and must not be mislabeled as snapshot-only.
             _, product = mapping_by_noon_sku[item["sku"]]
-            field = report_field_by_type.get(str(item["inventory_type"]).strip().casefold())
-            if product is None or field is None:
+            if product is None:
+                continue
+            report_product_ids.add(product.id)
+            inventory_type = str(item["inventory_type"]).strip().casefold()
+            report_inventory_types_by_product.setdefault(product.id, set()).add(inventory_type)
+            field = report_field_by_type.get(inventory_type)
+            if field is None:
                 continue
             report_by_product.setdefault(product.id, {}).setdefault(field, 0)
             report_by_product[product.id][field] += item["qty"]
 
         comparison_items = []
         comparable_products = set()
-        snapshot_only_products = set(snapshot_by_product) - set(report_by_product)
-        for product_id in sorted(set(report_by_product) | set(snapshot_by_product)):
+        snapshot_only_products = set(snapshot_by_product) - report_product_ids
+        for product_id in sorted(report_product_ids | set(snapshot_by_product)):
             report_values = report_by_product.get(product_id, {})
+            report_inventory_types = sorted(report_inventory_types_by_product.get(product_id, set()))
+            present_in_report = product_id in report_product_ids
             local = snapshot_by_product.get(product_id)
             product = db.get(Product, product_id)
             local_values = ({
@@ -6438,9 +6450,12 @@ def reconcile_noon_fbn_inventory_report_catalog(
             comparison_items.append({
                 "product_id": product_id, "sku": product.sku if product else None,
                 "product_name": product.name if product else None,
+                "report_inventory_types": report_inventory_types,
                 "status": (
                     "compared" if report_values and local else
-                    "not_listed_in_snapshot" if report_values else "not_listed_in_report"
+                    "not_listed_in_snapshot" if report_values else
+                    "present_in_report_uncomparable" if present_in_report else
+                    "not_listed_in_report"
                 ),
                 "variances": variances,
             })
