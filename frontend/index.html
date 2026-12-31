@@ -320,14 +320,15 @@ section[id]{scroll-margin-top:22px}
 <div class="row profit-actions"><button id="profitCalculate">计算利润</button><button class="secondary" id="profitSave">保存测算方案</button></div>
 <div class="profit-group" style="margin-top:18px"><div class="profit-group-head"><span class="step-number">04</span><div><h3>KSA FBN 官方费率估算</h3><p>根据包装后尺寸、商品实重、包装材料重量和公开费率自动分类估算；最终以 Noon VMS 实测为准。</p></div></div>
 <div class="profit-grid">
-
-<div><label class="small muted" for="ksaFbnPhysicalWeight">商品实重（kg）</label><input id="ksaFbnPhysicalWeight" type="number" min="0.001" max="40" step="0.001" value="0.18"></div>
-<div><label class="small muted" for="ksaFbnLength">包装长（cm）</label><input id="ksaFbnLength" type="number" min="0.1" max="300" step="0.1" value="30"></div>
-<div><label class="small muted" for="ksaFbnWidth">包装宽（cm）</label><input id="ksaFbnWidth" type="number" min="0.1" max="300" step="0.1" value="25"></div>
-<div><label class="small muted" for="ksaFbnHeight">包装高（cm）</label><input id="ksaFbnHeight" type="number" min="0.1" max="300" step="0.1" value="2"></div>
-<div><label class="small muted" for="ksaFbnStorageDays">预计仓储天数</label><input id="ksaFbnStorageDays" type="number" min="0" max="365" step="1" value="30"></div><div><label class="small muted" for="ksaFbnReferralRate">KSA Apparel Referral Fee（%）</label><input id="ksaFbnReferralRate" type="number" min="0" max="100" step="0.1" value="27"></div>
+<div><label class="small muted" for="ksaFbnShippingWeight">完整包装实重（kg）</label><input id="ksaFbnShippingWeight" type="number" min="0.001" max="100" step="0.001" required placeholder="样品包装后实测"></div>
+<div><label class="small muted" for="ksaFbnSizeTier">Noon Seller Lab 确认的尺寸等级</label><select id="ksaFbnSizeTier" required><option value="">请先确认包装等级</option><option value="small_envelope">Small Envelope</option><option value="standard_envelope">Standard Envelope</option><option value="large_envelope">Large Envelope</option><option value="standard_parcel">Standard Parcel</option><option value="oversize_parcel">Oversize Parcel</option></select></div>
+<div><label class="small muted" for="ksaFbnLength">包装长（cm）</label><input id="ksaFbnLength" type="number" min="0.1" max="300" step="0.1" required placeholder="完整包装实测"></div>
+<div><label class="small muted" for="ksaFbnWidth">包装宽（cm）</label><input id="ksaFbnWidth" type="number" min="0.1" max="300" step="0.1" required placeholder="完整包装实测"></div>
+<div><label class="small muted" for="ksaFbnHeight">包装高（cm）</label><input id="ksaFbnHeight" type="number" min="0.1" max="300" step="0.1" required placeholder="完整包装实测"></div>
+<div><label class="small muted" for="ksaFbnReferralRate">KSA Apparel Referral Fee（%）</label><input id="ksaFbnReferralRate" type="number" min="0" max="100" step="0.1" value="27"></div>
 <div><label class="small muted" for="ksaFbnPackaging">入仓包装服务</label><select id="ksaFbnPackaging"><option value="none">不使用</option><option value="polybag">Polybag / Shrink Wrap</option><option value="bubble_wrap">Bubble Wrap</option><option value="box_filler">Box with Filler</option></select></div>
-</div><div class="row" style="margin-top:10px"><button class="secondary" id="ksaFbnEstimate">按官方费率估算并填入利润模型</button></div><div id="ksaFbnFeeResult" class="small muted" style="margin-top:8px" aria-live="polite">输入商品实重及完整包装后尺寸，系统将按 Noon 公开规则自动分类并计算计费重量。</div></div>
+<div><label class="small muted" for="ksaFbnLongTermStorage">是否已超过 365 天仓储</label><select id="ksaFbnLongTermStorage"><option value="false">否</option><option value="true">是</option></select></div>
+</div><div class="row" style="margin-top:10px"><button class="secondary" id="ksaFbnEstimate">按官方费率估算并填入利润模型</button></div><div id="ksaFbnFeeResult" class="small muted" style="margin-top:8px" aria-live="polite">请填写售价、完整包装实重、尺寸，并选择 Seller Lab 确认的尺寸等级。仓储费按每月等值估算。</div></div>
 </div><aside class="profit-result-panel"><div class="workflow-kicker">UNIT ECONOMICS</div><h3>单件利润结果</h3><p class="small muted">结果由服务端测算接口返回。调整假设后重新计算，不会自动修改 Noon 售价。</p><div id="profitResult" class="profit-result-empty">填写商品与费用信息后，点击「计算利润」。</div><div class="profit-footnote">测算值仅用于内部决策。平台费率、税务处理及实际结算可能变化，请以官方账单和专业税务意见为准。</div></aside></div>
 <div class="section-head" style="margin-top:22px"><div><h3>已保存利润方案</h3><div class="small muted">可回看不同市场与价格假设。</div></div><button class="secondary" id="profitRefresh">刷新</button></div><div id="profitScenarios" class="muted">加载中…</div>
 </section>
@@ -1681,27 +1682,46 @@ function profitPayload(){
   return payload;
 }
 async function estimateKsaFbnFees(){
-  const box=$("ksaFbnFeeResult");
+  const box=$("ksaFbnFeeResult"),button=$("ksaFbnEstimate");
   try{
     if($("profitCountry").value!=="sa")throw Error("当前官方费率估算仅适用于 KSA，请先选择沙特市场");
-    const price=Number($("profitPrice").value),rate=Number($("ksaFbnReferralRate").value);
-    if(!(price>0))throw Error("请先填写含税售价");
+    const price=$("profitPrice").value.trim(),rate=Number($("ksaFbnReferralRate").value);
+    const tier=$("ksaFbnSizeTier").value;
+    if(!(Number(price)>0))throw Error("请先填写含税售价");
     if(!(rate>=0&&rate<=100))throw Error("Referral fee 比例必须在 0–100 之间");
-    box.textContent="正在读取当前费率规则…";
+    if(!tier)throw Error("必须先选择 Seller Lab 确认的尺寸等级；系统不会自动猜测");
+    for(const id of ["ksaFbnShippingWeight","ksaFbnLength","ksaFbnWidth","ksaFbnHeight"]){
+      if(!$(id).checkValidity())throw Error("请填写有效的"+$(id).labels[0].textContent);
+    }
+    const packaging=$("ksaFbnPackaging").value;
     const payload={
-      selling_price:String(price),referral_fee_rate:String(rate/100),
-      product_physical_weight_kg:$("ksaFbnPhysicalWeight").value,
-      length_cm:$("ksaFbnLength").value,width_cm:$("ksaFbnWidth").value,height_cm:$("ksaFbnHeight").value,
-      storage_days:Number($("ksaFbnStorageDays").value),
-      packaging_service:$("ksaFbnPackaging").value
+      asp_sar:price,size_tier:tier,
+      shipping_weight_kg:$("ksaFbnShippingWeight").value.trim(),
+      length_cm:$("ksaFbnLength").value.trim(),
+      width_cm:$("ksaFbnWidth").value.trim(),
+      height_cm:$("ksaFbnHeight").value.trim(),
+      referral_fee_rate:String(rate/100),
+      long_term_storage_over_365_days:$("ksaFbnLongTermStorage").value==="true",
+      inbound_polybag_service:packaging==="polybag",
+      inbound_bubble_wrap_service:packaging==="bubble_wrap",
+      inbound_box_with_filler_service:packaging==="box_filler"
     };
-    const data=await api("/api/v1/profit/ksa-fbn-fee-estimate",{method:"POST",body:JSON.stringify(payload)});
+    button.disabled=true;box.textContent="正在按 Noon KSA 官方费率计算…";
+    const data=await api("/api/v1/profit/fbn-ksa-fees/calculate",{method:"POST",body:JSON.stringify(payload)});
+    const fees=data.per_unit_fees_excluding_vat;
+    const packagingFee=Number(fees.inbound_polybag_service)+Number(fees.inbound_bubble_wrap_service)+Number(fees.inbound_box_with_filler_service);
     $("profitReferral").value=rate;
-    $("profitFulfilment").value=(Number(data.estimated_outbound_fee)+Number(data.estimated_packaging_service_fee)).toFixed(2);
-    $("profitStorage").value=data.estimated_storage_fee_for_days;
-    const cls=data.classification||{};
-    box.textContent="自动分类："+cls.size_tier+" · 商品实重 "+cls.product_physical_weight_kg+"kg + 包装材料 "+cls.packaging_material_weight_kg+"kg = 计费重量 "+cls.shipping_weight_kg+"kg。已填入利润模型：Referral "+data.estimated_referral_fee+" SAR · FBN 出库 "+data.estimated_outbound_fee+" SAR · 仓储 "+data.estimated_storage_fee_for_days+" SAR · 包装服务 "+data.estimated_packaging_service_fee+" SAR。已知 FBN 费用合计 "+data.estimated_known_fbn_fees_ex_vat+" SAR（未含 VAT）。请再点击「计算利润」；最终以 Seller Lab/VMS 实测为准。";
+    $("profitFulfilment").value=(Number(fees.outbound_fee)+packagingFee).toFixed(2);
+    $("profitStorage").value=fees.monthly_storage_fee;
+    const detail=document.createElement("div");
+    detail.textContent="尺寸等级："+tier+" · 包装后实重："+payload.shipping_weight_kg+"kg · 推荐费："+fees.referral_fee+" SAR · 出库费："+fees.outbound_fee+" SAR · 月仓储："+fees.monthly_storage_fee+" SAR · 长期仓储："+fees.long_term_storage_fee_if_over_365_days+" SAR · 入仓包装服务："+packagingFee.toFixed(2)+" SAR。";
+    const subtotal=document.createElement("strong");
+    subtotal.textContent="已知费用小计（不含 VAT）：SAR "+data.known_fee_subtotal_excluding_vat+" / 件";
+    const note=document.createElement("div");note.className="small muted";
+    note.textContent="已填入利润模型：推荐费率、出库费+所选入仓包装服务、每月仓储费。长期仓储费单独展示，不自动混入常规月仓储；请再点击「计算利润」。"+data.assumptions.join(" ");
+    box.replaceChildren(detail,subtotal,note);
   }catch(e){box.textContent="费率估算失败："+e.message}
+  finally{button.disabled=false}
 }
 $("ksaFbnEstimate").onclick=estimateKsaFbnFees;
 const GLOBAL_CHINA_FIELDS={
