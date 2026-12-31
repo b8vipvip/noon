@@ -4340,8 +4340,8 @@ def test_fbn_inventory_report_reconciliation_rejects_casefold_ambiguous_local_pb
     assert second.status_code == 201, second.text
 
     payload = (
-        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\\n"
-        "2026-12-29,NOON-BARCODE-CASE-1,,RG-BARCODE-CASE-001,JED1,sa,fbn,Saleable live,7\\n"
+        "close_date,sku,psku_canonical,pbarcode_canonical,warehouse_code,country,warehouse_type,inventory_type,qty\n"
+        "2026-12-29,NOON-BARCODE-CASE-1,,RG-BARCODE-CASE-001,JED1,sa,fbn,Saleable live,7\n"
     ).encode()
     staged = client.post(
         "/api/v1/noon/reports/fbn-inventory/stage",
