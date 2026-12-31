@@ -6332,8 +6332,14 @@ def reconcile_noon_fbn_inventory_report_catalog(
         for item in parsed["rows"]:
             psku = str(item.get("psku_canonical") or "").strip().casefold()
             pbarcode = str(item.get("pbarcode_canonical") or "").strip().casefold()
-            psku_product = by_sku.get(psku) if psku else None
-            barcode_product = by_barcode.get(pbarcode) if pbarcode else None
+            psku_matches = by_sku.get(psku, []) if psku else []
+            barcode_matches = by_barcode.get(pbarcode, []) if pbarcode else []
+            # Snapshot comparison must use the same fail-closed mapping rules
+            # as the catalog summary; ambiguous identifiers are not candidates.
+            if len(psku_matches) > 1 or len(barcode_matches) > 1:
+                continue
+            psku_product = psku_matches[0] if psku_matches else None
+            barcode_product = barcode_matches[0] if barcode_matches else None
             if psku_product and barcode_product and psku_product.id != barcode_product.id:
                 continue
             product = psku_product or barcode_product
