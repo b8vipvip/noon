@@ -189,10 +189,24 @@ def verify_browser(base, plan_id, playwright):
             status=200, content_type="application/json",
             body='{"warehouses":[],"pages":1,"has_more":false,"next_token":null}'
         ))
-        page.route("**/api/v1/noon/content/category-attributes", lambda route: route.fulfill(
-            status=200, content_type="application/json",
-            body='{"category_code":"apparel-traditional_wear-shemagh","attributes":[{"attribute_code":"product_title","is_mandatory":true},{"attribute_code":"department","is_mandatory":true}]}'
-        ))
+        def category_schema(route):
+            category = route.request.post_data_json.get("category_code")
+            attributes = [
+                {"attribute_code": "product_title", "attribute_type": "ATTRIBUTE_TYPE_TEXT", "is_mandatory": True},
+                {"attribute_code": "department", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": True,
+                 "attribute_options": ["men", "unisex", "adult_unisex"]},
+                {"attribute_code": "material", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
+                 "attribute_options": ["cotton", "polyester"]},
+                {"attribute_code": "colour_family", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
+                 "attribute_options": ["white", "red"]},
+                {"attribute_code": "country_of_origin", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
+                 "attribute_options": ["china", "india"]},
+                {"attribute_code": "weave_type", "attribute_type": "ATTRIBUTE_TYPE_SELECT", "is_mandatory": False,
+                 "attribute_options": ["woven", "knitted"]},
+            ]
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"category_code": category, "attributes": attributes}))
+        page.route("**/api/v1/noon/content/category-attributes", category_schema)
         page.locator("#noonFbnPreflight").click()
         expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("Noon Service Account 身份认证成功")
         expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("Partner 仓库目录当前返回 0 条")
@@ -200,6 +214,22 @@ def verify_browser(base, plan_id, playwright):
         expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("FBN 使用 Noon 履约仓")
         expect(page.locator("#noonFbnPreflightMsg")).not_to_contain_text("KSA FBN 仓库授权尚未确认")
         expect(page.locator("#noonFbnPreflight")).to_be_enabled()
+        # The product draft must use the currently selected Noon category schema,
+        # and may not proceed with stale or unverified option lists.
+        page.locator("#contentProductCreate").click()
+        expect(page.locator("#contentProductMsg")).to_contain_text("请先点击")
+        page.locator("#contentCategoryCheck").click()
+        expect(page.locator("#contentDepartment option[value='adult_unisex']")).to_have_count(1)
+        expect(page.locator("#contentMaterial option[value='cotton']")).to_have_count(1)
+        expect(page.locator("#contentColour option[value='white']")).to_have_count(1)
+        expect(page.locator("#contentOrigin option[value='china']")).to_have_count(1)
+        expect(page.locator("#contentWeaveType option[value='woven']")).to_have_count(1)
+        page.locator("#contentCategory").select_option("apparel-traditional_wear-ghatra")
+        page.locator("#contentProductCreate").click()
+        expect(page.locator("#contentProductMsg")).to_contain_text("当前所选类目的官方选项")
+        page.locator("#contentCategoryCheck").click()
+        expect(page.locator("#contentCategoryAttrs")).to_contain_text("apparel-traditional_wear-ghatra")
+        expect(page.locator("#contentDepartment option[value='adult_unisex']")).to_have_count(1)
         page.unroute_all()
         page.route("**/*", lambda route: route.continue_()
                    if route.request.url.startswith(base + "/") else route.abort())
