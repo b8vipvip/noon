@@ -194,7 +194,7 @@ def verify_browser(base, plan_id, playwright):
             body='{"category_code":"apparel-traditional_wear-shemagh","attributes":[{"attribute_code":"product_title","is_mandatory":true},{"attribute_code":"department","is_mandatory":true}]}'
         ))
         page.locator("#noonFbnPreflight").click()
-        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("API 身份认证成功")
+        expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("Noon Service Account 身份认证成功")
         expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("Partner 仓库目录当前返回 0 条")
         expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("不影响 FBN 仓库判断")
         expect(page.locator("#noonFbnPreflightMsg")).to_contain_text("FBN 使用 Noon 履约仓")
