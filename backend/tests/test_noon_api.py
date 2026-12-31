@@ -633,3 +633,87 @@ def test_fbn_staged_report_preview_rejects_tampered_source(client, monkeypatch, 
     assert response.status_code == 409
     assert "SHA-256" in response.text
 
+
+
+def test_fbn_snapshot_reconciliation_excludes_conflicting_psku_and_pbarcode(client, monkeypatch, tmp_path):
+    from app import main
+    from app.db import Base
+    from datetime import date, datetime, timezone
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    testing_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(engine)
+    content = (
+        "close_date,barcode,pbarcode_canonical,sku,psku_canonical,warehouse_code,"
+        "country,warehouse_type,inventory_type,exdoc_ref,qty\n"
+        "2026-12-29,123,BAR-B,NOON-1,LOCAL-A,JED1,sa,fbn,Saleable live,,10\n"
+    ).encode()
+    digest = hashlib.sha256(content).hexdigest()
+    staging_dir = tmp_path / "fbn-inventory-report-staging"
+    staging_dir.mkdir()
+    source_path = staging_dir / f"{digest}.csv"
+    source_path.write_bytes(content)
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+
+    db = testing_session()
+    product_a = main.Product(sku="LOCAL-A", pbarcode="BAR-A", name="Product A")
+    product_b = main.Product(sku="LOCAL-B", pbarcode="BAR-B", name="Product B")
+    db.add_all([product_a, product_b])
+    db.flush()
+    snapshot = main.FbnWarehouseSnapshot(
+        snapshot_ref="SNAP-SA-2026-12-29-CONFLICT",
+        country="sa",
+        as_of=datetime(2026, 12, 29, tzinfo=timezone.utc),
+        source_ref="seller-lab-export-conflict-test",
+    )
+    db.add(snapshot)
+    db.flush()
+    db.add(main.FbnWarehouseSnapshotLine(
+        snapshot_id=snapshot.id, product_id=product_a.id,
+        on_hand_quantity=10, reserved_quantity=0, damaged_quantity=0,
+        inbound_quantity=0,
+    ))
+    db.add(main.FbnInventoryReportStage(
+        report_ref=f"FBN-SA-2026-12-29-{digest[:12]}",
+        country="sa", close_date=date(2026, 12, 29),
+        source_filename="inventory.csv", source_sha256=digest,
+        source_byte_count=len(content), source_path=str(source_path),
+        row_count=1, sku_count=1, warehouse_count=1,
+        qty_by_inventory_type_json='{"saleable live": 10}', status="staged",
+    ))
+    db.commit()
+    db.close()
+
+    def override_db():
+        session = testing_session()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[main.get_db] = override_db
+    try:
+        response = client.get(
+            f"/api/v1/noon/reports/fbn-inventory/stages/FBN-SA-2026-12-29-{digest[:12]}/reconciliation",
+            headers=admin_headers(),
+        )
+    finally:
+        app.dependency_overrides.pop(main.get_db, None)
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mapping_counts"]["identifier_conflict"] == 1
+    assert body["snapshot_comparison"]["comparable_product_count"] == 0
+    product_a_comparison = next(
+        item for item in body["snapshot_comparison"]["items"]
+        if item["sku"] == "LOCAL-A"
+    )
+    assert product_a_comparison["status"] == "not_listed_in_report"
+    assert product_a_comparison["variances"] == {}
+    assert body["inventory_mutated"] is False
+
