@@ -485,9 +485,10 @@ Gmail 发件记录（message ID）：
 - 宣称可支持 online store 的 low MOQ，但没有在公开页面给出具体件数；须询问 10/30/50/100 件每款的 MOQ。
 - 支持 OEM：织唛、吊牌、包装盒/袋、条码。
 - 官网称向 Saudi Arabia、UAE、Kuwait、Qatar 等 GCC 市场出口，可走 Jeddah / Jebel Ali 海运及空运。
-- 联系渠道：WhatsApp/电话 +92 300 2267018、+92 308 0883464；官网邮件由 Cloudflare Email Protection 隐藏，尚未获得可直接验证的纯文本邮箱。
+- 联系渠道：官网 WhatsApp/电话 +92 300 2267018、+92 308 0883464；官网 B2B 表单提交失败后，页面显示公开联系邮箱 `info@mnstextile.com`。
 - 工厂地址：5FPR+HFH, Street No. 6, Bilal Nagar, Multan, Pakistan。
-- 当前状态：`lead_only`，尚未联系；本轮未能通过服务器直连该站点（HTTP 403），也未发送 WhatsApp 消息/表单。下一步优先通过官网 WhatsApp/Quote Form 询问小批量 MOQ、真实工厂主体、出口文件和样品安排。
+- 已发送 RFQ 至 `info@mnstextile.com`，Gmail message ID `1a2d05cca9c2a177`。询问 10/30/50/100 件报价、真实 MOQ、规格/检测、样品、包装、出口主体/原产地、付款与发往 KSA 的运费。
+- 当前状态：`lead_only`，已发询价，尚无回复/正式报价/样品；未支付样品费、未下 PO。
 
 **初步优先级：高（仅按产品匹配和公开低 MOQ 声称，不代表资质已通过）。**
 
