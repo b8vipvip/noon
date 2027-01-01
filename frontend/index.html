@@ -984,8 +984,9 @@ async function loadSupplierRfqs(){
   for(const item of rows){
    const row=document.createElement("div");row.className="task";const details=document.createElement("div");
    const title=document.createElement("strong");title.textContent=item.rfq_no+" · "+(item.supplier_name||"供应商 #"+item.supplier_id)+" · "+(labels[item.status]||item.status);
-   const meta=document.createElement("div");meta.className="small muted";meta.textContent=[item.sku,item.channel,item.recipient,item.subject,item.external_message_id,item.sent_at].filter(Boolean).join(" · ");
+   const meta=document.createElement("div");meta.className="small muted";meta.textContent=[item.sku,item.channel,item.recipient,item.subject,item.external_message_id,item.sent_at,item.last_followup_at?("最近跟进 "+item.last_followup_at):null].filter(Boolean).join(" · ");
    const note=document.createElement("div");note.className="small muted";note.textContent=item.notes||"未填写跟进备注";details.append(title,meta,note);
+   for(const ref of (item.attachment_refs||[])){const link=document.createElement("a");link.href=ref.url;link.textContent=ref.name||"附件证据";link.target="_blank";link.rel="noopener noreferrer";link.className="small";details.append(link)}
    const action=document.createElement("div");action.className="row";
    if(item.status!=="closed"){
     const select=document.createElement("select");for(const [value,label] of Object.entries(labels)){const option=new Option(label,value);option.selected=value===item.status;select.add(option)}
@@ -1032,10 +1033,10 @@ async function loadSupplierQuotes(){
    const title=document.createElement("h4");title.textContent=currency+" 报价";box.append(title);
    const table=document.createElement("table");table.className="data-table";
    const thead=document.createElement("thead"),headRow=document.createElement("tr");
-   for(const label of ["排名","供应商","报价编号","单价","MOQ","交期","有效期","备注"]){const th=document.createElement("th");th.textContent=label;headRow.append(th)}
+   for(const label of ["排名","供应商","报价编号","单价","MOQ","交期","有效期","纺织规格 / 包装","备注"]){const th=document.createElement("th");th.textContent=label;headRow.append(th)}
    thead.append(headRow);table.append(thead);
    const tbody=document.createElement("tbody");
-   for(const q of quotes){const tr=document.createElement("tr");for(const value of [q.rank,q.supplier_name,q.quote_no,q.unit_cost+" "+currency,q.moq,q.lead_time_days+" 天",q.valid_until||"未注明",q.notes||"—"]){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}tbody.append(tr)}
+   for(const q of quotes){const tr=document.createElement("tr");for(const value of [q.rank,q.supplier_name,q.quote_no,q.unit_cost+" "+currency,q.moq,q.lead_time_days+" 天",q.valid_until||"未注明",[q.fiber_composition,q.gsm? q.gsm+" GSM":null,q.yarn_count,q.weave_finish,q.dimensions,q.country_of_origin,q.packed_weight_kg? q.packed_weight_kg+" kg":null,(q.packed_length_cm&&q.packed_width_cm&&q.packed_height_cm)?q.packed_length_cm+"×"+q.packed_width_cm+"×"+q.packed_height_cm+" cm":null].filter(Boolean).join(" · ")||"未提供",q.notes||"—"]){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}tbody.append(tr)}
    table.append(tbody);box.append(table);
   }
   for(const note of (data.assumptions||[])){const p=document.createElement("p");p.className="small muted";p.textContent="• "+note;box.append(p)}
