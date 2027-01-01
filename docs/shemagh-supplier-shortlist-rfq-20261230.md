@@ -297,7 +297,7 @@
 | Shaoxing Shafiq Textile（中国） | shafiqfeng@yahoo.com | 已发送 | 先确认是否供应成品 100% cotton headwear；不接受无关面料替代 |
 | Al Andalus Textile（中国） | sales@alandalus-textile.com | 已发送后退信 | 退信 550 5.1.1，邮箱不可递送；标记为失效联系地址，需改走官网联系表单/平台询盘，不再重发该地址 |
 | Link Borders（采购/贸易服务） | orders@linkborders.com | 已发送 | 要求提供真实中国工厂及法律主体，不将其直接认定为制造商 |
-| Desar National Factory / Desar 关联销售 | info@desar.sa | 已发送 | 暂无退信或回复，但未证明送达 |
+| Desar National Factory / Desar 关联销售 | info@desar.sa | 已发送 | 邮箱来源仍待官方核实；暂无退信或回复，不能认定送达 |
 | Desar 官方电商销售 | e-commerce@desarksa.com | 已发送 | 官方店铺页面公开的替代联系方式；要求转接 B2B 团队并确认与工厂关系 |
 | Al-Thagar Arabia | info@althagar.sa | 已发送 | 暂无回复 |
 | Al-Taj 官方店铺 | altaj.store@althagar.sa | 已发送 | 官方店铺联系页列出的邮箱；询问品牌/工厂关系和批发供货 |
