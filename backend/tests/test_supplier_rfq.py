@@ -166,3 +166,27 @@ def test_rfq_attachment_references_and_textile_quote_specs_are_persisted(client)
     assert body["packed_weight_kg"] == "0.350"
     assert body["country_of_origin"] == "CN"
     assert body["test_report_refs"] == [attachment]
+
+
+def test_supplier_quote_compare_returns_textile_specs_and_test_report_refs(client):
+    supplier, product = create_supplier_and_product(client)
+    evidence = {"name": "cotton-test.pdf", "url": "https://supplier.example/cotton-test.pdf",
+                "sha256": "b" * 64, "mime_type": "application/pdf"}
+    created = client.post("/api/v1/supplier-quotes", headers=admin_headers(), json={
+        "quote_no": "SUP-QUOTE-COMPARE-SPECS", "supplier_id": supplier["id"],
+        "product_id": product["id"], "currency": "CNY", "unit_cost": "32.00",
+        "fiber_composition": "100% cotton", "gsm": "118", "yarn_count": "40s",
+        "weave_finish": "plain weave", "dimensions": "55x55 in",
+        "packed_length_cm": "28", "packed_width_cm": "22", "packed_height_cm": "2",
+        "packed_weight_kg": "0.32", "country_of_origin": "CN",
+        "test_report_refs": [evidence]
+    })
+    assert created.status_code == 201
+    compared = client.get(f"/api/v1/supplier-quotes/compare?product_id={product['id']}",
+                          headers=admin_headers())
+    assert compared.status_code == 200
+    row = compared.json()["quotes_by_currency"]["CNY"][0]
+    assert row["fiber_composition"] == "100% cotton"
+    assert row["gsm"] == "118.00"
+    assert row["packed_weight_kg"] == "0.320"
+    assert row["test_report_refs"] == [evidence]
