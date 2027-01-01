@@ -1,5 +1,17 @@
 
 
+## 2027-01-01 Payment Processing Policy 新增结算核验
+
+Noon Global Shipping 页面将 payout 指向常规 Payment Processing Policy。该政策当前公开说明：
+- 每周三生成 statement；包含妥投订单、已付款订单的新客户退货、平台费用和损坏/退货补偿。
+- KSA 本地 SAR 银行账户 payout threshold 为 SAR 100；国际币种银行账户（币种与 marketplace 不同）threshold 为 SAR 1,000。
+- KSA/UAE 付款在周四处理（对应周三 statement 后的下一周）；通常 1–2 个工作日到账。
+- 余额不足门槛滚存；需正向周结算余额、Legal Entity approved、T&C accepted、银行资料有效。
+- statement 争议须在生成后 15 天内提出。
+
+请确认这些一般门槛是否原样适用于当前 Seller ID 的 NGS/Global China Directship，以及 Payoneer/LianLian/WorldFirst/PingPong 的结算币种分类、实际门槛、FX、费用和到账时间。不能仅依据 NGS 页面“Transfer Price 无额外扣费”推断每单即时到账。
+
+
 ## 2027-01-01 Global Shipping 官方原文新增核验问题
 
 Noon 官方 noon Global Shipping 页面新增了以下项目级说明：须有有效中国商业登记；可覆盖 KSA/UAE/Bahrain/Qatar/Kuwait/Oman；妥投后按 USD Transfer Price 支付且该金额不再扣除额外费用；可售退货转为当地 FBN 库存（FBN 费率适用、最多 60 天仓储费豁免）；不可售退货当地清算无卖家收入或可选择 RTV。
