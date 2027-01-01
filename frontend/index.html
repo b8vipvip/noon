@@ -276,6 +276,20 @@ section[id]{scroll-margin-top:22px}
 <div><label class="small muted" for="quoteLeadTime">交期（天）</label><input id="quoteLeadTime" type="number" min="0" max="3650" step="1" value="0"></div>
 <div><label class="small muted" for="quoteValidUntil">报价有效期</label><input id="quoteValidUntil" type="date"></div>
 </div>
+
+<div class="form-pair">
+<div><label class="small muted" for="quoteFiber">纤维成分</label><input id="quoteFiber" placeholder="100% cotton / blend"></div>
+<div><label class="small muted" for="quoteGsm">克重 GSM</label><input id="quoteGsm" type="number" min="0" step="0.01" placeholder="例如 115"></div>
+<div><label class="small muted" for="quoteYarn">纱支</label><input id="quoteYarn" placeholder="例如 40s × 40s"></div>
+<div><label class="small muted" for="quoteWeave">织法 / 后整理</label><input id="quoteWeave" placeholder="plain weave / brushed"></div>
+<div><label class="small muted" for="quoteDimensions">成品尺寸</label><input id="quoteDimensions" placeholder="例如 55 × 55 in"></div>
+<div><label class="small muted" for="quoteOrigin">原产国</label><select id="quoteOrigin"><option value="">未确认</option><option value="CN">中国</option><option value="HK">香港</option><option value="SA">沙特</option><option value="AE">阿联酋</option><option value="GB">英国</option><option value="IN">印度</option><option value="PK">巴基斯坦</option><option value="TR">土耳其</option></select></div>
+<div><label class="small muted" for="quotePackLength">包装长 cm</label><input id="quotePackLength" type="number" min="0" step="0.01"></div>
+<div><label class="small muted" for="quotePackWidth">包装宽 cm</label><input id="quotePackWidth" type="number" min="0" step="0.01"></div>
+<div><label class="small muted" for="quotePackHeight">包装高 cm</label><input id="quotePackHeight" type="number" min="0" step="0.01"></div>
+<div><label class="small muted" for="quotePackWeight">包装重量 kg</label><input id="quotePackWeight" type="number" min="0" step="0.001"></div>
+</div>
+<label class="small muted" for="quoteTestReports">检测报告 / 规格文件 HTTPS 链接（每行一个）</label><textarea id="quoteTestReports" rows="2" placeholder="https://supplier.example/test-report.pdf"></textarea>
 <label class="small muted" for="quoteNotes">报价备注 / 不含费用说明</label><textarea id="quoteNotes" rows="2" placeholder="记录材质、纱支、GSM、尺寸、包装、Incoterm、样品费、运费、关税/VAT 是否包含、报价日期和原始文件位置。"></textarea>
 <div class="row" style="margin-top:10px"><button id="quoteSave">保存供应商正式报价</button><span id="quoteMessage" class="small muted" aria-live="polite">先选择供应商和商品 SKU。</span></div>
 </div>
@@ -290,6 +304,7 @@ section[id]{scroll-margin-top:22px}
 <div><label class="small muted" for="rfqSubject">询价主题</label><input id="rfqSubject" placeholder="Shemagh & Ghutra RFQ"></div>
 <div><label class="small muted" for="rfqMessageId">外部邮件 / 会话 ID</label><input id="rfqMessageId" placeholder="Gmail message ID / 平台会话编号"></div>
 <div><label class="small muted" for="rfqSourceUrl">来源 / 证据链接</label><input id="rfqSourceUrl" placeholder="https://..."></div></div>
+<label class="small muted" for="rfqAttachmentRefs">RFQ 附件 / 报价文件 HTTPS 链接（每行一个；只保存受控引用，不上传文件）</label><textarea id="rfqAttachmentRefs" rows="2" placeholder="https://supplier.example/catalogue.pdf"></textarea>
 <label class="small muted" for="rfqNotes">询价摘要 / 跟进备注</label><textarea id="rfqNotes" rows="2" placeholder="记录询价内容、回复、退信原因；不要写入密钥、证件或银行资料。"></textarea>
 <div class="row" style="margin-top:10px"><button id="rfqSave">保存 RFQ 草稿记录</button><span id="rfqMessage" class="small muted" aria-live="polite">草稿不会自动发出邮件或站内消息。</span></div></div>
 <div id="rfqRecords" class="muted" style="margin-top:12px">加载 RFQ 记录…</div>
@@ -301,7 +316,10 @@ section[id]{scroll-margin-top:22px}
 <div><label class="small muted" for="tierIncoterm">贸易术语</label><select id="tierIncoterm"><option value="">未提供</option><option>EXW</option><option>FCA</option><option>FOB</option><option>CFR</option><option>CIF</option><option>DAP</option><option>DDP</option></select></div>
 <div><label class="small muted" for="tierPlace">指定地点 / 港口</label><input id="tierPlace" placeholder="Riyadh / Jebel Ali / named port"></div>
 <div><label class="small muted" for="tierShipping">该档运费</label><input id="tierShipping" type="number" min="0" step="0.0001" placeholder="未提供可留空"></div>
-<div><label class="small muted" for="tierSample">样品费</label><input id="tierSample" type="number" min="0" step="0.0001" placeholder="未提供可留空"></div></div>
+<div><label class="small muted" for="tierSample">样品费</label><input id="tierSample" type="number" min="0" step="0.0001" placeholder="未提供可留空"></div>
+<div><label class="small muted" for="tierPackaging">包装费</label><input id="tierPackaging" type="number" min="0" step="0.0001" placeholder="未提供可留空"></div>
+<div><label class="small muted" for="tierLeadTime">交期（天）</label><input id="tierLeadTime" type="number" min="0" step="1" placeholder="未提供可留空"></div>
+<div><label class="small muted" for="tierValidUntil">报价有效期</label><input id="tierValidUntil" type="date"></div></div>
 <label class="small muted" for="tierPayment">付款条款</label><input id="tierPayment" placeholder="例如 30% deposit / balance before shipment">
 <div class="row" style="margin-top:10px"><button id="tierSave">保存数量阶梯价</button><span id="tierMessage" class="small muted" aria-live="polite">不同币种和 SKU 不会混合排名。</span></div></div>
 <div id="tierRecords" class="muted" style="margin-top:12px">选择报价后查看阶梯价。</div>
@@ -969,8 +987,9 @@ async function loadSupplierRfqs(){
   for(const item of rows){
    const row=document.createElement("div");row.className="task";const details=document.createElement("div");
    const title=document.createElement("strong");title.textContent=item.rfq_no+" · "+(item.supplier_name||"供应商 #"+item.supplier_id)+" · "+(labels[item.status]||item.status);
-   const meta=document.createElement("div");meta.className="small muted";meta.textContent=[item.sku,item.channel,item.recipient,item.subject,item.external_message_id,item.sent_at].filter(Boolean).join(" · ");
+   const meta=document.createElement("div");meta.className="small muted";meta.textContent=[item.sku,item.channel,item.recipient,item.subject,item.external_message_id,item.sent_at,item.last_followup_at?("最近跟进 "+item.last_followup_at):null].filter(Boolean).join(" · ");
    const note=document.createElement("div");note.className="small muted";note.textContent=item.notes||"未填写跟进备注";details.append(title,meta,note);
+   for(const ref of (item.attachment_refs||[])){const link=document.createElement("a");link.href=ref.url;link.textContent=ref.name||"附件证据";link.target="_blank";link.rel="noopener noreferrer";link.className="small";details.append(link)}
    const action=document.createElement("div");action.className="row";
    if(item.status!=="closed"){
     const select=document.createElement("select");for(const [value,label] of Object.entries(labels)){const option=new Option(label,value);option.selected=value===item.status;select.add(option)}
@@ -1017,10 +1036,10 @@ async function loadSupplierQuotes(){
    const title=document.createElement("h4");title.textContent=currency+" 报价";box.append(title);
    const table=document.createElement("table");table.className="data-table";
    const thead=document.createElement("thead"),headRow=document.createElement("tr");
-   for(const label of ["排名","供应商","报价编号","单价","MOQ","交期","有效期","备注"]){const th=document.createElement("th");th.textContent=label;headRow.append(th)}
+   for(const label of ["排名","供应商","报价编号","单价","MOQ","交期","有效期","纺织规格 / 包装","备注"]){const th=document.createElement("th");th.textContent=label;headRow.append(th)}
    thead.append(headRow);table.append(thead);
    const tbody=document.createElement("tbody");
-   for(const q of quotes){const tr=document.createElement("tr");for(const value of [q.rank,q.supplier_name,q.quote_no,q.unit_cost+" "+currency,q.moq,q.lead_time_days+" 天",q.valid_until||"未注明",q.notes||"—"]){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}tbody.append(tr)}
+   for(const q of quotes){const tr=document.createElement("tr");for(const value of [q.rank,q.supplier_name,q.quote_no,q.unit_cost+" "+currency,q.moq,q.lead_time_days+" 天",q.valid_until||"未注明",[q.fiber_composition,q.gsm? q.gsm+" GSM":null,q.yarn_count,q.weave_finish,q.dimensions,q.country_of_origin,q.packed_weight_kg? q.packed_weight_kg+" kg":null,(q.packed_length_cm&&q.packed_width_cm&&q.packed_height_cm)?q.packed_length_cm+"×"+q.packed_width_cm+"×"+q.packed_height_cm+" cm":null].filter(Boolean).join(" · ")||"未提供",q.notes||"—"]){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}tbody.append(tr)}
    table.append(tbody);box.append(table);
   }
   for(const note of (data.assumptions||[])){const p=document.createElement("p");p.className="small muted";p.textContent="• "+note;box.append(p)}
@@ -1036,10 +1055,17 @@ $("quoteSave").onclick=async()=>{
   await api("/api/v1/supplier-quotes",{method:"POST",body:JSON.stringify({
    supplier_id:supplierId,product_id:productId,quote_no:quoteNo,currency:$("quoteCurrency").value,
    unit_cost:unitCost,moq,lead_time_days:lead,valid_until:$("quoteValidUntil").value||null,
-   notes:$("quoteNotes").value.trim()||null
+   notes:$("quoteNotes").value.trim()||null,
+   fiber_composition:$("quoteFiber").value.trim()||null,gsm:$("quoteGsm").value||null,
+   yarn_count:$("quoteYarn").value.trim()||null,weave_finish:$("quoteWeave").value.trim()||null,
+   dimensions:$("quoteDimensions").value.trim()||null,
+   packed_length_cm:$("quotePackLength").value||null,packed_width_cm:$("quotePackWidth").value||null,
+   packed_height_cm:$("quotePackHeight").value||null,packed_weight_kg:$("quotePackWeight").value||null,
+   country_of_origin:$("quoteOrigin").value||null,
+   test_report_refs:$("quoteTestReports").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(url=>({name:url.split("/").pop()||"evidence",url}))
   })});
   message.textContent="正式报价已保存；仅作为供应商报价记录，不会创建采购单。";
-  $("quoteNumber").value="";$("quoteUnitCost").value="";$("quoteValidUntil").value="";$("quoteNotes").value="";
+  $("quoteNumber").value="";$("quoteUnitCost").value="";$("quoteValidUntil").value="";$("quoteNotes").value="";for(const id of ["quoteFiber","quoteGsm","quoteYarn","quoteWeave","quoteDimensions","quotePackLength","quotePackWidth","quotePackHeight","quotePackWeight","quoteTestReports"])$(id).value="";$("quoteOrigin").value="";
   await loadSupplierQuotes();
  }catch(e){message.textContent=e.message}
 };
@@ -1052,10 +1078,10 @@ $("rfqSave").onclick=async()=>{
   const payload={rfq_no:rfqNo,supplier_id:supplierId,product_id:productValue?Number(productValue):null,
    channel:$("rfqChannel").value,recipient:$("rfqRecipient").value.trim()||null,
    subject:$("rfqSubject").value.trim()||null,external_message_id:$("rfqMessageId").value.trim()||null,
-   source_url:$("rfqSourceUrl").value.trim()||null,notes:$("rfqNotes").value.trim()||null};
+   source_url:$("rfqSourceUrl").value.trim()||null,attachment_refs:$("rfqAttachmentRefs").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(url=>({name:url.split("/").pop()||"attachment",url})),notes:$("rfqNotes").value.trim()||null};
   await api("/api/v1/supplier-rfqs",{method:"POST",body:JSON.stringify(payload)});
   message.textContent="RFQ 草稿已保存；系统没有发送邮件或消息。";
-  for(const id of ["rfqNumber","rfqRecipient","rfqSubject","rfqMessageId","rfqSourceUrl","rfqNotes"])$(id).value="";
+  for(const id of ["rfqNumber","rfqRecipient","rfqSubject","rfqMessageId","rfqSourceUrl","rfqAttachmentRefs","rfqNotes"])$(id).value="";
   await loadSupplierRfqs();
  }catch(e){message.textContent=e.message}
 };
@@ -1071,10 +1097,10 @@ $("tierSave").onclick=async()=>{
   await api("/api/v1/supplier-quotes/"+quoteId+"/tiers",{method:"POST",body:JSON.stringify({
    min_quantity:qty,unit_cost:cost,currency,incoterm:$("tierIncoterm").value||null,
    named_place:$("tierPlace").value.trim()||null,shipping_cost:$("tierShipping").value===""?null:$("tierShipping").value,
-   sample_cost:$("tierSample").value===""?null:$("tierSample").value,payment_terms:$("tierPayment").value.trim()||null
+   sample_cost:$("tierSample").value===""?null:$("tierSample").value,packaging_cost:$("tierPackaging").value===""?null:$("tierPackaging").value,lead_time_days:$("tierLeadTime").value===""?null:Number($("tierLeadTime").value),valid_until:$("tierValidUntil").value||null,payment_terms:$("tierPayment").value.trim()||null
   })});
   message.textContent="阶梯价已保存。";
-  for(const id of ["tierQty","tierCost","tierPlace","tierShipping","tierSample","tierPayment"])$(id).value="";
+  for(const id of ["tierQty","tierCost","tierPlace","tierShipping","tierSample","tierPackaging","tierLeadTime","tierValidUntil","tierPayment"])$(id).value="";
   await loadQuoteTiers();
  }catch(e){message.textContent=e.message}
 };

@@ -83,6 +83,38 @@ def ensure_grn_dispatch_batch_ref_column(connection) -> None:
     )
 
 
+def ensure_supplier_rfq_quote_columns(connection) -> None:
+    """Add RFQ evidence/follow-up and textile quote specification fields idempotently."""
+    inspector = inspect(connection)
+    rfq_columns = {column["name"] for column in inspector.get_columns("supplier_rfqs")}
+    quote_columns = {column["name"] for column in inspector.get_columns("supplier_quotes")}
+    rfq_additions = {
+        "attachment_refs_json": "TEXT NOT NULL DEFAULT '[]'",
+    }
+    for name, sql_type in rfq_additions.items():
+        if name not in rfq_columns:
+            connection.exec_driver_sql(f"ALTER TABLE supplier_rfqs ADD COLUMN {name} {sql_type}")
+    if "last_followup_at" not in rfq_columns:
+        column_type = "TIMESTAMP WITH TIME ZONE" if connection.dialect.name == "postgresql" else "DATETIME"
+        connection.exec_driver_sql(f"ALTER TABLE supplier_rfqs ADD COLUMN last_followup_at {column_type}")
+    quote_additions = {
+        "fiber_composition": "VARCHAR(180)",
+        "gsm": "NUMERIC(10, 2)",
+        "yarn_count": "VARCHAR(80)",
+        "weave_finish": "VARCHAR(180)",
+        "dimensions": "VARCHAR(180)",
+        "packed_length_cm": "NUMERIC(10, 2)",
+        "packed_width_cm": "NUMERIC(10, 2)",
+        "packed_height_cm": "NUMERIC(10, 2)",
+        "packed_weight_kg": "NUMERIC(10, 3)",
+        "country_of_origin": "VARCHAR(2)",
+        "test_report_refs_json": "TEXT NOT NULL DEFAULT '[]'",
+    }
+    for name, sql_type in quote_additions.items():
+        if name not in quote_columns:
+            connection.exec_driver_sql(f"ALTER TABLE supplier_quotes ADD COLUMN {name} {sql_type}")
+
+
 def ensure_supplier_qualification_columns(connection) -> None:
     """Add supplier qualification state/evidence without rewriting existing supplier records."""
     columns = {column["name"] for column in inspect(connection).get_columns("suppliers")}
@@ -146,6 +178,7 @@ async def lifespan(_: FastAPI):
         ensure_grn_dispatch_batch_ref_column(conn)
         ensure_rejected_return_grn_batch_ref_column(conn)
         ensure_supplier_qualification_columns(conn)
+        ensure_supplier_rfq_quote_columns(conn)
         if "attempt_count" not in columns:
             conn.exec_driver_sql("ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_status_claimed_at ON tasks (status, claimed_at)")
@@ -473,6 +506,21 @@ class SupplierLeadUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class SupplierEvidenceRef(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    url: str = Field(min_length=8, max_length=1000)
+    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    mime_type: str | None = Field(default=None, max_length=120)
+
+    @field_validator("url")
+    @classmethod
+    def evidence_url_must_be_https(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise ValueError("证据链接必须使用 HTTPS")
+        return value
+
+
 class SupplierRFQCreate(BaseModel):
     rfq_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     supplier_id: int = Field(gt=0)
@@ -485,6 +533,7 @@ class SupplierRFQCreate(BaseModel):
     sent_at: datetime | None = None
     external_message_id: str | None = Field(default=None, max_length=180)
     source_url: str | None = Field(default=None, max_length=500)
+    attachment_refs: list[SupplierEvidenceRef] = Field(default_factory=list, max_length=20)
     notes: str | None = Field(default=None, max_length=4000)
 
 
@@ -492,6 +541,7 @@ class SupplierRFQStatusUpdate(BaseModel):
     status: str = Field(pattern=r"^(draft|sent|delivery_failed|replied|awaiting_documents|sample_requested|sample_received|sample_approved|closed)$")
     sent_at: datetime | None = None
     external_message_id: str | None = Field(default=None, max_length=180)
+    last_followup_at: datetime | None = None
     notes: str | None = Field(default=None, max_length=4000)
 
 
@@ -520,7 +570,17 @@ class SupplierQuoteCreate(BaseModel):
     lead_time_days: int = Field(default=0, ge=0, le=3650)
     valid_until: date | None = None
     notes: str | None = Field(default=None, max_length=1000)
-
+    fiber_composition: str | None = Field(default=None, max_length=180)
+    gsm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    yarn_count: str | None = Field(default=None, max_length=80)
+    weave_finish: str | None = Field(default=None, max_length=180)
+    dimensions: str | None = Field(default=None, max_length=180)
+    packed_length_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    packed_width_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    packed_height_cm: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    packed_weight_kg: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
+    country_of_origin: str | None = Field(default=None, pattern=r"^(CN|HK|SA|AE|GB|IN|PK|TR)$")
+    test_report_refs: list["SupplierEvidenceRef"] = Field(default_factory=list, max_length=20)
 
 
 class SupplierQuotePurchaseDraftInput(BaseModel):
@@ -722,7 +782,8 @@ def supplier_rfq_dict(db: Session, row: SupplierRFQ):
         "channel": row.channel, "contact_name": row.contact_name, "recipient": row.recipient,
         "subject": row.subject, "status": row.status, "sent_at": row.sent_at,
         "external_message_id": row.external_message_id, "source_url": row.source_url,
-        "notes": row.notes, "created_at": row.created_at, "updated_at": row.updated_at
+        "attachment_refs": json.loads(row.attachment_refs_json or "[]"),
+        "last_followup_at": row.last_followup_at, "notes": row.notes, "created_at": row.created_at, "updated_at": row.updated_at
     }
 
 
@@ -749,7 +810,9 @@ def create_supplier_rfq(body: SupplierRFQCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="供应商不存在")
     if body.product_id is not None and db.get(Product, body.product_id) is None:
         raise HTTPException(status_code=404, detail="商品 SKU 不存在")
-    row = SupplierRFQ(**body.model_dump(exclude={"rfq_no"}), rfq_no=rfq_no)
+    payload = body.model_dump(exclude={"rfq_no", "attachment_refs"})
+    payload["attachment_refs_json"] = json.dumps([item.model_dump() for item in body.attachment_refs])
+    row = SupplierRFQ(**payload, rfq_no=rfq_no)
     db.add(row)
     db.flush()
     audit(db, None, "supplier_rfq.created", None, "draft", {
@@ -793,6 +856,10 @@ def update_supplier_rfq_status(rfq_id: int, body: SupplierRFQStatusUpdate, db: S
         row.sent_at = datetime.now(timezone.utc)
     if body.external_message_id is not None:
         row.external_message_id = body.external_message_id
+    if body.last_followup_at is not None:
+        row.last_followup_at = body.last_followup_at
+    elif body.status in {"sent", "delivery_failed", "replied", "awaiting_documents", "sample_requested", "sample_received", "sample_approved"}:
+        row.last_followup_at = datetime.now(timezone.utc)
     if body.notes is not None:
         row.notes = body.notes
     audit(db, None, "supplier_rfq.status_changed", before, row.status, {
@@ -954,7 +1021,16 @@ def supplier_quote_dict(db: Session, row: SupplierQuote):
         "product_name": product.name if product else None, "currency": row.currency,
         "unit_cost": str(row.unit_cost), "moq": row.moq,
         "lead_time_days": row.lead_time_days, "valid_until": row.valid_until,
-        "status": row.status, "notes": row.notes, "created_at": row.created_at
+        "status": row.status, "notes": row.notes,
+        "fiber_composition": row.fiber_composition, "gsm": str(row.gsm) if row.gsm is not None else None,
+        "yarn_count": row.yarn_count, "weave_finish": row.weave_finish, "dimensions": row.dimensions,
+        "packed_length_cm": str(row.packed_length_cm) if row.packed_length_cm is not None else None,
+        "packed_width_cm": str(row.packed_width_cm) if row.packed_width_cm is not None else None,
+        "packed_height_cm": str(row.packed_height_cm) if row.packed_height_cm is not None else None,
+        "packed_weight_kg": str(row.packed_weight_kg) if row.packed_weight_kg is not None else None,
+        "country_of_origin": row.country_of_origin,
+        "test_report_refs": json.loads(row.test_report_refs_json or "[]"),
+        "created_at": row.created_at
     }
 
 
@@ -974,7 +1050,13 @@ def create_supplier_quote(body: SupplierQuoteCreate, db: Session = Depends(get_d
     row = SupplierQuote(
         quote_no=quote_no, supplier_id=body.supplier_id, product_id=body.product_id,
         currency=body.currency, unit_cost=body.unit_cost, moq=body.moq,
-        lead_time_days=body.lead_time_days, valid_until=body.valid_until, notes=body.notes
+        lead_time_days=body.lead_time_days, valid_until=body.valid_until, notes=body.notes,
+        fiber_composition=body.fiber_composition, gsm=body.gsm, yarn_count=body.yarn_count,
+        weave_finish=body.weave_finish, dimensions=body.dimensions,
+        packed_length_cm=body.packed_length_cm, packed_width_cm=body.packed_width_cm,
+        packed_height_cm=body.packed_height_cm, packed_weight_kg=body.packed_weight_kg,
+        country_of_origin=body.country_of_origin,
+        test_report_refs_json=json.dumps([item.model_dump() for item in body.test_report_refs])
     )
     db.add(row)
     db.flush()
@@ -1032,6 +1114,14 @@ def compare_supplier_quotes(product_id: int, db: Session = Depends(get_db)):
             "supplier_id": row.supplier_id, "supplier_name": suppliers.get(row.supplier_id),
             "unit_cost": str(row.unit_cost), "moq": row.moq,
             "lead_time_days": row.lead_time_days, "valid_until": row.valid_until,
+            "fiber_composition": row.fiber_composition, "gsm": str(row.gsm) if row.gsm is not None else None,
+            "yarn_count": row.yarn_count, "weave_finish": row.weave_finish, "dimensions": row.dimensions,
+            "packed_length_cm": str(row.packed_length_cm) if row.packed_length_cm is not None else None,
+            "packed_width_cm": str(row.packed_width_cm) if row.packed_width_cm is not None else None,
+            "packed_height_cm": str(row.packed_height_cm) if row.packed_height_cm is not None else None,
+            "packed_weight_kg": str(row.packed_weight_kg) if row.packed_weight_kg is not None else None,
+            "country_of_origin": row.country_of_origin,
+            "test_report_refs": json.loads(row.test_report_refs_json or "[]"),
             "notes": row.notes
         } for index, row in enumerate(quotes)]
     return {
