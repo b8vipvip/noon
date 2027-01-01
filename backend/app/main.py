@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, engine, get_db
-from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, FbnInventoryReportStage, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent, ProductImageAsset)
+from .models import (AuditEvent, FbnWarehouseSnapshot, FbnWarehouseSnapshotLine, FbnWarehouseSnapshotExceptionEvent, FbnSellerLabAsnEvidence, FbnDispatchBatch, FbnDispatchHandover, FbnDispatchExceptionEvent, FbnInboundPlanProcurementSource, FbnGrnUnidentifiedResolution, FbnGrnBatch, FbnGrnSubmission, FbnRejectedReturnSubmission, PurchaseOrderLandedCostAllocation, PurchaseOrderLandedCostLine, SupplierQuote, SupplierRFQ, SupplierQuoteTier, FbnGrnReconciliationLine, FbnInboundPlan, FbnInboundPlanLine, InventoryAdjustment, InventoryMovement, NoonExportJob, FbnInventoryReportStage, Product, ProfitScenario, PurchaseOrder, PurchaseOrderLine, Supplier, Task, TaskLog, NoonContentSubmissionClaim, ProductLocalizedContent, ProductImageAsset)
 from .noon_client import (DATA_DIR, NoonApiError, batch_get_pricing, credential_status, get_product_offers, list_warehouses, save_credentials, test_connection, list_content_categories, list_content_category_attributes, upsert_content_product, get_content_product, list_export_categories, create_export, get_export_status)
 from .fbn_inventory_report import (FbnInventoryReportError, MAX_REPORT_BYTES, parse_fbn_inventory_detail_csv)
 from .fbn_ksa_fees import KsaFbnFeeInput, calculate_ksa_fbn_fees
@@ -473,6 +473,43 @@ class SupplierLeadUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class SupplierRFQCreate(BaseModel):
+    rfq_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    supplier_id: int = Field(gt=0)
+    product_id: int | None = Field(default=None, gt=0)
+    channel: str = Field(default="email", pattern=r"^(email|alibaba|made_in_china|whatsapp|phone|other)$")
+    contact_name: str | None = Field(default=None, max_length=180)
+    recipient: str | None = Field(default=None, max_length=300)
+    subject: str | None = Field(default=None, max_length=240)
+    status: str = Field(default="draft", pattern=r"^draft$")
+    sent_at: datetime | None = None
+    external_message_id: str | None = Field(default=None, max_length=180)
+    source_url: str | None = Field(default=None, max_length=500)
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class SupplierRFQStatusUpdate(BaseModel):
+    status: str = Field(pattern=r"^(draft|sent|delivery_failed|replied|awaiting_documents|sample_requested|sample_received|sample_approved|closed)$")
+    sent_at: datetime | None = None
+    external_message_id: str | None = Field(default=None, max_length=180)
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class SupplierQuoteTierCreate(BaseModel):
+    min_quantity: int = Field(gt=0, le=1000000)
+    unit_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    currency: str = Field(pattern=r"^(CNY|SAR|AED|USD)$")
+    incoterm: str | None = Field(default=None, pattern=r"^(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)$")
+    named_place: str | None = Field(default=None, max_length=180)
+    sample_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    shipping_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    packaging_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    lead_time_days: int | None = Field(default=None, ge=0, le=3650)
+    valid_until: date | None = None
+    payment_terms: str | None = Field(default=None, max_length=240)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 class SupplierQuoteCreate(BaseModel):
     quote_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     supplier_id: int = Field(gt=0)
@@ -671,6 +708,134 @@ def purchase_order_dict(db: Session, order: PurchaseOrder):
                    "unit_cost": str(line.unit_cost),
                    "line_total": str(line.unit_cost * line.quantity)} for line in lines]
     }
+
+
+
+
+def supplier_rfq_dict(db: Session, row: SupplierRFQ):
+    supplier = db.get(Supplier, row.supplier_id)
+    product = db.get(Product, row.product_id) if row.product_id else None
+    return {
+        "id": row.id, "rfq_no": row.rfq_no, "supplier_id": row.supplier_id,
+        "supplier_name": supplier.name if supplier else None,
+        "product_id": row.product_id, "sku": product.sku if product else None,
+        "channel": row.channel, "contact_name": row.contact_name, "recipient": row.recipient,
+        "subject": row.subject, "status": row.status, "sent_at": row.sent_at,
+        "external_message_id": row.external_message_id, "source_url": row.source_url,
+        "notes": row.notes, "created_at": row.created_at, "updated_at": row.updated_at
+    }
+
+
+def supplier_quote_tier_dict(row: SupplierQuoteTier):
+    return {
+        "id": row.id, "quote_id": row.quote_id, "min_quantity": row.min_quantity,
+        "unit_cost": str(row.unit_cost), "currency": row.currency,
+        "incoterm": row.incoterm, "named_place": row.named_place,
+        "sample_cost": str(row.sample_cost) if row.sample_cost is not None else None,
+        "shipping_cost": str(row.shipping_cost) if row.shipping_cost is not None else None,
+        "packaging_cost": str(row.packaging_cost) if row.packaging_cost is not None else None,
+        "lead_time_days": row.lead_time_days, "valid_until": row.valid_until,
+        "payment_terms": row.payment_terms, "notes": row.notes, "created_at": row.created_at
+    }
+
+
+@app.post("/api/v1/supplier-rfqs", status_code=201, dependencies=[Depends(require_admin)])
+def create_supplier_rfq(body: SupplierRFQCreate, db: Session = Depends(get_db)):
+    rfq_no = body.rfq_no.strip()
+    if db.scalar(select(SupplierRFQ.id).where(SupplierRFQ.rfq_no == rfq_no)):
+        raise HTTPException(status_code=409, detail="RFQ 编号已存在")
+    supplier = db.get(Supplier, body.supplier_id)
+    if supplier is None:
+        raise HTTPException(status_code=404, detail="供应商不存在")
+    if body.product_id is not None and db.get(Product, body.product_id) is None:
+        raise HTTPException(status_code=404, detail="商品 SKU 不存在")
+    row = SupplierRFQ(**body.model_dump(exclude={"rfq_no"}), rfq_no=rfq_no)
+    db.add(row)
+    db.flush()
+    audit(db, None, "supplier_rfq.created", None, "draft", {
+        "rfq_id": row.id, "rfq_no": row.rfq_no, "supplier_id": row.supplier_id,
+        "product_id": row.product_id, "channel": row.channel
+    })
+    db.commit()
+    db.refresh(row)
+    return supplier_rfq_dict(db, row)
+
+
+@app.get("/api/v1/supplier-rfqs", dependencies=[Depends(require_admin)])
+def list_supplier_rfqs(supplier_id: int | None = None, status: str | None = None,
+                       limit: int = 200, db: Session = Depends(get_db)):
+    allowed = {"draft", "sent", "delivery_failed", "replied", "awaiting_documents",
+               "sample_requested", "sample_received", "sample_approved", "closed"}
+    if status is not None and status not in allowed:
+        raise HTTPException(status_code=422, detail="RFQ 状态无效")
+    query = select(SupplierRFQ)
+    if supplier_id is not None:
+        query = query.where(SupplierRFQ.supplier_id == supplier_id)
+    if status is not None:
+        query = query.where(SupplierRFQ.status == status)
+    rows = db.scalars(query.order_by(SupplierRFQ.created_at.desc(), SupplierRFQ.id.desc())
+                      .limit(max(1, min(limit, 500)))).all()
+    return [supplier_rfq_dict(db, row) for row in rows]
+
+
+@app.patch("/api/v1/supplier-rfqs/{rfq_id}/status", dependencies=[Depends(require_admin)])
+def update_supplier_rfq_status(rfq_id: int, body: SupplierRFQStatusUpdate, db: Session = Depends(get_db)):
+    row = db.get(SupplierRFQ, rfq_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="RFQ 记录不存在")
+    if row.status == "closed" and body.status != "closed":
+        raise HTTPException(status_code=409, detail="已关闭 RFQ 不允许重新打开；请创建新的 RFQ 记录")
+    before = row.status
+    row.status = body.status
+    if body.sent_at is not None:
+        row.sent_at = body.sent_at
+    elif body.status == "sent" and row.sent_at is None:
+        row.sent_at = datetime.now(timezone.utc)
+    if body.external_message_id is not None:
+        row.external_message_id = body.external_message_id
+    if body.notes is not None:
+        row.notes = body.notes
+    audit(db, None, "supplier_rfq.status_changed", before, row.status, {
+        "rfq_id": row.id, "rfq_no": row.rfq_no, "external_message_id": row.external_message_id
+    })
+    db.commit()
+    db.refresh(row)
+    return supplier_rfq_dict(db, row)
+
+
+@app.post("/api/v1/supplier-quotes/{quote_id}/tiers", status_code=201,
+          dependencies=[Depends(require_admin)])
+def create_supplier_quote_tier(quote_id: int, body: SupplierQuoteTierCreate, db: Session = Depends(get_db)):
+    quote = db.get(SupplierQuote, quote_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="供应商报价不存在")
+    if quote.currency != body.currency:
+        raise HTTPException(status_code=422, detail="阶梯报价币种必须与所属正式报价一致")
+    if db.scalar(select(SupplierQuoteTier.id).where(
+        SupplierQuoteTier.quote_id == quote_id,
+        SupplierQuoteTier.min_quantity == body.min_quantity
+    )):
+        raise HTTPException(status_code=409, detail="该数量档位已存在")
+    row = SupplierQuoteTier(quote_id=quote_id, **body.model_dump())
+    db.add(row)
+    db.flush()
+    audit(db, None, "supplier_quote_tier.created", None, str(row.unit_cost), {
+        "quote_id": quote_id, "tier_id": row.id, "min_quantity": row.min_quantity,
+        "currency": row.currency
+    })
+    db.commit()
+    db.refresh(row)
+    return supplier_quote_tier_dict(row)
+
+
+@app.get("/api/v1/supplier-quotes/{quote_id}/tiers", dependencies=[Depends(require_admin)])
+def list_supplier_quote_tiers(quote_id: int, db: Session = Depends(get_db)):
+    if db.get(SupplierQuote, quote_id) is None:
+        raise HTTPException(status_code=404, detail="供应商报价不存在")
+    rows = db.scalars(select(SupplierQuoteTier).where(
+        SupplierQuoteTier.quote_id == quote_id
+    ).order_by(SupplierQuoteTier.min_quantity, SupplierQuoteTier.id)).all()
+    return [supplier_quote_tier_dict(row) for row in rows]
 
 
 @app.post("/api/v1/suppliers", status_code=201, dependencies=[Depends(require_admin)])

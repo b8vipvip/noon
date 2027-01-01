@@ -364,9 +364,23 @@ Gmail 发件记录（message ID）：
 - 已明确识别两处退信：`info@yazeedfabrics.com` 和 `sales@alandalus-textile.com`。停止向这两个地址重复发送。
 - Yazeed 只保留 `office@yazeedfabrics.com` 为待确认地址。
 - Nashat 是当前新增的高优先级制造商候选，但仍需核验其 UAE/UK 生产关系、CR、VAT、原产地及样品。
-- Siraj Attar 作为 KSA 品牌/本地渠道候选，通过官方电话/WhatsApp 联系；由于当前连接工具没有 WhatsApp 发送能力，未冒充已联系。
+- Siraj Attar 作为 KSA 品牌/本地渠道候选，已通过官网公开的 `care@sirajattarbros.com` 发送 RFQ；该邮箱来自官网 Contact Us 页面，Gmail message ID `1a2cf82dbe1177cb`。官网同时公开电话/WhatsApp `+966 920007805`、CR `7018064480`、VAT `300189681700003`。尚未收到回复；不推定其为制造工厂。
 - Alibaba/Made-in-China 当前没有可用的站内聊天/询盘连接器；本轮没有假称已向 Jiyun、Lanna 或 Youbang 平台站内发送消息。
 - 所有供应商仍为 `lead_only`；无正式报价、样品验收、合规文件核验或采购批准。
 - 未支付样品费、未创建采购单、未创建 ASN、未修改 Noon 真实商品/价格/库存。
 
 后续动作：检查新邮件回复/退信；对未回的有效邮箱按 2–3 个工作日节奏跟进；通过官方 B2B 平台联系中国候选；收齐文件和样品后再建立正式报价及验收记录。
+
+
+## 15. Siraj Attar 官方联系渠道复核及 RFQ（2027-01-01）
+
+通过该企业官网 Contact Us 页面二次核验到正式客户服务邮箱 `care@sirajattarbros.com`，不再仅依赖早前的电话线索。已发送一封询价邮件，要求转接批发/B2B 团队，并按具体 SKU 分别提供红白 Shemagh、白色 Ghutra、礼盒套装的 10/30/50/100 件价格、MOQ、样品、材质规格、检测报告、制造商、原产地、CR/VAT 发票、沙特 FBN 送仓费用和付款条件。
+
+- 收件地址：`care@sirajattarbros.com`
+- Gmail message ID：`1a2cf82dbe1177cb`
+- 邮件主题：`RFQ – Shemagh & Ghutra Wholesale Supply for Saudi E-commerce (10/30/50/100 pcs)`
+- 官网公开电话/WhatsApp：`+966 920007805`
+- 官网公开 CR：`7018064480`
+- 官网公开 VAT：`300189681700003`
+- 官网来源：https://sirajattarbros.com/اتصل-بنا/page-403143491
+- 状态：已发送；尚无回复、正式报价或样品；仍为 `lead_only`，不视为已通过准入。
