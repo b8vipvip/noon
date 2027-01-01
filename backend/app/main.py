@@ -506,6 +506,21 @@ class SupplierLeadUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class SupplierEvidenceRef(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    url: str = Field(min_length=8, max_length=1000)
+    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    mime_type: str | None = Field(default=None, max_length=120)
+
+    @field_validator("url")
+    @classmethod
+    def evidence_url_must_be_https(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise ValueError("证据链接必须使用 HTTPS")
+        return value
+
+
 class SupplierRFQCreate(BaseModel):
     rfq_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     supplier_id: int = Field(gt=0)
@@ -543,21 +558,6 @@ class SupplierQuoteTierCreate(BaseModel):
     valid_until: date | None = None
     payment_terms: str | None = Field(default=None, max_length=240)
     notes: str | None = Field(default=None, max_length=1000)
-
-
-class SupplierEvidenceRef(BaseModel):
-    name: str = Field(min_length=1, max_length=180)
-    url: str = Field(min_length=8, max_length=1000)
-    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
-    mime_type: str | None = Field(default=None, max_length=120)
-
-    @field_validator("url")
-    @classmethod
-    def evidence_url_must_be_https(cls, value: str) -> str:
-        parsed = urlsplit(value)
-        if parsed.scheme != "https" or not parsed.netloc:
-            raise ValueError("证据链接必须使用 HTTPS")
-        return value
 
 
 class SupplierQuoteCreate(BaseModel):
