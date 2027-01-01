@@ -12,7 +12,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -2883,6 +2883,15 @@ class GlobalChinaTransferPriceInput(BaseModel):
         return self
 
 
+
+class GlobalChinaPayoutTimingInput(BaseModel):
+    payout_account_type: str = Field(pattern=r"^(local_sar|international_currency)$")
+    transfer_price_usd: Decimal = Field(gt=0, max_digits=12, decimal_places=4)
+    usd_to_sar: Decimal = Field(gt=0, max_digits=12, decimal_places=6)
+    expected_delivered_units_per_week: int = Field(gt=0, le=1000000)
+    return_reserve_percent: Decimal = Field(default=Decimal("0"), ge=0, lt=100, max_digits=5, decimal_places=2)
+
+
 def _global_china_transfer_price_result(data: GlobalChinaTransferPriceInput) -> dict[str, Any]:
     volumetric = data.length_cm * data.width_cm * data.height_cm / Decimal("5000")
     chargeable = max(data.actual_weight_kg, volumetric)
@@ -2926,6 +2935,41 @@ def _global_china_transfer_price_result(data: GlobalChinaTransferPriceInput) -> 
 @app.post("/api/v1/profit/global-china-transfer-price/calculate", dependencies=[Depends(require_admin)])
 def calculate_global_china_transfer_price(body: GlobalChinaTransferPriceInput):
     return _global_china_transfer_price_result(body)
+
+
+
+def _global_china_payout_timing_result(data: GlobalChinaPayoutTimingInput) -> dict[str, Any]:
+    # Public policy thresholds are general KSA payment policy assumptions;
+    # account-specific NGS overrides must be confirmed in the seller agreement.
+    threshold_sar = Decimal("100") if data.payout_account_type == "local_sar" else Decimal("1000")
+    gross_weekly_sar = data.transfer_price_usd * data.usd_to_sar * data.expected_delivered_units_per_week
+    net_weekly_sar = gross_weekly_sar * (Decimal("1") - data.return_reserve_percent / Decimal("100"))
+    cycles = int((threshold_sar / net_weekly_sar).to_integral_value(rounding=ROUND_CEILING))
+    days_to_threshold = cycles * 7
+    statement_to_arrival_days = 9
+    return {
+        "currency": "SAR",
+        "payout_account_type": data.payout_account_type,
+        "payout_threshold_sar": _money(threshold_sar),
+        "gross_weekly_delivered_value_sar": _money(gross_weekly_sar),
+        "net_weekly_value_after_return_reserve_sar": _money(net_weekly_sar),
+        "estimated_statement_cycles_to_threshold": cycles,
+        "estimated_days_to_threshold": days_to_threshold,
+        "assumed_statement_to_bank_arrival_days": statement_to_arrival_days,
+        "estimated_days_from_first_full_week_to_bank_arrival": days_to_threshold + statement_to_arrival_days,
+        "assumptions": [
+            "按公开 Payment Processing Policy 的一般 KSA 门槛模拟：本地 SAR 账户 SAR 100，国际币种账户 SAR 1,000；当前 Seller ID 的 NGS/Global China 是否适用仍须书面确认。",
+            "假设每周妥投订单量稳定，按 Transfer Price × USD/SAR 汇率估算周净额；退货准备金是运营人员输入的压力测试比例，不代表 Noon 实际扣款。",
+            "按每周一个 statement 周期估算达到门槛所需周期；达到门槛后的 statement 至银行到账暂按 9 天估算（处理及银行到账），节假日可能延迟。",
+            "该估算从第一个完整周周期开始，不是单笔订单的保证到账日期；实际以 Seller Lab statement、Payment Processing Policy 和 NGS Agreement 为准。",
+            "不计银行/第三方支付服务商 FX 或收款费；Noon Global Shipping 页面所述 Transfer Price 不额外扣费，不代表第三方收款成本为零。",
+        ],
+    }
+
+
+@app.post("/api/v1/profit/global-china-payout-timing/calculate", dependencies=[Depends(require_admin)])
+def calculate_global_china_payout_timing(body: GlobalChinaPayoutTimingInput):
+    return _global_china_payout_timing_result(body)
 
 
 @app.post("/api/v1/profit/fbn-ksa-fees/calculate", dependencies=[Depends(require_admin)])
