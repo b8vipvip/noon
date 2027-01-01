@@ -280,3 +280,21 @@ https://supportagent.noon.partners/portal/en/kb/articles/how-to-calculate-the-di
 - Noon Global Shipping：https://supportagent.noon.partners/portal/en/kb/articles/noon-global-shipping-program
 - Global China Directship：https://helpcenter.noon.partners/en/category/global-selling/overview-of-noon-global-china-selling-and-step-by-step-setup-guide
 - KSA FBP DirectShip fee：https://supportagent.noon.partners/portal/en/kb/articles/how-to-calculate-the-directship-fee-in-ksa
+
+
+## 9. 2027-01-01 付款处理政策核验（NGS 的常规结算门槛）
+
+noon Global Shipping 页面指向普通 Payment Processing Policy。该政策当前公开内容补充了 NGS Transfer Price 的“结算时间/门槛”边界：
+
+- Noon 每周三生成 statement，内容包含该期间已妥投订单、之前 statement 已付款订单在本期新收到的客户退货、平台费用及损坏/退货补偿。
+- KSA/UAE 付款按周处理，但须满足正向周结算余额（销售收入扣除退货后大于应付费用）。
+- KSA 本地币种银行账户（SAR）最低 payout threshold 为 SAR 100。
+- KSA 国际币种银行账户（账户币种不同于 marketplace 币种）最低 payout threshold 为 SAR 1,000。
+- 达到门槛后，UAE/KSA statement 对应付款在下一周周四处理；政策称款项通常在到期日后 1–2 个工作日到账，节假日可能延迟。
+- 低于门槛的余额滚存到后续周期；Legal Entity 必须已批准并关联店铺、商业文件有效、T&C 已接受、银行资料准确。
+- 对周结算单的争议须在 statement 生成后 15 天内提出。
+
+官方来源：
+https://helpcenter.noon.partners/en/category/finance-and-payments/payments-processing-policy
+
+**项目影响：** NGS 文章虽然称“成功妥投后按 Transfer Price 支付、Transfer Price 不再扣除额外费用”，但不能据此推断每笔订单即时到账或无周结算门槛。对中国主体使用 USD 收款账户/第三方 payout provider 时，当前政策的“international currency”分类、NGS 专项安排及最低门槛必须以该 Seller ID 的 Payment Method / NGS agreement 核实。模型应把回款时间和资金占用单独列示，不能只看单件 Transfer Price 毛利。
