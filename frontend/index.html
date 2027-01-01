@@ -414,6 +414,17 @@ section[id]{scroll-margin-top:22px}
 </div>
 <div class="row" style="margin-top:12px"><button id="globalChinaCalculate">计算 USD Transfer Price</button></div>
 <div id="globalChinaResult" class="small muted" style="margin-top:12px" aria-live="polite">请先选择本地商品，填写正式成本、汇率及完整包装实测数据。FBN 仍是首选履约路线；本测算不代表直发项目获批。</div>
+<div class="section-head" style="margin-top:20px"><h3>NGS 回款门槛与资金占用模拟</h3><span class="small muted">公开政策假设 · 非账户确认</span></div>
+<div class="notice small">仅模拟一般 KSA Payment Processing Policy：本地 SAR 账户门槛 SAR 100，国际币种账户 SAR 1,000。当前 Seller ID 的 NGS 专项门槛、第三方收款费用和汇率仍须 Noon 书面确认。此处不是单笔订单到账承诺。</div>
+<div class="profit-grid">
+<div><label class="small muted" for="ngsPayoutAccount">收款账户类型</label><select id="ngsPayoutAccount"><option value="local_sar">KSA 本地 SAR 账户（SAR 100）</option><option value="international_currency">国际币种账户（SAR 1,000）</option></select></div>
+<div><label class="small muted" for="ngsTransferPrice">Transfer Price（USD / 件）</label><input id="ngsTransferPrice" type="number" min="0.0001" step="0.0001" placeholder="来自上方测算或正式报价"></div>
+<div><label class="small muted" for="ngsUsdSar">USD / SAR 测算汇率</label><input id="ngsUsdSar" type="number" min="0.000001" step="0.000001" value="3.75"></div>
+<div><label class="small muted" for="ngsWeeklyUnits">每周预计妥投件数</label><input id="ngsWeeklyUnits" type="number" min="1" step="1" value="10"></div>
+<div><label class="small muted" for="ngsReturnReserve">退货/冲回压力准备金（%）</label><input id="ngsReturnReserve" type="number" min="0" max="99.99" step="0.01" value="10"></div>
+</div>
+<div class="row" style="margin-top:10px"><button id="ngsPayoutCalculate" class="secondary">模拟回款周期</button></div>
+<div id="ngsPayoutResult" class="small muted" style="margin-top:10px" aria-live="polite">输入 Transfer Price、汇率和每周妥投件数后模拟。</div>
 </section>
 <section class="card" id="fbnInboundWorkbench">
 <div class="section-head"><h2>FBN 入仓计划与 GRN 跟踪</h2><span class="small muted">本地计划 · Seller Lab 人工 ASN</span></div>
@@ -1964,6 +1975,24 @@ async function calculateGlobalChinaTransferPrice(){
 $("globalChinaCalculate").onclick=calculateGlobalChinaTransferPrice;
 $("globalChinaSku").onchange=resetGlobalChinaSkuInputs;
 for(const id of globalChinaInputIds)$(id).addEventListener("input",()=>invalidateGlobalChinaResult());
+
+$("ngsPayoutCalculate").onclick=async()=>{
+ const box=$("ngsPayoutResult"),button=$("ngsPayoutCalculate");
+ const transfer=$("ngsTransferPrice").value,fx=$("ngsUsdSar").value,units=$("ngsWeeklyUnits").value,reserve=$("ngsReturnReserve").value;
+ if(!transfer||!fx||!units||Number(transfer)<=0||Number(fx)<=0||!Number.isInteger(Number(units))||Number(units)<=0||Number(reserve)<0||Number(reserve)>=100){box.textContent="请填写有效的 Transfer Price、USD/SAR 汇率、每周妥投件数和 0–99.99% 准备金。";return}
+ button.disabled=true;box.textContent="正在模拟…";
+ try{
+  const data=await api("/api/v1/profit/global-china-payout-timing/calculate",{method:"POST",body:JSON.stringify({payout_account_type:$("ngsPayoutAccount").value,transfer_price_usd:transfer,usd_to_sar:fx,expected_delivered_units_per_week:Number(units),return_reserve_percent:reserve})});
+  box.replaceChildren();
+  const title=document.createElement("strong");title.textContent="预计 "+data.estimated_statement_cycles_to_threshold+" 个周结算周期达到门槛 · 约 "+data.estimated_days_from_first_full_week_to_bank_arrival+" 天后银行到账";
+  const detail=document.createElement("div");detail.className="small";detail.textContent="门槛 SAR "+data.payout_threshold_sar+" · 每周妥投额 SAR "+data.gross_weekly_delivered_value_sar+" · 退货准备后 SAR "+data.net_weekly_value_after_return_reserve_sar+" · 达门槛后预计到账 "+data.assumed_statement_to_bank_arrival_days+" 天";
+  const note=document.createElement("div");note.className="small muted";note.textContent=data.assumptions.join(" ");
+  box.append(title,detail,note);
+ }catch(e){box.textContent="模拟失败："+e.message}
+ finally{button.disabled=false}
+};
+for(const id of ["ngsPayoutAccount","ngsTransferPrice","ngsUsdSar","ngsWeeklyUnits","ngsReturnReserve"])$(id).addEventListener("input",()=>{$("ngsPayoutResult").textContent="模拟条件已变化，请重新计算。"});
+
 async function calculateProfit(save){
   const box=$("profitResult");
   try{
