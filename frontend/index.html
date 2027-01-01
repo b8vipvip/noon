@@ -1985,7 +1985,7 @@ $("ngsPayoutCalculate").onclick=async()=>{
   const data=await api("/api/v1/profit/global-china-payout-timing/calculate",{method:"POST",body:JSON.stringify({payout_account_type:$("ngsPayoutAccount").value,transfer_price_usd:transfer,usd_to_sar:fx,expected_delivered_units_per_week:Number(units),return_reserve_percent:reserve})});
   box.replaceChildren();
   const title=document.createElement("strong");title.textContent="预计 "+data.estimated_statement_cycles_to_threshold+" 个周结算周期达到门槛 · 约 "+data.estimated_days_from_first_full_week_to_bank_arrival+" 天后银行到账";
-  const detail=document.createElement("div");detail.className="small";detail.textContent="门槛 SAR "+data.payout_threshold_sar+" · 每周妥投额 SAR "+data.gross_weekly_delivered_value_sar+" · 退货准备后 SAR "+data.net_weekly_value_after_return_reserve_sar+" · 达门槛后预计到账 "+data.assumed_statement_to_bank_arrival_days+" 天";
+  const detail=document.createElement("div");detail.className="small";detail.textContent="门槛 SAR "+data.payout_threshold_sar+" · 每周妥投额 SAR "+data.gross_weekly_delivered_value_sar+" · 退货准备后 SAR "+data.net_weekly_value_after_return_reserve_sar+" · 达门槛时预计余额 SAR "+data.estimated_balance_when_threshold_reached_sar+"（超门槛 "+data.estimated_excess_over_threshold_sar+"） · 单周达到门槛所需件数 "+data.minimum_delivered_units_per_week_for_single_cycle_payout+" · 达门槛后预计到账 "+data.assumed_statement_to_bank_arrival_days+" 天";
   const note=document.createElement("div");note.className="small muted";note.textContent=data.assumptions.join(" ");
   box.append(title,detail,note);
  }catch(e){box.textContent="模拟失败："+e.message}
