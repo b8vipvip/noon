@@ -96,6 +96,57 @@ class SupplierQuote(Base):
     )
 
 
+class SupplierRFQ(Base):
+    __tablename__ = "supplier_rfqs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    rfq_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    supplier_id: Mapped[int] = mapped_column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
+    product_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("products.id"), nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(24), nullable=False, default="email")
+    contact_name: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    recipient: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    subject: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft", index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    external_message_id: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    __table_args__ = (
+        CheckConstraint("channel IN ('email','alibaba','made_in_china','whatsapp','phone','other')"),
+        CheckConstraint("status IN ('draft','sent','delivery_failed','replied','awaiting_documents','sample_requested','sample_received','sample_approved','closed')"),
+    )
+
+
+class SupplierQuoteTier(Base):
+    __tablename__ = "supplier_quote_tiers"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    quote_id: Mapped[int] = mapped_column(Integer, ForeignKey("supplier_quotes.id"), nullable=False, index=True)
+    min_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    incoterm: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    named_place: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    sample_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    shipping_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    packaging_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    lead_time_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    payment_terms: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("quote_id", "min_quantity", name="uq_supplier_quote_tier_quantity"),
+        CheckConstraint("min_quantity > 0"),
+        CheckConstraint("unit_cost >= 0"),
+        CheckConstraint("sample_cost IS NULL OR sample_cost >= 0"),
+        CheckConstraint("shipping_cost IS NULL OR shipping_cost >= 0"),
+        CheckConstraint("packaging_cost IS NULL OR packaging_cost >= 0"),
+        CheckConstraint("lead_time_days IS NULL OR lead_time_days >= 0"),
+    )
+
+
 class Product(Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
