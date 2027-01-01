@@ -72,3 +72,44 @@
 - KSA 本地企业官网与商家目录；批发能力、库存、VAT 状态、FBN 送仓能力均待供应商书面确认。
 
 本文件是公开信息初筛，不代表已联系或背书任何供应商，也不代表商品质量、销量、商家信用或法律合规已验证。
+
+
+## 6. 2027-01-01 Noon KSA 竞品公开页复核快照（10 个商品）
+
+> 说明：以下是本轮公开搜索结果中最近可见的页面数据；不同商品页面的抓取时间并不完全一致，价格/折扣/配送承诺可能随账号、城市、促销和时间变化。记录的是页面标价，不是成交价或销量。评论数不代表销量，卖家评分与商品评分分开记录。
+
+| # | 商品 / 品牌 | 可见价格（SAR） | 商品评分 / 评价数 | 页面可见信息 | 商品页 |
+|---:|---|---:|---|---|---|
+| 1 | Al-Bassam Black Seal Shemagh | 129 | 4.1 / 70 | 页面搜索结果显示 Keffiyeh 类目 #1；100% cotton、Saudi origin 文案；55/58/60 | https://www.noon.com/saudi-en/al-bassam-black-seal-shemagh/Z1E38274C68A49840AC95Z/p/ |
+| 2 | Lebbson Premium White Cotton Ghutra | 90 | 4.9 / 14 | 白色棉质；54/56/58/60；卖家 Raweat Albalad，卖家评分 3.4、70% positive | https://www.noon.com/saudi-en/lebbson-premium-white-cotton-ghutra/Z00537F35D9B333B9767EZ/p/ |
+| 3 | Alyashmac Cotton Shemagh Red/White（N25968152V） | 130 | 4.3 / 9 | 棉材质、红白、型号 Y17；55/58/60 UK；卖家 Al-Yashmac | https://www.noon.com/saudi-en/cotton-shemagh-red-white/N25968152V/p/ |
+| 4 | Alyashmac Classic Style Cotton Ghatra White | 99 | 4.6 / 11 | 白色棉 Ghatra；54/56/58/60 UK；卖家 Al-Yashmac | https://www.noon.com/saudi-en/classic-style-cotton-ghatra-white/N20416141V/p/ |
+| 5 | Alyashmac Formal Printed Shemagh Red/White | 120 | 4.6 / 7 | 红白棉质；55/58/60；卖家 Al-Yashmac | https://www.noon.com/saudi-en/formal-printed-shemagh-red-white/N25753452V/p/ |
+| 6 | Generic Ravina Red Shemagh 2026, 100% Cotton | 149 | 商品独立评分未显示；卖家评分 3.9、67% positive | 100% cotton；55/58/60；卖家 Ward Robe Foundation；Noon Express 标识 | https://www.noon.com/saudi-en/ravina-red-shemagh-2026-100-cotton/ZD0D6FE46D62DAB14E7A8Z/p/ |
+| 7 | Generic Dedeman Shemagh, 100% Cotton | 154 | 商品独立评分未显示；卖家评分 3.8、66% positive | 100% cotton；55/58/60；卖家 Ward Robe Foundation；Noon Express 标识 | https://www.noon.com/saudi-en/dedeman-shemagh-100-cotton/Z062A3DC8DD69AD24AAB7Z/p/ |
+| 8 | BAIT AL KANDORA Classic Cotton Shemagh Red/White | 142 | 2.8 / 6 | 红白棉质；55/52；仅剩 3 件为页面当时提示；卖家 Yynis | https://www.noon.com/saudi-en/classic-cotton-shemagh-red-white/N46378632V/p/ |
+| 9 | Luis Figo Casual Shemagh Red and White | 115 | 3.9 / 7 | 红白；尺码 52/55/58/60；页面当时显示仅剩 3 件；卖家 fan alshamagh | https://www.noon.com/saudi-en/luis-figo-casual-shemagh-red-and-white-excellent-material/ZCAE04FADDB33488B07ABZ/p/ |
+| 10 | OARGZAM Red Shemagh OR508 R | 95 | 4.4 / 17 | 红色；55/58/60；卖家 Al Sanad | https://www.noon.com/saudi-en/men-s-oargzam-red-shemagh-or508-r/ZE492A4BE4090B678A919Z/p/ |
+
+### 6.1 价格观察（不能跨 SKU 直接下结论）
+
+- 本轮红白/红色 Shemagh 样本（排除白色 Ghutra）可见价约 SAR 95–154；中位数约 SAR 129.5。
+- 白色 Ghutra 两个样本约 SAR 90–99；样本量仅 2，不足以形成市场均价。
+- Al-Bassam Black Seal 的页面可见类目排名 #1，但该排名不是销量数据，也不代表其长期排名。
+- 同一品牌的不同型号、不同尺码/颜色、不同卖家可能出现多个独立商品页；不能把同品牌评分当成每个 SKU 的商品评分。
+- 包装/礼盒、GSM、纱支、织法、色牢度、缩水率、实际净重、包装尺寸和实际履约渠道仍有大量缺项；不能只按标价与评分选供应商或首发 SKU。
+
+### 6.2 英文与阿拉伯语搜索关键词种子
+
+这些是用于下一轮 Noon 搜索联想和商品检索的关键词种子，尚未声称是平台搜索量排名：
+- English: `Saudi shemagh`, `red white shemagh`, `100% cotton shemagh`, `premium cotton ghutra`, `white ghutra`, `Saudi made shemagh`, `gift box shemagh`, `men traditional headwear`, `shemagh 55 58 60`, `Al Bassam shemagh`.
+- Arabic: `شماغ سعودي`, `شماغ أحمر وأبيض`, `شماغ قطن 100%`, `شماغ رجالي`, `شماغ فاخر`, `غترة بيضاء`, `غترة قطن`, `شماغ صناعة سعودية`, `شماغ مع علبة هدية`, `مقاس شماغ 55 58 60`.
+
+下一步应在 Noon KSA 搜索框逐词记录自动联想、结果数/商品数、可见价格区间和商品属性；如果自动联想不可见或平台未显示结果数，明确记为 unavailable，不自行编造搜索量。
+
+### 6.3 下一轮采样规则
+
+1. 对红白 Shemagh 与白色 Ghutra 分开采样，至少各 10 个可比 SKU。
+2. 每个样本记录抓取时间、URL、SKU/型号、品牌、卖家、商品评分/评价数、卖家评分、尺寸/颜色、材质、可见库存提示、配送承诺、退货提示、价格/折扣。
+3. 页面未显示包装、GSM、纱支、履约方式或销量时，记为“未提供”，不得从图片/标题推断。
+4. 每周复核价格和可售状态；价格快照不能长期沿用为当前价。
