@@ -1,3 +1,19 @@
+
+
+## 2027-01-01 Global Shipping 官方原文新增核验问题
+
+Noon 官方 noon Global Shipping 页面新增了以下项目级说明：须有有效中国商业登记；可覆盖 KSA/UAE/Bahrain/Qatar/Kuwait/Oman；妥投后按 USD Transfer Price 支付且该金额不再扣除额外费用；可售退货转为当地 FBN 库存（FBN 费率适用、最多 60 天仓储费豁免）；不可售退货当地清算无卖家收入或可选择 RTV。
+
+请针对当前 Seller ID 书面确认：
+- 当前合同究竟属于 noon Global Shipping (NGS) 还是 noon Global China Directship，哪些项目条款/费率适用？
+- 当前中国大陆公司有效商业登记是否已满足 NGS 资格，是否还需其他审核？
+- 订单妥投后 Transfer Price 是否足额支付、是否有任何平台/银行/FX扣费，结算周期与汇率如何确定？
+- 可售退货转当地 FBN 后，后续售价由谁决定、当地 FBN referral/outbound/storage/return fees 如何收取；60 天仓储豁免的起止点和适用范围是什么？
+- 不可售退货清算是否确实无移除/处置费，RTV 费用、地址和流程是什么？
+- NGS 专项 VAT/清关安排如何与当前 Seller Terms、纺织品 SABER/标签义务衔接？
+- 普通 KSA FBP DirectShip fee table 不适用于 NGS Transfer Price 的说法是否在当前合同中得到确认？
+
+普通 KSA FBP DirectShip fee（标准包裹 0.25kg 以下 drop-off SAR 17 等）与 Global Shipping Transfer Price 不可混淆；请提供本 Seller ID 适用的具体费率表与合同条款。
 # Noon Global China Directship — Seller Support 确认邮件模板
 
 > 当前仅为待发送草稿；尚未发送。请在 Seller Lab 官方工单/官方邮箱中填写真实公司信息与 Seller ID。不要在普通邮件中发送管理员密码、API 私钥、护照或银行账户完整信息。
