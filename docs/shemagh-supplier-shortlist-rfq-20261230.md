@@ -313,9 +313,9 @@ Gmail 发件记录（message ID）：
 - Shaoxing Shafiq：`1a2cf21346f65db1`
 - Al Andalus（退信）：`1a2cf212fde8a0a8`
 - Link Borders：`1a2cf20ba9d7c7d4`
-- Desar / info：`1a2cf20a5ac52d99`
+- Desar / info：`1a2cf212880bf6d8`
 - Desar / e-commerce：`1a2cf61b65673695`
-- Al-Thagar：`1a2cf20a5ac52d99`（品牌邮箱与 Desar 联系记录需分别以 Gmail 收件人/主题核对；不将不同实体混同）
+- Al-Thagar：`1a2cf20a5ac52d99`
 - Al-Taj：`1a2cf61bfd8aa397`
 - Al-Munaiei：`1a2cf20ac42fbfce`
 - KHAIT：`1a2cf20b38600847`
