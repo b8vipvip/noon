@@ -4653,3 +4653,52 @@ def test_fbn_inventory_report_snapshot_comparison_does_not_call_uncomparable_rep
     snapshot_only_item = items[truly_snapshot_only["id"]]
     assert snapshot_only_item["status"] == "not_listed_in_report"
     assert snapshot_only_item["report_inventory_types"] == []
+
+
+def test_global_china_payout_timing_uses_local_and_international_thresholds(client):
+    base = {
+        "transfer_price_usd": "10",
+        "usd_to_sar": "3.75",
+        "expected_delivered_units_per_week": 10,
+        "return_reserve_percent": "10",
+    }
+    local = client.post(
+        "/api/v1/profit/global-china-payout-timing/calculate",
+        headers=headers(), json={"payout_account_type": "local_sar", **base},
+    )
+    assert local.status_code == 200, local.text
+    local_body = local.json()
+    assert local_body["payout_threshold_sar"] == "100.00"
+    assert local_body["gross_weekly_delivered_value_sar"] == "375.00"
+    assert local_body["net_weekly_value_after_return_reserve_sar"] == "337.50"
+    assert local_body["estimated_statement_cycles_to_threshold"] == 1
+    assert local_body["estimated_days_from_first_full_week_to_bank_arrival"] == 16
+
+    international = client.post(
+        "/api/v1/profit/global-china-payout-timing/calculate",
+        headers=headers(), json={"payout_account_type": "international_currency", **base},
+    )
+    assert international.status_code == 200
+    body = international.json()
+    assert body["payout_threshold_sar"] == "1000.00"
+    assert body["estimated_statement_cycles_to_threshold"] == 3
+    assert body["estimated_days_to_threshold"] == 21
+    assert body["estimated_days_from_first_full_week_to_bank_arrival"] == 30
+
+
+def test_global_china_payout_timing_rejects_unknown_account_type_and_full_return_reserve(client):
+    base = {
+        "transfer_price_usd": "10", "usd_to_sar": "3.75",
+        "expected_delivered_units_per_week": 10,
+    }
+    invalid_account = client.post(
+        "/api/v1/profit/global-china-payout-timing/calculate",
+        headers=headers(), json={"payout_account_type": "unknown", **base},
+    )
+    assert invalid_account.status_code == 422
+    no_net_value = client.post(
+        "/api/v1/profit/global-china-payout-timing/calculate",
+        headers=headers(), json={"payout_account_type": "local_sar",
+                                  **base, "return_reserve_percent": "100"},
+    )
+    assert no_net_value.status_code == 422
