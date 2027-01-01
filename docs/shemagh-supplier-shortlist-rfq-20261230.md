@@ -491,14 +491,26 @@ Gmail 发件记录（message ID）：
 
 **初步优先级：高（仅按产品匹配和公开低 MOQ 声称，不代表资质已通过）。**
 
-### 18.2 Al-Haram Enterprises（Multan，备用制造商）
+### 18.2 Al-Haram Enterprises（Multan，批量备用制造商）
 
 官网：https://alharam.net/wholesale-shawls-hijabs-uae-gulf/
 
-官方页面自述自 1984 年在 Multan 自有工厂生产、织造和后整理 shawls/scarves，产品范围包含 keffiyeh/shemagh，向 Saudi Arabia、UAE、Oman、Qatar、Kuwait 等 GCC 买家供货，支持 Private Label。页面称可在约 7 天内提供样品，批准样品后生产周期约 25–35 天；但没有在该页面明确当前 shemagh MOQ、报价币种、付款条款和出口主体。
+官方页面自述自 1984 年在 Multan 自有工厂生产、织造和后整理 shawls/scarves，产品范围包含 keffiyeh/shemagh，向 Saudi Arabia、UAE、Oman、Qatar、Kuwait 等 GCC 买家供货，支持 Private Label。
 
-当前状态：`lead_only`，未联系、未报价、未收样。后续询问是否能提供 Saudi-style red/white shemagh 和 plain white ghutra，而不是把一般 shawl/keffiyeh 直接视作相同规格。
+本轮进一步查到其官网当前 FAQ / 首页明确：
+- MOQ 从每色 180 件起；定制刺绣、织唛和包装从每款 252 件起。
+- 样品约 7 天；样品全额预付。
+- 样品及常规订单通常 100% 预付；整柜订单才提供 30% 定金 + 装运前 70% 尾款或即期不可撤销信用证。
+- 报价币种 USD；生产期样品批准后约 25–35 天。
+- 联系：sales@alharam.net；WhatsApp +92 300 5555130。
+- 公司公开地址：1510, Keri Dawood Khan, Outside Pak Gate, Multan, Pakistan；官网自述 Multan Chamber of Commerce & Industry Corporate Class member C-79（2026–2027）。仍须索取当前公司注册/税号、银行账户受益人和证书原件核验。
 
+**试点适配结论：** 180 件/色高于当前每 SKU 10 件、试点总量 10–100 件的规模，不适合首批试销；暂降为后续放量/备用候选，不安排样品预付款或生产。
+
+来源：
+- https://alharam.net/
+- https://alharam.net/about-us/
+- https://alharam.net/wholesale-shawls-hijabs-uae-gulf/
 ### 18.3 Saudi Shemagh Factory 与 Ajlan 工业主体的关系线索
 
 Saudi Industry Guide 的工厂记录将 SAUDI SHEMAGH FACTORY 列为 Verified Facility，并在工厂全称/登记名中显示为 Mohammed Saad Al Ajlan Sons Industrial Company 的分支；Made in Saudi Gate 的商品页也把 Saudi Shemagh Factory 与 Mohammed Saad Al Ajlan Sons Co. 关联。由此，Saudi Shemagh Factory 与 Ajlan 的关联比此前判断更强，不应简单当作完全独立的供应商重复计数。
