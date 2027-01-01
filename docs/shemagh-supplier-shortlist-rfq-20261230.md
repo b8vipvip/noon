@@ -283,3 +283,90 @@
 - [ ] 对Al-Munaiei需特别区分零售商品页价格与B2B报价；对Link Borders需确认实际供货制造商；对KHAIT需确认其Egyptian cotton声明适用的具体型号和证书。
 
 来源复核：上述联系方式及服务范围来自供应商自有网站的公开页面，抓取日期2026-12-31。官网自述仅作为联系线索，不能代替独立商业登记核验、产品检测或样品验收。
+
+
+## 14. RFQ 实际发送与新候选补充（2027-01-01）
+
+> 状态定义：邮件工具返回成功并在 Gmail Sent 中检索到记录 = 已发送；不等于收件服务器已接受、对方已读或回复。所有邮件均明确仅作询价，不构成采购承诺，也不授权付款、生产、预留产能或发货。
+
+### 14.1 已发送 RFQ 的联系记录
+
+| 供应商/渠道 | 收件地址 | 邮件主题/状态 | 备注 |
+|---|---|---|---|
+| Wujiang Yashmagh Textile（中国） | Yashmagh@aliyun.com；grace.shen@hotmail.com | 已发送 | 联系方式来自 2024 展会目录，待对方确认仍有效 |
+| Shaoxing Shafiq Textile（中国） | shafiqfeng@yahoo.com | 已发送 | 先确认是否供应成品 100% cotton headwear；不接受无关面料替代 |
+| Al Andalus Textile（中国） | sales@alandalus-textile.com | 已发送后退信 | 退信 550 5.1.1，邮箱不可递送；标记为失效联系地址，需改走官网联系表单/平台询盘，不再重发该地址 |
+| Link Borders（采购/贸易服务） | orders@linkborders.com | 已发送 | 要求提供真实中国工厂及法律主体，不将其直接认定为制造商 |
+| Desar National Factory / Desar 关联销售 | info@desar.sa | 已发送 | 邮箱来源仍待官方核实；暂无退信或回复，不能认定送达 |
+| Desar 官方电商销售 | e-commerce@desarksa.com | 已发送 | 官方店铺页面公开的替代联系方式；要求转接 B2B 团队并确认与工厂关系 |
+| Al-Thagar Arabia | info@althagar.sa | 已发送 | 暂无回复 |
+| Al-Taj 官方店铺 | altaj.store@althagar.sa | 已发送 | 官方店铺联系页列出的邮箱；询问品牌/工厂关系和批发供货 |
+| Al-Munaiei Store | almunieistore@gmail.com | 已发送 | 询问批发主体和 B2B 条件 |
+| KHAIT | info@khait.shop | 已发送 | 区分现货批发与企业礼盒定制 |
+| Yazeed Fabrics Group | info@yazeedfabrics.com | 已发送后退信 | 退信 550 mailbox unavailable；该地址标记为无效 |
+| Yazeed Fabrics Group | office@yazeedfabrics.com | 已发送（单独收件人重发） | Gmail Sent 有记录；未收到退信，但尚无送达/回复确认 |
+| Al Andalus Textile | sales@alandalus-textile.com | 已发送后退信 | 同一失效地址，停止重复发送 |
+| Nashat Garments FZC（UAE 制造商） | contact@nashatgarments.com | 已发送 | 官网联系页；询问 UAE/UK 工厂分工及签约、开票和出口主体 |
+
+Gmail 发件记录（message ID）：
+- Wujiang Yashmagh：`1a2cf2097d37547a`
+- Shaoxing Shafiq：`1a2cf21346f65db1`
+- Al Andalus（退信）：`1a2cf212fde8a0a8`
+- Link Borders：`1a2cf20ba9d7c7d4`
+- Desar / info：`1a2cf212880bf6d8`
+- Desar / e-commerce：`1a2cf61b65673695`
+- Al-Thagar：`1a2cf20a5ac52d99`
+- Al-Taj：`1a2cf61bfd8aa397`
+- Al-Munaiei：`1a2cf20ac42fbfce`
+- KHAIT：`1a2cf20b38600847`
+- Yazeed info（退信）：`1a2cf209e7f12ffc`
+- Yazeed office（重发）：`1a2cf216a1ebeb22`
+- Nashat：`1a2cf61b1e2e4441`
+
+### 14.2 新增候选：Nashat Garments FZC（UAE）
+
+官网公开信息：
+- 官网自述专门制造 Shemagh/Ghutra 超过 30 年，使用 100% cotton yarn，并向 Saudi/GCC 品牌供货。
+- UAE 工厂及销售办公室：NASHAT GARMENTS FZC。
+- 官方联系：contact@nashatgarments.com；+971 50 644 3372。
+- 官网同时列出英国关联工厂 MYB Textiles，故 RFQ 特别要求明确实际生产工序、法律签约方、开票方、出口方及原产地。
+- 2021 Ajman Chamber 旧目录曾列出 Yeshmagh/Gotra 生产能力各 1,000 件；该数据年代较旧，只作历史线索，不作为当前产能承诺。
+
+来源：
+- https://nashatgarments.com/about-us/
+- https://nashatgarments.com/contact-us/
+- https://www.ajmanchamber.ae/media/uploads/2021/11/10/Ajman_Exports_Directory.pdf#page=66
+
+### 14.3 新增候选：Mohammed Siraj Attar & Brothers（KSA 渠道）
+
+官网自述该家族企业经营 ghutra、shemagh、男士面料超过 80 年，在 Riyadh、Jeddah、Makkah、Khobar 有 9 家分店；官网明确展示 100% cotton 白色 ghutra 和多种红白 shemagh。它目前只能列为本地品牌/零售与潜在批发渠道，不能推定为自有制造工厂或接受批发试单。
+
+官方公开联系方式：统一电话/WhatsApp +966 920007805；官网邮件地址受 Cloudflare 邮箱保护，本轮未猜测邮箱或发送邮件。下一步通过官方电话/WhatsApp 核实 B2B 部门、批发 MOQ、CR/VAT、现货、原产地和送仓费用。
+
+来源：https://sirajattarbros.com/عن-محمد-سراج-عطار-واخوية/page-1340146930
+
+### 14.4 中国 B2B listing 复核：不得混淆 SKU MOQ
+
+- Wujiang Youbang：Alibaba 一个 100% cotton listing 显示 MOQ 3,000 件；另一个目录/图片搜索 listing 曾显示样品低 MOQ。两者是不同 SKU/交易条件，不能把样品下单门槛当作该 100% cotton 成品量产 MOQ。该候选目前对 10–100 件试销的量产适配度偏低，除非供应商书面同意小批量。
+- Yiwu Jiyun Apparel：Alibaba 搜索页有红白/阿拉伯方巾产品 MOQ 10、价格约 US$2.10 的 listing；另一个 supplier page 的不同款式显示 MOQ 100 或其他 MOQ。它被第三方企业目录列为 Yiwu trading/manufacturing entity，不能只凭平台卖家标签判定是织造工厂。应通过 Alibaba Contact Supplier/Trade Assurance 站内询盘，要求提供实际织造厂信息。
+- Yiwu Lanna Trading：Alibaba 搜索结果有一款 full cotton shemagh 展示约 US$8.65、MOQ 5、店铺约 4.3/5（148 条）；另一个 Saudi-style scarf listing 可能是不同材质/规格。必须指定链接和 SKU 分别询价。
+- Made-in-China 的 Youbang 页面展示其为纺织品制造商/工厂，主要产品包括面料；该页面并不证明它的 100% cotton Shemagh 成品由自有工厂织造或缝制。
+
+公开目录：
+- https://www.alibaba.com/catalog/Traditional-Scarves-%26-Shawls-%26-Hijabs_cid32599?categoryId=32599
+- https://www.alibaba.com/countrysearch/CN/shemaghs.html
+- https://www.alibaba.com/supplier/Yemeni-scarf.html
+- https://www.made-in-china.com/showroom/youbang57/
+
+### 14.5 最新联络状态与下一步
+
+- 已发送的 RFQ 尚未检索到供应商回复；发送记录不等于对方已读。
+- 已明确识别两处退信：`info@yazeedfabrics.com` 和 `sales@alandalus-textile.com`。停止向这两个地址重复发送。
+- Yazeed 只保留 `office@yazeedfabrics.com` 为待确认地址。
+- Nashat 是当前新增的高优先级制造商候选，但仍需核验其 UAE/UK 生产关系、CR、VAT、原产地及样品。
+- Siraj Attar 作为 KSA 品牌/本地渠道候选，通过官方电话/WhatsApp 联系；由于当前连接工具没有 WhatsApp 发送能力，未冒充已联系。
+- Alibaba/Made-in-China 当前没有可用的站内聊天/询盘连接器；本轮没有假称已向 Jiyun、Lanna 或 Youbang 平台站内发送消息。
+- 所有供应商仍为 `lead_only`；无正式报价、样品验收、合规文件核验或采购批准。
+- 未支付样品费、未创建采购单、未创建 ASN、未修改 Noon 真实商品/价格/库存。
+
+后续动作：检查新邮件回复/退信；对未回的有效邮箱按 2–3 个工作日节奏跟进；通过官方 B2B 平台联系中国候选；收齐文件和样品后再建立正式报价及验收记录。
