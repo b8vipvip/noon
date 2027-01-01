@@ -384,3 +384,88 @@ Gmail 发件记录（message ID）：
 - 官网公开 VAT：`300189681700003`
 - 官网来源：https://sirajattarbros.com/اتصل-بنا/page-403143491
 - 状态：已发送；尚无回复、正式报价或样品；仍为 `lead_only`，不视为已通过准入。
+
+
+## 16. 2027-01-01 KSA 制造商与品牌渠道二次核验
+
+本轮使用企业官网、官方联系页及沙特工业目录补充核验，重点区分“制造工厂”“品牌方/经销商”“本地零售/批发渠道”。所有供应商资格继续保持 `lead_only`，官网自述及第三方目录不能替代 CR/VAT 原件、样品和合同核验。
+
+### 16.1 Ajlan & Bros（Riyadh，制造商/品牌集团候选）
+
+- 官网自述为沙特传统男装制造商，产品范围包括 shemagh、ghutra 和男士成衣。
+- 官方联系页：3 Waddi Al Summan, Al Olaya, Riyadh 12211, Saudi Arabia。
+- 官方邮箱：`ajlan@ajlanbros.com`（Contact Us 主联系），页眉/页脚另列 `info@ajlanbros.com`；电话 `+966 11 466 5555`。
+- 已发送 RFQ：To `ajlan@ajlanbros.com`，Cc `info@ajlanbros.com`。
+- Gmail message ID：`1a2cfd8ede1d1b32`。
+- 询问 10/30/50/100 件小批量、混款、样品、实际生产主体、原产地、规格/检测、B2B 供货与品牌转售限制。
+- 当前状态：已发送；无回复/正式报价/样品。不能假设该集团一定接受小批量或向无授权经销商供货。
+
+官方来源：
+- https://www.ajlanbros.com/about-us
+- https://www.ajlanbros.com/contact
+
+### 16.2 Desar National Factory（Jeddah，优先直接工厂候选）
+
+- 官方工厂网站自述为沙特专门生产 shemagh 的工厂，列出纺纱、织造、后整理、包装、自有品牌/Private Label 能力，并自述 ISO 9001:2015。
+- 官网联系：Jeddah, Saudi Arabia；电话 `+966 9200 23452`；邮箱 `info@desar.sa`。
+- 已发送 RFQ：`info@desar.sa`，Gmail message ID `1a2cf212880bf6d8`。
+- 询问 10/30/50/100 件可行性、真实 MOQ、样品、100% cotton 及 GSM/纱支/织法/尺寸、包装、检测报告、工厂主体 CR/VAT、原产地、ISO 证书范围/有效期。
+- 当前状态：已发送；无回复/正式报价/样品。官网产能数字属于企业自述，须通过工厂审厂/第三方检验和样品验证。
+
+官方来源：https://desar.sa/about-us
+
+### 16.3 Al-Thagar Arabia / Al-Taj（Jeddah，品牌方/渠道）
+
+- 官网展示 Al-Taj White/Silver/Gold/Platinum shemagh，并介绍 Desar National Factory。
+- 官网公开地址：Al-Faisaliyah District, Jeddah, Saudi Arabia；电话 `920023452`；邮箱 `info@althagar.sa`。
+- 已发送 RFQ：`info@althagar.sa`，此前 Gmail 记录为 `1a2cf20a5ac52d99`。
+- 需进一步确认 Al-Thagar 与 Desar 的法律关系、品牌/工厂主体、批发授权、货物原产地、CR/VAT 和样品/报价。不能因同一官网展示工厂信息就假设二者是同一法律实体。
+
+官方来源：https://althagar.sa/
+
+### 16.4 Saudi Shemagh Factory（Riyadh，直接制造线索）
+
+- Saudi Industry Guide 将其列为 `Verified Facility`，制造活动为 wearing apparel，产品/HS 项列出 `SHUMAGH (HEAD COVERS)`。
+- 地址线索：Riyadh New/2nd Industrial City；公开电话目录为 `+966 11 498 0558`。
+- 当前未找到可核验的官方 B2B 邮箱，暂不发送邮件；下一步通过电话核实工厂法定名称、CR、采购/批发部门、最小试单和样品渠道。
+- Google Business 评分样本量很低，不能用 5.0/4 条评论判断供应商质量。
+
+来源：
+- https://industry.com.sa/en/domain/almsnaa-alsaaody-llshmagh-fraa-shrk-abnaaa-mhmd-alsaad-alaaglan-alsnaaay-83
+- https://maps.yango.com/en-sa/org/saudi_shemagh_factory/89253964319/
+
+### 16.5 Yazeed Fabrics Group（Riyadh，批发/分销候选）
+
+- 官网说明其经营 fabrics、tailoring、shemagh & accessories，面向零售、机构和企业客户；面料业务明确提及 retail & wholesale supply。
+- 官网公开邮箱 `office@yazeedfabrics.com`，电话 `+966 55 454 3375`。
+- 已向 `office@yazeedfabrics.com` 发送 RFQ，message ID `1a2cf216a1ebeb22`；之前错误地址 `info@yazeedfabrics.com` 退信（message ID `1a2cf20a8863524e`），停止使用。
+- 当前状态：office 地址已发送；尚无回复/正式报价/样品。该公司官网自述为分销/供应业务，尚不能认定为织造工厂。
+
+官方来源：https://www.yazeedfabrics.com/
+
+### 16.6 Al Andalus Textiles（中国工厂，首批试销不适配）
+
+- 官网自述在中国生产 jacquard shemagh、ghutra，支持 Private Label。
+- 官网 MOQ：每个 item 200 dozen，即 2,400 件；价格按 dozen 报价。
+- 已发送到 `sales@alandalus-textile.com` 的邮件退信（`550 5.1.1 User doesn't exist`）。另一个新网页显示不同拼写的联系邮箱 `info@al-andalus-textile.com`，但域名与已验证官网不一致，未贸然改投。
+- 结论：以当前 10–100 件试销规模不适配，暂不继续投入外联；可留作未来大批量/Private Label 备选。
+
+官方来源：
+- https://alandalus-textile.com/
+- https://alandalus-textile.com/ordering/
+- https://alandalus-textile.com/contact.php
+
+## 17. 2027-01-01 最新 RFQ 与准入状态
+
+| 候选 | 角色 | RFQ 状态 | 关键待核验 |
+|---|---|---|---|
+| Desar National Factory | 沙特专门工厂 | 已发 | 试单 MOQ、样品、CR/VAT、ISO、原产地 |
+| Ajlan & Bros | 制造商/品牌集团 | 已发 | B2B 授权、混款/小批量、生产主体 |
+| Al-Thagar / Al-Taj | 品牌方/渠道 | 已发 | 与 Desar 法律关系、批发资格 |
+| Yazeed Fabrics Group | 批发/分销 | 已发至 office@ | 真实供货主体、MOQ、规格 |
+| Siraj Attar & Brothers | 本地品牌/零售渠道 | 已发 | B2B 部门、非制造商身份确认 |
+| Nashat Garments | UAE 制造商候选 | 已发 | UAE/UK 生产关系、原产地、CR/VAT |
+| Saudi Shemagh Factory | 沙特制造线索 | 尚未联系 | 法定主体、B2B 联系方式、MOQ |
+| Al Andalus Textiles | 中国制造商 | 退信/暂缓 | 2,400 件/款 MOQ 与首批规模不匹配 |
+
+**当前采购结论：** 仍无任何供应商通过六项证据准入；无正式书面报价、样品验收或已批准采购。任何企业官网自述、Google/目录评分、平台 listing 价格均不等于已验证供货能力。继续保持不付款、不下 PO、不发货。
