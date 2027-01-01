@@ -1114,6 +1114,14 @@ def compare_supplier_quotes(product_id: int, db: Session = Depends(get_db)):
             "supplier_id": row.supplier_id, "supplier_name": suppliers.get(row.supplier_id),
             "unit_cost": str(row.unit_cost), "moq": row.moq,
             "lead_time_days": row.lead_time_days, "valid_until": row.valid_until,
+            "fiber_composition": row.fiber_composition, "gsm": str(row.gsm) if row.gsm is not None else None,
+            "yarn_count": row.yarn_count, "weave_finish": row.weave_finish, "dimensions": row.dimensions,
+            "packed_length_cm": str(row.packed_length_cm) if row.packed_length_cm is not None else None,
+            "packed_width_cm": str(row.packed_width_cm) if row.packed_width_cm is not None else None,
+            "packed_height_cm": str(row.packed_height_cm) if row.packed_height_cm is not None else None,
+            "packed_weight_kg": str(row.packed_weight_kg) if row.packed_weight_kg is not None else None,
+            "country_of_origin": row.country_of_origin,
+            "test_report_refs": json.loads(row.test_report_refs_json or "[]"),
             "notes": row.notes
         } for index, row in enumerate(quotes)]
     return {
