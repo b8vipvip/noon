@@ -4671,6 +4671,9 @@ def test_global_china_payout_timing_uses_local_and_international_thresholds(clie
     assert local_body["payout_threshold_sar"] == "100.00"
     assert local_body["gross_weekly_delivered_value_sar"] == "375.00"
     assert local_body["net_weekly_value_after_return_reserve_sar"] == "337.50"
+    assert local_body["estimated_balance_when_threshold_reached_sar"] == "337.50"
+    assert local_body["estimated_excess_over_threshold_sar"] == "237.50"
+    assert local_body["minimum_delivered_units_per_week_for_single_cycle_payout"] == 3
     assert local_body["estimated_statement_cycles_to_threshold"] == 1
     assert local_body["estimated_days_from_first_full_week_to_bank_arrival"] == 16
 
@@ -4683,6 +4686,9 @@ def test_global_china_payout_timing_uses_local_and_international_thresholds(clie
     assert body["payout_threshold_sar"] == "1000.00"
     assert body["estimated_statement_cycles_to_threshold"] == 3
     assert body["estimated_days_to_threshold"] == 21
+    assert body["estimated_balance_when_threshold_reached_sar"] == "1012.50"
+    assert body["estimated_excess_over_threshold_sar"] == "12.50"
+    assert body["minimum_delivered_units_per_week_for_single_cycle_payout"] == 30
     assert body["estimated_days_from_first_full_week_to_bank_arrival"] == 30
 
 

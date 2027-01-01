@@ -2943,8 +2943,12 @@ def _global_china_payout_timing_result(data: GlobalChinaPayoutTimingInput) -> di
     # account-specific NGS overrides must be confirmed in the seller agreement.
     threshold_sar = Decimal("100") if data.payout_account_type == "local_sar" else Decimal("1000")
     gross_weekly_sar = data.transfer_price_usd * data.usd_to_sar * data.expected_delivered_units_per_week
-    net_weekly_sar = gross_weekly_sar * (Decimal("1") - data.return_reserve_percent / Decimal("100"))
+    net_per_unit_sar = data.transfer_price_usd * data.usd_to_sar * (Decimal("1") - data.return_reserve_percent / Decimal("100"))
+    net_weekly_sar = net_per_unit_sar * data.expected_delivered_units_per_week
     cycles = int((threshold_sar / net_weekly_sar).to_integral_value(rounding=ROUND_CEILING))
+    balance_at_threshold_sar = net_weekly_sar * cycles
+    excess_over_threshold_sar = max(Decimal("0"), balance_at_threshold_sar - threshold_sar)
+    minimum_units_for_single_cycle = int((threshold_sar / net_per_unit_sar).to_integral_value(rounding=ROUND_CEILING))
     days_to_threshold = cycles * 7
     statement_to_arrival_days = 9
     return {
@@ -2953,6 +2957,9 @@ def _global_china_payout_timing_result(data: GlobalChinaPayoutTimingInput) -> di
         "payout_threshold_sar": _money(threshold_sar),
         "gross_weekly_delivered_value_sar": _money(gross_weekly_sar),
         "net_weekly_value_after_return_reserve_sar": _money(net_weekly_sar),
+        "estimated_balance_when_threshold_reached_sar": _money(balance_at_threshold_sar),
+        "estimated_excess_over_threshold_sar": _money(excess_over_threshold_sar),
+        "minimum_delivered_units_per_week_for_single_cycle_payout": minimum_units_for_single_cycle,
         "estimated_statement_cycles_to_threshold": cycles,
         "estimated_days_to_threshold": days_to_threshold,
         "assumed_statement_to_bank_arrival_days": statement_to_arrival_days,
