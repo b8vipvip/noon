@@ -72,3 +72,62 @@ Noon 的 Global China 指南称，中国卖家可向 KSA/UAE 消费者销售，�
 | 批量采购/发货 | 未授权 | 用户单独批准 SKU、数量、预算、税务结构和发货计划 |
 
 **执行原则：** 在 KSA FBN 的税务/IOR 责任和样品验收未闭环前，不批量采购、不付款、不向 FBN 仓发货。Global China Directship 可作为另一条独立方案继续核验，但不能视为 FBN 的自动替代或豁免。
+
+
+## 6. 2027-01-01 ZATCA 6505 tariff 与 SABER 纺织品目录的直接匹配
+
+本轮查到 ZATCA 官方 Customs Tariff Search 对 Chapter 6505 明确列出传统头巾相关的细分项和公开关税率：
+
+| ZATCA 12 位候选码 | 官方描述 | 页面显示关税率 | 适用前提（不能仅凭商品名判断） |
+|---|---|---:|---|
+| 650500100000 | Embroidered headgear (shimagh) | 15% | 产品确属刺绣头饰 |
+| 650500200000 | Headgear (Ghuttra) printed in form of shimagh, not embroidered | 5% | 产品确属未刺绣、印花式 ghutra |
+| 650500300000 | Ordinary ghutrahs (Foil) | 5% | 产品符合该普通 ghutra 子目定义 |
+| 650500800000 | SABER 目录：ghutra shawl, embroidered or not | ZATCA tariff 需另行核对 | SABER 产品描述，不能自动映射成同名税率 |
+| 650500900000 | SABER 目录：other | ZATCA tariff 需另行核对 | 仅作其他头饰候选 |
+
+**这是一项重要的成本模型变化：** 不能再对所有 Shemagh/Ghutrah 统一假设 5% 或套用一般纺织围巾税率。刺绣款的公开候选关税率与普通 ghutra 不同；最终关税取决于实物结构、刺绣/印花工艺、用途和正式 HS 归类。上述是官方税则候选条目，不是对本项目 SKU 的最终归类意见。
+
+SABER 官方 HS 目录进一步显示：
+- 650500100000（شماغ مطرز / embroidered shimagh）属于 Textile Products Technical Regulation，证书为 Product COC 或 Quality Mark QM。
+- 650500200000（未刺绣、以 shimagh 形式印花的 ghutra）属于同一纺织品技术法规，需 COC 或 QM。
+- 650500300000（ordinary ghutrahs / foil）属于同一纺织品技术法规，需 COC 或 QM。
+- 650500800000（embroidered or unembroidered ghutra shawl）及 650500900000（other）也在 SABER 目录中列入纺织品技术法规及 COC/QM。
+
+**与旧的 6214 候选区别：** 621490110000 / 621490130000 等条目在 SABER 目录中描述 shawls / head kerchiefs，但 ZATCA 税则对 shimagh/ghutra 有专门的 6505 子目。不能把 6214 的 shawl/kerchief 候选直接当成 shemagh/ghutra 的默认编码；必须由报关行依据实物及 12 位税则出具归类意见。
+
+官方来源：
+- ZATCA Customs Tariff Search（Chapter 65 / 6505）：https://eservices.zatca.gov.sa/sites/sc/en/SCTariffs/Pages/Pages/SearchTariffsPage%20.aspx?SearchFor=65
+- SABER HS 650500100000 / 200000 / 300000：https://saber.sa/Home/HSCodes
+- SABER 650500800000 / 900000：https://saber.sa/Home/HSCodes
+
+## 7. 2027-01-01 Importer of Record 与进口 VAT 责任补充
+
+ZATCA 2026 年 5 月版《Guideline for the Digital Economy Sector under VAT Provisions》（Issue 2）明确：
+- 海关进口记录上的 Importer of Record（IOR）承担进口 VAT 责任。
+- 货代/报关代理可以代表 IOR 办理清关，但其代理身份本身不使其自动成为 IOR。
+- 若进口由 VAT 注册企业完成，进口时应提供该企业 TIN，作为后续进项税抵扣凭证的基础。
+- 若非居民卖家不能作为 IOR，物流公司可能以 IOR 身份进口并支付进口 VAT，再按商业条款向卖家或客户追偿；这类进口 VAT 可能成为不能抵扣的成本，除非进口是代表 VAT 注册主体且进口时提供其 TIN。
+- 对退货、拒收、无法交付，应进一步核对进口 VAT 是否能按规则调整/退还，不能默认全部可抵扣。
+
+这使 FBN 和 NGS 的税务模型必须拆分：
+1. FBN 批量入仓：先确定进口申报上的 IOR 和 TIN，之后再判断本地销售 VAT、发票及税务代表。
+2. Global China/NGS 订单直发：若 Noon 或其物流安排作为 IOR/代缴 VAT，必须取得项目合同、进口 VAT 凭证和退款/退货调整条款；不能只依据帮助中心营销页推断。
+3. 清关代理、进口商、VAT 注册人和法定销售方是不同角色，合同/报关单必须逐一对应。
+
+来源：
+- ZATCA Digital Economy VAT Guide, Issue 2, May 2026：https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/Guideline-For-the-Digital-Economy-Sector-under-VAT-Provisions.pdf
+- ZATCA Tax Representatives：https://zatca.gov.sa/en/RulesRegulations/VAT/Pages/tax-agentsrepresentatives.aspx
+- ZATCA Import Instructions：https://zatca.gov.sa/en/RulesRegulations/Taxes/Pages/customs-bussiness/import-pages/Import-Instructions.aspx
+
+## 8. 2027-01-01 UAE 非居民 VAT 规则再确认
+
+UAE FTA 当前 VAT Registration FAQ / registration page 说明：
+- UAE 居民企业通常在过去 12 个月或预计未来 30 天应税供应/进口超过 AED 375,000 时强制注册。
+- 非居民企业如在 UAE 作出应税供应，原则上不适用该居民门槛；除非另有 UAE 境内主体对该供应承担 VAT 缴纳责任。
+- 因此，若中国公司通过 UAE FBN 库存构成本地应税供应，不能仅以销售额低于 AED 375,000 作为免注册依据。必须确认 Noon 是否依法承担特定供应的 VAT 责任，及合同中的卖方/发票主体。
+
+官方来源：
+- UAE FTA VAT Registration：https://tax.gov.ae/en/services/vat.registration.aspx
+- UAE FTA non-resident FAQ：https://tax.gov.ae/en/faq.aspx?keyword=Will+non-residents+be+required+to+register+for+VAT%3F
+

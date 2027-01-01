@@ -271,3 +271,41 @@ https://saber.sa/Assets/Home/Circular_Supplier_Name_and_CR_on_Product.pdf
 - [ ] 在以上证据齐备前，不创建/封存/预约 ASN，不向 FBN 发货，不写入 Noon 库存。
 
 查询为只读操作，没有创建 ASN、Offer、价格、库存或其他 Noon 业务数据。
+
+
+## 2027-01-01 Shemagh/Ghutrah 关税与 SABER 细分 HS 核验
+
+本轮直接查阅 ZATCA 官方 Chapter 65 Customs Tariff 与 SABER HS 目录，新增以下高相关候选编码：
+
+| 候选码 | 官方描述 | ZATCA 页面公开税率 | SABER 目录 |
+|---|---|---:|---|
+| 650500100000 | 刺绣 shimagh / embroidered headgear | 15% | 纺织品技术法规；COC 或 QM |
+| 650500200000 | 未刺绣、印花成 shimagh 形态的 ghutra | 5% | 纺织品技术法规；COC 或 QM |
+| 650500300000 | ordinary ghutrahs (foil) | 5% | 纺织品技术法规；COC 或 QM |
+| 650500800000 | ghutra shawl, embroidered or not | 需按 ZATCA 税则另核 | 纺织品技术法规；COC 或 QM |
+| 650500900000 | other | 需按 ZATCA 税则另核 | 纺织品技术法规；COC 或 QM |
+
+**归类边界：**
+- 以上不是对任何在售 SKU 的最终归类意见；应按实物是否刺绣、印花、foil、成品形态和用途由沙特报关行/海关书面确认。
+- 之前 621490110000（shawls）、621490130000（head kerchiefs）等 6214 目录候选，不应默认作为 shemagh/ghutra 的统一编码；ZATCA 已有 6505 专门细分。
+- 对每个 SKU 建立 HS evidence：实物照片、纤维成分、织法、是否刺绣/印花、尺寸、用途、供应商规格书、报关行书面归类理由。
+- SABER COC/QM 路径要按最终 6505 子目在官方 HS 目录确认，不能把供应商提供的其他型号证书视为覆盖本型号。
+
+### 进口商 / VAT 的实务边界
+
+ZATCA 2026-05 Digital Economy VAT Guide Issue 2 说明：
+- Customs entry 上的 IOR 承担进口 VAT。
+- 清关代理只是代表 IOR 办理手续，不会自动成为 IOR。
+- VAT 注册企业进口时须提供 TIN，才具备按规则获取进口 VAT 凭证并评估进项抵扣的基础。
+- 若非居民卖家无法担任 IOR，货代/物流公司可能以 IOR 身份进口并向卖家或客户追偿 VAT；此时 VAT 可能成为不可抵扣成本，除非进口代表 VAT 注册主体并提供其 TIN。
+- 退货/拒收/无法交付的进口 VAT 调整仍须按具体流程确认。
+
+官方依据：
+- ZATCA Customs Tariff Search：https://eservices.zatca.gov.sa/sites/sc/en/SCTariffs/Pages/Pages/SearchTariffsPage%20.aspx?SearchFor=65
+- SABER HS Code Directory：https://saber.sa/Home/HSCodes
+- ZATCA Digital Economy VAT Guide (Issue 2, May 2026)：https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/Guideline-For-the-Digital-Economy-Sector-under-VAT-Provisions.pdf
+- ZATCA Tax Representatives：https://zatca.gov.sa/en/RulesRegulations/VAT/Pages/tax-agentsrepresentatives.aspx
+
+### 更新后的样品/供应商资料要求
+
+供应商需对每个 SKU 明确：刺绣/印花/普通 ghutra 类型、织法、纤维成分、GSM、尺寸、原产地、制造主体、标签稿、现有 COC/QM 证书覆盖型号。样品未验收及 HS/SABER 路径未书面确认前，不采购、不进口、不创建 ASN。
