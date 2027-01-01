@@ -280,6 +280,31 @@ section[id]{scroll-margin-top:22px}
 <div class="row" style="margin-top:10px"><button id="quoteSave">保存供应商正式报价</button><span id="quoteMessage" class="small muted" aria-live="polite">先选择供应商和商品 SKU。</span></div>
 </div>
 <div id="quoteComparison" class="muted" style="margin-top:12px">选择商品 SKU 后查看同币种报价比较。</div>
+<div class="section-head" style="margin-top:20px"><div><h3>供应商 RFQ 联系记录</h3><div class="small muted">只记录实际询价；保存草稿不会发送邮件。</div></div><button class="secondary" id="rfqRefresh">刷新 RFQ</button></div>
+<div class="supply-form-card"><div class="form-pair">
+<div><label class="small muted" for="rfqSupplier">供应商</label><select id="rfqSupplier"><option value="">选择供应商</option></select></div>
+<div><label class="small muted" for="rfqProduct">关联商品 SKU（可选）</label><select id="rfqProduct"><option value="">不关联 SKU</option></select></div>
+<div><label class="small muted" for="rfqNumber">内部 RFQ 编号</label><input id="rfqNumber" placeholder="RFQ-2027-0001"></div>
+<div><label class="small muted" for="rfqChannel">联系渠道</label><select id="rfqChannel"><option value="email">Email</option><option value="alibaba">Alibaba</option><option value="made_in_china">Made-in-China</option><option value="whatsapp">WhatsApp</option><option value="phone">电话</option><option value="other">其他</option></select></div>
+<div><label class="small muted" for="rfqRecipient">收件地址 / 平台账号</label><input id="rfqRecipient" placeholder="supplier@example.com"></div>
+<div><label class="small muted" for="rfqSubject">询价主题</label><input id="rfqSubject" placeholder="Shemagh & Ghutra RFQ"></div>
+<div><label class="small muted" for="rfqMessageId">外部邮件 / 会话 ID</label><input id="rfqMessageId" placeholder="Gmail message ID / 平台会话编号"></div>
+<div><label class="small muted" for="rfqSourceUrl">来源 / 证据链接</label><input id="rfqSourceUrl" placeholder="https://..."></div></div>
+<label class="small muted" for="rfqNotes">询价摘要 / 跟进备注</label><textarea id="rfqNotes" rows="2" placeholder="记录询价内容、回复、退信原因；不要写入密钥、证件或银行资料。"></textarea>
+<div class="row" style="margin-top:10px"><button id="rfqSave">保存 RFQ 草稿记录</button><span id="rfqMessage" class="small muted" aria-live="polite">草稿不会自动发出邮件或站内消息。</span></div></div>
+<div id="rfqRecords" class="muted" style="margin-top:12px">加载 RFQ 记录…</div>
+<div class="section-head" style="margin-top:20px"><div><h3>正式报价阶梯价</h3><div class="small muted">按具体 SKU/报价单登记 1–3 样品、10、30、50、100 件档位；币种必须与报价单一致。</div></div></div>
+<div class="supply-form-card"><label class="small muted" for="tierQuote">所属正式报价</label><select id="tierQuote"><option value="">选择已保存的正式报价</option></select>
+<div class="form-pair">
+<div><label class="small muted" for="tierQty">起订数量档位</label><input id="tierQty" type="number" min="1" step="1" placeholder="10 / 30 / 50 / 100"></div>
+<div><label class="small muted" for="tierCost">该档单价</label><input id="tierCost" type="number" min="0" step="0.0001" placeholder="书面报价单价"></div>
+<div><label class="small muted" for="tierIncoterm">贸易术语</label><select id="tierIncoterm"><option value="">未提供</option><option>EXW</option><option>FCA</option><option>FOB</option><option>CFR</option><option>CIF</option><option>DAP</option><option>DDP</option></select></div>
+<div><label class="small muted" for="tierPlace">指定地点 / 港口</label><input id="tierPlace" placeholder="Riyadh / Jebel Ali / named port"></div>
+<div><label class="small muted" for="tierShipping">该档运费</label><input id="tierShipping" type="number" min="0" step="0.0001" placeholder="未提供可留空"></div>
+<div><label class="small muted" for="tierSample">样品费</label><input id="tierSample" type="number" min="0" step="0.0001" placeholder="未提供可留空"></div></div>
+<label class="small muted" for="tierPayment">付款条款</label><input id="tierPayment" placeholder="例如 30% deposit / balance before shipment">
+<div class="row" style="margin-top:10px"><button id="tierSave">保存数量阶梯价</button><span id="tierMessage" class="small muted" aria-live="polite">不同币种和 SKU 不会混合排名。</span></div></div>
+<div id="tierRecords" class="muted" style="margin-top:12px">选择报价后查看阶梯价。</div>
 <div class="section-head" style="margin-top:22px"><div><h3>供应商线索档案</h3><div class="small muted">档案启用只表示可用于内部记录，不代表已通过尽调或获准采购；公开 listing 价格不等于供应商正式报价。</div></div></div><div id="supplierDirectory" class="muted">加载供应商线索…</div>
 <div class="section-head" style="margin-top:18px"><div><h3>供应商联系资料维护</h3><div class="small muted">更新已选线索的官方网站、联系渠道和核验备注；不会改变采购资格。</div></div></div>
 <div class="supply-form-card">
@@ -822,7 +847,12 @@ function renderMiniMetrics(container,items){
     container.append(card);
   }
 }
-async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);window.__supplierLeadCache=suppliers;updateGlobalChinaSkus(products);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const supplierDirectory=$("supplierDirectory");supplierDirectory.replaceChildren();if(!suppliers.length){supplierDirectory.textContent="尚无供应商线索；可先将公开候选加入档案，但请在备注中标注 LEAD_ONLY。"}for(const item of suppliers){const row=document.createElement("div");row.className="task";const name=document.createElement("span");name.textContent=item.name+" · "+item.country+" · "+(item.status==="active"?"档案启用":"档案停用")+" · 采购资格："+({lead_only:"仅线索，待尽调",under_review:"审核中",approved:"已通过审核",rejected:"审核未通过"}[item.qualification_status]||"待核验");const details=document.createElement("div");details.className="small muted";details.textContent=[item.website,item.notes].filter(Boolean).join(" · ")||"尚无联系方式或核验备注";row.append(name,details);supplierDirectory.append(row)}const supplierLeadTarget=$("supplierLeadTarget"),oldSupplierLeadTarget=supplierLeadTarget.value;supplierLeadTarget.replaceChildren(new Option("选择供应商",""));for(const item of suppliers)supplierLeadTarget.add(new Option(item.name,item.id));if(oldSupplierLeadTarget)supplierLeadTarget.value=oldSupplierLeadTarget;const qualificationSupplier=$("qualificationSupplier"),oldQualificationSupplier=qualificationSupplier.value;qualificationSupplier.replaceChildren(new Option("选择供应商",""));for(const item of suppliers)qualificationSupplier.add(new Option(item.name+" · "+({lead_only:"待尽调",under_review:"审核中",approved:"已通过",rejected:"未通过"}[item.qualification_status]||"待核验"),item.id));if(oldQualificationSupplier)qualificationSupplier.value=oldQualificationSupplier;const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const quoteSupplier=$("quoteSupplier"),quoteProduct=$("quoteProduct"),oldQuoteSupplier=quoteSupplier.value,oldQuoteProduct=quoteProduct.value;quoteSupplier.replaceChildren(new Option("选择供应商",""));quoteProduct.replaceChildren(new Option("选择商品 SKU",""));for(const item of suppliers)quoteSupplier.add(new Option(item.name,item.id));for(const item of products)quoteProduct.add(new Option(item.sku+" · "+item.name,item.id));if(oldQuoteSupplier)quoteSupplier.value=oldQuoteSupplier;if(oldQuoteProduct)quoteProduct.value=oldQuoteProduct;loadSupplierQuotes();loadListingReadiness();const dimBox=$("productDimensions");
+async function loadSupply(){try{const [suppliers,products,orders,inventory]=await Promise.all([api("/api/v1/suppliers"),api("/api/v1/products"),api("/api/v1/purchase-orders"),api("/api/v1/inventory")]);window.__supplierLeadCache=suppliers;updateGlobalChinaSkus(products);const ss=$("poSupplier"),ps=$("poProduct");ss.replaceChildren(new Option("选择供应商",""));ps.replaceChildren(new Option("选择商品 SKU",""));for(const s of suppliers)ss.add(new Option(s.name,s.id));
+const rfqSupplier=$("rfqSupplier"),rfqProduct=$("rfqProduct");
+rfqSupplier.replaceChildren(new Option("选择供应商",""));rfqProduct.replaceChildren(new Option("不关联 SKU",""));
+for(const item of suppliers)rfqSupplier.add(new Option(item.name,item.id));
+for(const item of products)rfqProduct.add(new Option(item.sku+" · "+item.name,item.id));
+for(const p of products)ps.add(new Option(p.sku+" · "+p.name,p.id));const supplierDirectory=$("supplierDirectory");supplierDirectory.replaceChildren();if(!suppliers.length){supplierDirectory.textContent="尚无供应商线索；可先将公开候选加入档案，但请在备注中标注 LEAD_ONLY。"}for(const item of suppliers){const row=document.createElement("div");row.className="task";const name=document.createElement("span");name.textContent=item.name+" · "+item.country+" · "+(item.status==="active"?"档案启用":"档案停用")+" · 采购资格："+({lead_only:"仅线索，待尽调",under_review:"审核中",approved:"已通过审核",rejected:"审核未通过"}[item.qualification_status]||"待核验");const details=document.createElement("div");details.className="small muted";details.textContent=[item.website,item.notes].filter(Boolean).join(" · ")||"尚无联系方式或核验备注";row.append(name,details);supplierDirectory.append(row)}const supplierLeadTarget=$("supplierLeadTarget"),oldSupplierLeadTarget=supplierLeadTarget.value;supplierLeadTarget.replaceChildren(new Option("选择供应商",""));for(const item of suppliers)supplierLeadTarget.add(new Option(item.name,item.id));if(oldSupplierLeadTarget)supplierLeadTarget.value=oldSupplierLeadTarget;const qualificationSupplier=$("qualificationSupplier"),oldQualificationSupplier=qualificationSupplier.value;qualificationSupplier.replaceChildren(new Option("选择供应商",""));for(const item of suppliers)qualificationSupplier.add(new Option(item.name+" · "+({lead_only:"待尽调",under_review:"审核中",approved:"已通过",rejected:"未通过"}[item.qualification_status]||"待核验"),item.id));if(oldQualificationSupplier)qualificationSupplier.value=oldQualificationSupplier;const dimensionTarget=$("productDimensionTarget");dimensionTarget.replaceChildren(new Option("选择已有 SKU 更新入仓尺寸",""));for(const p of products)dimensionTarget.add(new Option(p.sku+" · "+p.name,p.id));const localizedProduct=$("localizedProduct"),localizedOld=localizedProduct.value;localizedProduct.replaceChildren(new Option("选择商品 SKU",""));for(const p of products)localizedProduct.add(new Option(p.sku+" · "+p.name,p.id));if(localizedOld)localizedProduct.value=localizedOld;const fbnSku=$("fbnSku");fbnSku.replaceChildren(new Option("选择入仓 SKU",""));for(const p of products)fbnSku.add(new Option(p.sku+" · "+p.name,p.id));const quoteSupplier=$("quoteSupplier"),quoteProduct=$("quoteProduct"),oldQuoteSupplier=quoteSupplier.value,oldQuoteProduct=quoteProduct.value;quoteSupplier.replaceChildren(new Option("选择供应商",""));quoteProduct.replaceChildren(new Option("选择商品 SKU",""));for(const item of suppliers)quoteSupplier.add(new Option(item.name,item.id));for(const item of products)quoteProduct.add(new Option(item.sku+" · "+item.name,item.id));if(oldQuoteSupplier)quoteSupplier.value=oldQuoteSupplier;if(oldQuoteProduct)quoteProduct.value=oldQuoteProduct;loadSupplierQuotes();loadSupplierRfqs();loadTierQuotes();loadListingReadiness();const dimBox=$("productDimensions");
 const readyCount=products.filter(p=>Boolean(p.pbarcode&&p.length_cm&&p.width_cm&&p.height_cm&&p.weight_kg)).length;
 const readyPercent=products.length?Math.round(readyCount/products.length*100):0;
 renderMiniMetrics($("productReadinessSummary"),[
@@ -929,6 +959,48 @@ $("localizedSave").onclick=async()=>{
 };
 
 $("poCreate").onclick=async()=>{try{const orderNo=$("poNumber").value.trim(),supplier=Number($("poSupplier").value),product=Number($("poProduct").value),qty=Number($("poQty").value),cost=$("poCost").value;if(!orderNo||!supplier||!product||!Number.isInteger(qty)||qty<1||cost==="")throw Error("请完整填写采购单信息");await api("/api/v1/purchase-orders",{method:"POST",body:JSON.stringify({order_no:orderNo,supplier_id:supplier,currency:"CNY",lines:[{product_id:product,quantity:qty,unit_cost:cost}]})});$("poMsg").textContent="采购草稿已创建，请审批后再登记收货";$("poNumber").value="";loadSupply()}catch(e){$("poMsg").textContent=e.message}};
+
+async function loadSupplierRfqs(){
+ const box=$("rfqRecords");
+ try{
+  const rows=await api("/api/v1/supplier-rfqs?limit=200");box.replaceChildren();
+  if(!rows.length){box.textContent="暂无 RFQ 联系记录。";return}
+  const labels={draft:"草稿",sent:"已发送",delivery_failed:"退信/递送失败",replied:"已回复",awaiting_documents:"待补文件",sample_requested:"已索样",sample_received:"已收样",sample_approved:"样品已验收",closed:"已关闭"};
+  for(const item of rows){
+   const row=document.createElement("div");row.className="task";const details=document.createElement("div");
+   const title=document.createElement("strong");title.textContent=item.rfq_no+" · "+(item.supplier_name||"供应商 #"+item.supplier_id)+" · "+(labels[item.status]||item.status);
+   const meta=document.createElement("div");meta.className="small muted";meta.textContent=[item.sku,item.channel,item.recipient,item.subject,item.external_message_id,item.sent_at].filter(Boolean).join(" · ");
+   const note=document.createElement("div");note.className="small muted";note.textContent=item.notes||"未填写跟进备注";details.append(title,meta,note);
+   const action=document.createElement("div");action.className="row";
+   if(item.status!=="closed"){
+    const select=document.createElement("select");for(const [value,label] of Object.entries(labels)){const option=new Option(label,value);option.selected=value===item.status;select.add(option)}
+    const save=document.createElement("button");save.className="secondary";save.textContent="更新状态";
+    save.onclick=async()=>{try{await api("/api/v1/supplier-rfqs/"+item.id+"/status",{method:"PATCH",body:JSON.stringify({status:select.value,external_message_id:item.external_message_id||null})});loadSupplierRfqs()}catch(e){alert(e.message)}};
+    action.append(select,save);
+   }
+   row.append(details,action);box.append(row);
+  }
+ }catch(e){box.textContent="RFQ 读取失败："+e.message}
+}
+async function loadTierQuotes(){
+ const productId=$("quoteProduct").value,select=$("tierQuote"),old=select.value;
+ select.replaceChildren(new Option("选择已保存的正式报价",""));
+ if(!productId){$("tierRecords").textContent="请先选择商品 SKU。";return}
+ try{
+  const rows=await api("/api/v1/supplier-quotes?product_id="+encodeURIComponent(productId));
+  for(const q of rows)select.add(new Option(q.quote_no+" · "+q.supplier_name+" · "+q.currency,q.id));
+  if(old)select.value=old;await loadQuoteTiers();
+ }catch(e){$("tierRecords").textContent="正式报价读取失败："+e.message}
+}
+async function loadQuoteTiers(){
+ const quoteId=$("tierQuote").value,box=$("tierRecords");
+ if(!quoteId){box.textContent="选择正式报价后查看已登记的阶梯价。";return}
+ try{
+  const rows=await api("/api/v1/supplier-quotes/"+quoteId+"/tiers");box.replaceChildren();
+  if(!rows.length){box.textContent="该报价尚无数量阶梯价。";return}
+  for(const tier of rows){const row=document.createElement("div");row.className="task";row.textContent="≥ "+tier.min_quantity+" 件 · "+tier.unit_cost+" "+tier.currency+" · "+(tier.incoterm||"贸易术语未提供")+" · "+(tier.named_place||"地点未提供")+" · 运费 "+(tier.shipping_cost??"未提供")+" · 样品费 "+(tier.sample_cost??"未提供");box.append(row)}
+ }catch(e){box.textContent="阶梯价读取失败："+e.message}
+}
 async function loadSupplierQuotes(){
  const productId=$("quoteProduct").value,box=$("quoteComparison");
  if(!productId){box.textContent="选择商品 SKU 后查看同币种报价比较。";return}
@@ -971,7 +1043,42 @@ $("quoteSave").onclick=async()=>{
   await loadSupplierQuotes();
  }catch(e){message.textContent=e.message}
 };
-$("quoteProduct").onchange=loadSupplierQuotes;
+
+$("rfqSave").onclick=async()=>{
+ const message=$("rfqMessage");
+ try{
+  const supplierId=Number($("rfqSupplier").value),productValue=$("rfqProduct").value,rfqNo=$("rfqNumber").value.trim();
+  if(!supplierId||!rfqNo)throw Error("请选择供应商并填写 RFQ 编号");
+  const payload={rfq_no:rfqNo,supplier_id:supplierId,product_id:productValue?Number(productValue):null,
+   channel:$("rfqChannel").value,recipient:$("rfqRecipient").value.trim()||null,
+   subject:$("rfqSubject").value.trim()||null,external_message_id:$("rfqMessageId").value.trim()||null,
+   source_url:$("rfqSourceUrl").value.trim()||null,notes:$("rfqNotes").value.trim()||null};
+  await api("/api/v1/supplier-rfqs",{method:"POST",body:JSON.stringify(payload)});
+  message.textContent="RFQ 草稿已保存；系统没有发送邮件或消息。";
+  for(const id of ["rfqNumber","rfqRecipient","rfqSubject","rfqMessageId","rfqSourceUrl","rfqNotes"])$(id).value="";
+  await loadSupplierRfqs();
+ }catch(e){message.textContent=e.message}
+};
+$("rfqRefresh").onclick=loadSupplierRfqs;
+$("tierQuote").onchange=loadQuoteTiers;
+$("tierSave").onclick=async()=>{
+ const message=$("tierMessage");
+ try{
+  const quoteId=$("tierQuote").value,qty=Number($("tierQty").value),cost=$("tierCost").value;
+  if(!quoteId||!Number.isInteger(qty)||qty<1||cost==="")throw Error("请选择正式报价并填写数量档位和单价");
+  const currency=($("tierQuote").selectedOptions[0].textContent.match(/(CNY|SAR|AED|USD)$/)||[])[1];
+  if(!currency)throw Error("无法识别报价币种，请重新选择报价");
+  await api("/api/v1/supplier-quotes/"+quoteId+"/tiers",{method:"POST",body:JSON.stringify({
+   min_quantity:qty,unit_cost:cost,currency,incoterm:$("tierIncoterm").value||null,
+   named_place:$("tierPlace").value.trim()||null,shipping_cost:$("tierShipping").value===""?null:$("tierShipping").value,
+   sample_cost:$("tierSample").value===""?null:$("tierSample").value,payment_terms:$("tierPayment").value.trim()||null
+  })});
+  message.textContent="阶梯价已保存。";
+  for(const id of ["tierQty","tierCost","tierPlace","tierShipping","tierSample","tierPayment"])$(id).value="";
+  await loadQuoteTiers();
+ }catch(e){message.textContent=e.message}
+};
+$("quoteProduct").onchange=loadSupplierQuotes;$("quoteProduct").addEventListener("change",loadTierQuotes);
 $("quoteCompare").onclick=loadSupplierQuotes;
 $("inventoryRefresh").onclick=loadSupply;$("poRefresh").onclick=loadSupply;
 async function transition(id,action){if(!confirm(action==="approve"?"确认审批该任务？审批只允许任务进入 approved，不会自动执行店铺操作。":"确认取消该任务？"))return;try{await api("/api/v1/tasks/"+id+"/"+action,{method:"POST"});refresh()}catch(e){alert(e.message)}}
