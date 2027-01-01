@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import make_url
 
-from app.main import (ensure_supplier_qualification_columns, ensure_task_claimed_at_column,
+from app.main import (ensure_supplier_qualification_columns, ensure_supplier_rfq_quote_columns, ensure_task_claimed_at_column,
                       ensure_task_claim_token_index)
 
 
@@ -109,3 +109,66 @@ def test_sqlite_supplier_qualification_migration_defaults_existing_rows_to_lead_
         ensure_supplier_qualification_columns(connection)
     engine.dispose()
 
+
+
+def test_sqlite_supplier_rfq_quote_additive_migration_is_idempotent_and_preserves_data(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy-rfq-quotes.sqlite3'}")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE supplier_rfqs (id INTEGER PRIMARY KEY, rfq_no VARCHAR(64), notes TEXT)"
+        )
+        connection.exec_driver_sql(
+            "CREATE TABLE supplier_quotes (id INTEGER PRIMARY KEY, quote_no VARCHAR(64), notes VARCHAR(1000))"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO supplier_rfqs (id, rfq_no, notes) VALUES (1, 'RFQ-LEGACY-1', 'keep this')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO supplier_quotes (id, quote_no, notes) VALUES (1, 'QUOTE-LEGACY-1', 'keep quote')"
+        )
+        ensure_supplier_rfq_quote_columns(connection)
+        rfq = connection.exec_driver_sql(
+            "SELECT rfq_no, notes, attachment_refs_json, last_followup_at FROM supplier_rfqs WHERE id=1"
+        ).one()
+        quote = connection.exec_driver_sql(
+            "SELECT quote_no, notes, fiber_composition, test_report_refs_json FROM supplier_quotes WHERE id=1"
+        ).one()
+        assert rfq == ("RFQ-LEGACY-1", "keep this", "[]", None)
+        assert quote == ("QUOTE-LEGACY-1", "keep quote", None, "[]")
+        before_rfq = {c["name"] for c in inspect(connection).get_columns("supplier_rfqs")}
+        before_quote = {c["name"] for c in inspect(connection).get_columns("supplier_quotes")}
+        ensure_supplier_rfq_quote_columns(connection)
+        assert {c["name"] for c in inspect(connection).get_columns("supplier_rfqs")} == before_rfq
+        assert {c["name"] for c in inspect(connection).get_columns("supplier_quotes")} == before_quote
+    engine.dispose()
+
+
+def test_postgres_supplier_rfq_quote_additive_migration_is_idempotent():
+    url = os.environ.get("TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("TEST_POSTGRES_URL is required for PostgreSQL migration test")
+    schema = "rfq_quote_migration_" + uuid4().hex
+    admin = create_engine(url)
+    try:
+        with admin.begin() as connection:
+            connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+        scoped_url = make_url(url).update_query_dict({"options": f"-csearch_path={schema}"})
+        engine = create_engine(scoped_url)
+        try:
+            with engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "CREATE TABLE supplier_rfqs (id INTEGER PRIMARY KEY, rfq_no VARCHAR(64), notes TEXT)"
+                )
+                connection.exec_driver_sql(
+                    "CREATE TABLE supplier_quotes (id INTEGER PRIMARY KEY, quote_no VARCHAR(64), notes VARCHAR(1000))"
+                )
+                ensure_supplier_rfq_quote_columns(connection)
+                rfq_columns = {c["name"]: c["type"] for c in inspect(connection).get_columns("supplier_rfqs")}
+                assert rfq_columns["last_followup_at"].timezone is True
+                ensure_supplier_rfq_quote_columns(connection)
+        finally:
+            engine.dispose()
+    finally:
+        with admin.begin() as connection:
+            connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        admin.dispose()
