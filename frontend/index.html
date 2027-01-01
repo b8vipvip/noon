@@ -1058,7 +1058,7 @@ $("quoteSave").onclick=async()=>{
    packed_length_cm:$("quotePackLength").value||null,packed_width_cm:$("quotePackWidth").value||null,
    packed_height_cm:$("quotePackHeight").value||null,packed_weight_kg:$("quotePackWeight").value||null,
    country_of_origin:$("quoteOrigin").value||null,
-   test_report_refs:$("quoteTestReports").value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean).map(url=>({name:url.split("/").pop()||"evidence",url}))
+   test_report_refs:$("quoteTestReports").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(url=>({name:url.split("/").pop()||"evidence",url}))
   })});
   message.textContent="正式报价已保存；仅作为供应商报价记录，不会创建采购单。";
   $("quoteNumber").value="";$("quoteUnitCost").value="";$("quoteValidUntil").value="";$("quoteNotes").value="";for(const id of ["quoteFiber","quoteGsm","quoteYarn","quoteWeave","quoteDimensions","quotePackLength","quotePackWidth","quotePackHeight","quotePackWeight","quoteTestReports"])$(id).value="";$("quoteOrigin").value="";
@@ -1074,7 +1074,7 @@ $("rfqSave").onclick=async()=>{
   const payload={rfq_no:rfqNo,supplier_id:supplierId,product_id:productValue?Number(productValue):null,
    channel:$("rfqChannel").value,recipient:$("rfqRecipient").value.trim()||null,
    subject:$("rfqSubject").value.trim()||null,external_message_id:$("rfqMessageId").value.trim()||null,
-   source_url:$("rfqSourceUrl").value.trim()||null,attachment_refs:$("rfqAttachmentRefs").value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean).map(url=>({name:url.split("/").pop()||"attachment",url})),notes:$("rfqNotes").value.trim()||null};
+   source_url:$("rfqSourceUrl").value.trim()||null,attachment_refs:$("rfqAttachmentRefs").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(url=>({name:url.split("/").pop()||"attachment",url})),notes:$("rfqNotes").value.trim()||null};
   await api("/api/v1/supplier-rfqs",{method:"POST",body:JSON.stringify(payload)});
   message.textContent="RFQ 草稿已保存；系统没有发送邮件或消息。";
   for(const id of ["rfqNumber","rfqRecipient","rfqSubject","rfqMessageId","rfqSourceUrl","rfqAttachmentRefs","rfqNotes"])$(id).value="";
