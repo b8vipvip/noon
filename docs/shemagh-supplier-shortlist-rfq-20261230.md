@@ -469,3 +469,71 @@ Gmail 发件记录（message ID）：
 | Al Andalus Textiles | 中国制造商 | 退信/暂缓 | 2,400 件/款 MOQ 与首批规模不匹配 |
 
 **当前采购结论：** 仍无任何供应商通过六项证据准入；无正式书面报价、样品验收或已批准采购。任何企业官网自述、Google/目录评分、平台 listing 价格均不等于已验证供货能力。继续保持不付款、不下 PO、不发货。
+
+
+## 18. 2027-01-01 巴基斯坦低 MOQ 工厂线索扩展
+
+本轮新发现两家专做阿拉伯头巾、面向 GCC 买家的巴基斯坦制造商。它们可能比 MOQ 为 2,400 件/款的 Al Andalus 更适合当前 10–100 件首批试销，但仍需 RFQ、样品、原产地和企业资质验证。
+
+### 18.1 MNS Textile（Multan，优先低 MOQ 候选）
+
+官网：https://mnstextile.com/
+
+官方页面自述：
+- 在 Multan 自有织机生产 100% cotton shemagh、keffiyeh 和 ghutra，工厂直供批发商、进口商、网店和 Private Label 品牌。
+- 产品包括 Saudi-style red/white shemagh、white ghutra、keffiyeh。
+- 宣称可支持 online store 的 low MOQ，但没有在公开页面给出具体件数；须询问 10/30/50/100 件每款的 MOQ。
+- 支持 OEM：织唛、吊牌、包装盒/袋、条码。
+- 官网称向 Saudi Arabia、UAE、Kuwait、Qatar 等 GCC 市场出口，可走 Jeddah / Jebel Ali 海运及空运。
+- 联系渠道：官网 WhatsApp/电话 +92 300 2267018、+92 308 0883464；官网 B2B 表单提交失败后，页面显示公开联系邮箱 `info@mnstextile.com`。
+- 工厂地址：5FPR+HFH, Street No. 6, Bilal Nagar, Multan, Pakistan。
+- 已发送 RFQ 至 `info@mnstextile.com`，Gmail message ID `1a2d05cca9c2a177`。询问 10/30/50/100 件报价、真实 MOQ、规格/检测、样品、包装、出口主体/原产地、付款与发往 KSA 的运费。
+- 当前状态：`lead_only`，已发询价，尚无回复/正式报价/样品；未支付样品费、未下 PO。
+
+**初步优先级：高（仅按产品匹配和公开低 MOQ 声称，不代表资质已通过）。**
+
+### 18.2 Al-Haram Enterprises（Multan，批量备用制造商）
+
+官网：https://alharam.net/wholesale-shawls-hijabs-uae-gulf/
+
+官方页面自述自 1984 年在 Multan 自有工厂生产、织造和后整理 shawls/scarves，产品范围包含 keffiyeh/shemagh，向 Saudi Arabia、UAE、Oman、Qatar、Kuwait 等 GCC 买家供货，支持 Private Label。
+
+本轮进一步查到其官网当前 FAQ / 首页明确：
+- MOQ 从每色 180 件起；定制刺绣、织唛和包装从每款 252 件起。
+- 样品约 7 天；样品全额预付。
+- 样品及常规订单通常 100% 预付；整柜订单才提供 30% 定金 + 装运前 70% 尾款或即期不可撤销信用证。
+- 报价币种 USD；生产期样品批准后约 25–35 天。
+- 联系：sales@alharam.net；WhatsApp +92 300 5555130。
+- 公司公开地址：1510, Keri Dawood Khan, Outside Pak Gate, Multan, Pakistan；官网自述 Multan Chamber of Commerce & Industry Corporate Class member C-79（2026–2027）。仍须索取当前公司注册/税号、银行账户受益人和证书原件核验。
+
+**试点适配结论：** 180 件/色高于当前每 SKU 10 件、试点总量 10–100 件的规模，不适合首批试销；暂降为后续放量/备用候选，不安排样品预付款或生产。
+
+来源：
+- https://alharam.net/
+- https://alharam.net/about-us/
+- https://alharam.net/wholesale-shawls-hijabs-uae-gulf/
+### 18.3 Saudi Shemagh Factory 与 Ajlan 工业主体的关系线索
+
+Saudi Industry Guide 的工厂记录将 SAUDI SHEMAGH FACTORY 列为 Verified Facility，并在工厂全称/登记名中显示为 Mohammed Saad Al Ajlan Sons Industrial Company 的分支；Made in Saudi Gate 的商品页也把 Saudi Shemagh Factory 与 Mohammed Saad Al Ajlan Sons Co. 关联。由此，Saudi Shemagh Factory 与 Ajlan 的关联比此前判断更强，不应简单当作完全独立的供应商重复计数。
+
+仍须让 Ajlan/工厂提供：
+- 当前 CR 对应的完整阿拉伯/英文法律名称及分支编号；
+- 生产地址是否就是 Riyadh New/2nd Industrial City 工厂；
+- Shemagh / Ghutra 哪些款式实际在该厂生产，哪些为英国/其他国家进口；
+- 可供 B2B resale 的 SKU、10–100 件试单 MOQ、样品和检测文件。
+
+来源：
+- Saudi Industry Guide：https://industry.com.sa/en/domain/almsnaa-alsaaody-llshmagh-fraa-shrk-abnaaa-mhmd-alsaad-alaaglan-alsnaaay-83
+- Made in Saudi Gate：https://madeinsaudigate.com/products/white-ghutra/
+- Saudi Shemagh Factory contact directory：https://maps.yango.com/en-sa/org/saudi_shemagh_factory/89253964319/
+
+### 18.4 当前采购优先级调整
+
+1. **Desar / Al-Thagar（KSA）**：优先争取本地工厂样品和真实 B2B 价格；核实 Al-Taj 品牌转售限制。
+2. **Ajlan / Saudi Shemagh Factory（KSA）**：视作同一集团/工业线索，要求明确法律主体、制造来源和试单条件，避免重复统计供应商。
+3. **MNS Textile（Pakistan）**：低 MOQ 声称且产品匹配度高，优先询问 10–100 件实际 MOQ、运往 KSA 的样品与物流报价。
+4. **Yazeed Fabrics（KSA）**：作为本地批发/分销报价基准，不当作已证实工厂。
+5. **Al-Haram Enterprises（Pakistan）**：备用，先确认是否能稳定供应 Saudi-style shemagh / plain white ghutra 和小批量。
+6. **Al Andalus Textile（China）**：因每款 2,400 件 MOQ 暂缓。
+
+所有新线索仍须通过营业主体、VAT/税务登记、正式报价、样品验收、规格和原产地六项证据门禁。没有任何新线索获得采购批准。
