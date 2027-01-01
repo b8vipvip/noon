@@ -104,3 +104,41 @@ https://helpcenter.noon.partners/en/category/program-policies/ksa-seller-terms-a
 ## 7. 不得越过的操作边界
 
 本研究没有创建 Seller Lab 仓库、Global China invoicing profile、商品、条码、价格、库存或 Shipment；没有向 Noon 提交任何资料，也没有发货。任何实际配置/上架/库存/发货动作必须在确认账户权限、SKU 规格、税务/退货责任和单位经济模型后单独审批。
+
+
+## 8. 2027-01-01 官方 noon Global Shipping 原文补充：准入、结算与退货
+
+本轮打开并核对 Noon 官方独立的 **noon Global Shipping (NGS)** 文章：
+https://supportagent.noon.partners/portal/en/kb/articles/noon-global-shipping-program
+
+该页面说明：
+- 资格：卖家须在中国注册，并持有有效的 Chinese Commercial Registration。
+- 市场：UAE、KSA、Bahrain、Qatar、Kuwait、Oman（六个市场）。
+- 履约：订单产生后，卖家将包裹送至 Noon 中国集运点；Noon 负责从集运点到消费者的跨境物流。
+- Transfer Price：卖家在系统中以 USD 填写；排除跨境物流、目的国关税、税费及清关费用，这些由 Noon 管理并向客户收取。
+- VAT：该项目说明 Noon 计算并向目的国税务机关缴纳适用 VAT，卖家无需在目的国注册/管理 VAT（仅限该项目适用订单及其合同）。
+- 结算：消费者成功妥投后，Noon 向卖家支付所设置的 Transfer Price；该页面明确称该 Transfer Price 不再扣除额外费用，具体 payout 周期仍依 Payment Processing Policy。
+- 收款：列出银行账户、Payoneer、LianLian、WorldFirst、PingPong 等方式；必须通过 Noon 审核才能开始收款。
+- 退货：可售退货商品会转为 KSA/UAE 当地 FBN 库存，后续适用对应市场 FBN rate card，且仓储费最多豁免 60 天；不可售退货商品可由 Noon 在当地清算（卖家不获销售收入且不收 inventory removal/disposal fee），或卖家选择退回本地仓库（RTV）。
+
+**重要：** Global China Directship 帮助页与 noon Global Shipping 页面使用的项目名称、集货点和流程步骤并非完全一致。Global Shipping 页面说明的六国范围、有效中国商业登记资格、妥投后 Transfer Price 全额支付及退货转 FBN 规则，不能自动套用到 Seller Lab 中名称不同的项目/旧合同。必须先确认当前 Seller ID 实际签署的项目及服务附件，再决定模型参数。
+
+### 与普通 KSA FBP DirectShip fee 的区别
+
+Noon 另有《How to calculate the DirectShip fee in KSA》：
+https://supportagent.noon.partners/portal/en/kb/articles/how-to-calculate-the-directship-fee-in-ksa
+
+该表是 KSA **Fulfilled By Partner (FBP)** 订单的普通 DirectShip 出库费，按标准/超大包裹及计费重量收取。例如标准包裹 0.25kg 以下 Drop-off 为 SAR 17，0.25–0.50kg 为 SAR 17.5。它不是 Global Shipping/NGS Transfer Price 的额外扣款，不能重复计入 NGS 模型。
+
+### 业务模型影响
+
+1. Global Shipping 的基础 Transfer Price 模型继续独立于 FBN referral/storage/outbound 与普通 FBP DirectShip fee。
+2. 对可售退货，增加“退货转当地 FBN 库存后，后续销售收益/当地 FBN 费用”情景；对不可售退货，增加“无销售回款/清算或 RTV”情景。
+3. 不再将所有退货统一视为退回中国；需按项目合同、商品可售性和 RTV 选项分别核算。
+4. 妥投后 Transfer Price 不再扣费的说法必须在当前 Seller ID 的 NGS Agreement / Payment Processing Policy 中确认；不能把帮助中心摘要替代合同。
+5. 目前未发现当前 Chrome 浏览器会话中有 Noon Seller Lab 标签；没有读取或修改账号权限、Legal Entity、仓库、价格、库存或 Shipment。
+
+### 官方原文
+- Noon Global Shipping：https://supportagent.noon.partners/portal/en/kb/articles/noon-global-shipping-program
+- Global China Directship：https://helpcenter.noon.partners/en/category/global-selling/overview-of-noon-global-china-selling-and-step-by-step-setup-guide
+- KSA FBP DirectShip fee：https://supportagent.noon.partners/portal/en/kb/articles/how-to-calculate-the-directship-fee-in-ksa
