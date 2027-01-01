@@ -88,9 +88,25 @@ class SupplierQuote(Base):
     valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active", index=True)
     notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    fiber_composition: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    gsm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    yarn_count: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    weave_finish: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    dimensions: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    packed_length_cm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    packed_width_cm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    packed_height_cm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    packed_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)
+    country_of_origin: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    test_report_refs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (
         CheckConstraint("unit_cost >= 0"),
+        CheckConstraint("gsm IS NULL OR gsm > 0"),
+        CheckConstraint("packed_length_cm IS NULL OR packed_length_cm > 0"),
+        CheckConstraint("packed_width_cm IS NULL OR packed_width_cm > 0"),
+        CheckConstraint("packed_height_cm IS NULL OR packed_height_cm > 0"),
+        CheckConstraint("packed_weight_kg IS NULL OR packed_weight_kg > 0"),
         CheckConstraint("moq > 0"),
         CheckConstraint("lead_time_days >= 0"),
     )
@@ -110,6 +126,8 @@ class SupplierRFQ(Base):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     external_message_id: Mapped[str | None] = mapped_column(String(180), nullable=True)
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    attachment_refs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    last_followup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
