@@ -1067,6 +1067,7 @@ $("quoteSave").onclick=async()=>{
   message.textContent="正式报价已保存；仅作为供应商报价记录，不会创建采购单。";
   $("quoteNumber").value="";$("quoteUnitCost").value="";$("quoteValidUntil").value="";$("quoteNotes").value="";for(const id of ["quoteFiber","quoteGsm","quoteYarn","quoteWeave","quoteDimensions","quotePackLength","quotePackWidth","quotePackHeight","quotePackWeight","quoteTestReports"])$(id).value="";$("quoteOrigin").value="";
   await loadSupplierQuotes();
+  await loadTierQuotes();
  }catch(e){message.textContent=e.message}
 };
 
