@@ -545,6 +545,21 @@ class SupplierQuoteTierCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class SupplierEvidenceRef(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    url: str = Field(min_length=8, max_length=1000)
+    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    mime_type: str | None = Field(default=None, max_length=120)
+
+    @field_validator("url")
+    @classmethod
+    def evidence_url_must_be_https(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise ValueError("证据链接必须使用 HTTPS")
+        return value
+
+
 class SupplierQuoteCreate(BaseModel):
     quote_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     supplier_id: int = Field(gt=0)
@@ -566,21 +581,6 @@ class SupplierQuoteCreate(BaseModel):
     packed_weight_kg: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
     country_of_origin: str | None = Field(default=None, pattern=r"^(CN|HK|SA|AE|GB|IN|PK|TR)$")
     test_report_refs: list["SupplierEvidenceRef"] = Field(default_factory=list, max_length=20)
-
-
-class SupplierEvidenceRef(BaseModel):
-    name: str = Field(min_length=1, max_length=180)
-    url: str = Field(min_length=8, max_length=1000)
-    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
-    mime_type: str | None = Field(default=None, max_length=120)
-
-    @field_validator("url")
-    @classmethod
-    def evidence_url_must_be_https(cls, value: str) -> str:
-        parsed = urlsplit(value)
-        if parsed.scheme != "https" or not parsed.netloc:
-            raise ValueError("证据链接必须使用 HTTPS")
-        return value
 
 
 class SupplierQuotePurchaseDraftInput(BaseModel):
