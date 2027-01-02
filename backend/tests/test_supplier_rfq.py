@@ -208,7 +208,6 @@ def test_supplier_quote_is_traceable_to_matching_rfq_and_rejects_mismatch(client
         "product_id": product["id"], "rfq_id": rfq_id,
         "currency": "PKR", "unit_cost": "12.50", "moq": 10
     }
-    # PKR is deliberately not an allowed reporting currency; provenance remains strict.
     payload["currency"] = "SAR"
     created = client.post("/api/v1/supplier-quotes", headers=admin_headers(), json=payload)
     assert created.status_code == 201, created.text
@@ -239,3 +238,11 @@ def test_supplier_quote_is_traceable_to_matching_rfq_and_rejects_mismatch(client
                          product_id=other_product["id"])
     assert client.post("/api/v1/supplier-quotes", headers=admin_headers(),
                        json=wrong_product).status_code == 422
+    # An RFQ without a product link may legitimately cover a specific SKU quote.
+    general_rfq = client.post("/api/v1/supplier-rfqs", headers=admin_headers(), json={
+        "rfq_no": "RFQ-GENERAL-01", "supplier_id": supplier["id"], "product_id": None
+    })
+    general_quote = dict(payload, quote_no="QUOTE-GENERAL-01", product_id=product["id"],
+                         rfq_id=general_rfq.json()["id"])
+    assert client.post("/api/v1/supplier-quotes", headers=admin_headers(),
+                       json=general_quote).status_code == 201
