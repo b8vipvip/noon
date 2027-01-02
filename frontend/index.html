@@ -301,6 +301,7 @@ section[id]{scroll-margin-top:22px}
 <div><label class="small muted" for="rfqProduct">关联商品 SKU（可选）</label><select id="rfqProduct"><option value="">不关联 SKU</option></select></div>
 <div><label class="small muted" for="rfqNumber">内部 RFQ 编号</label><input id="rfqNumber" placeholder="RFQ-2027-0001"></div>
 <div><label class="small muted" for="rfqChannel">联系渠道</label><select id="rfqChannel"><option value="email">Email</option><option value="alibaba">Alibaba</option><option value="made_in_china">Made-in-China</option><option value="whatsapp">WhatsApp</option><option value="phone">电话</option><option value="other">其他</option></select></div>
+<div><label class="small muted" for="rfqContactName">联系人</label><input id="rfqContactName" placeholder="销售联系人姓名"></div>
 <div><label class="small muted" for="rfqRecipient">收件地址 / 平台账号</label><input id="rfqRecipient" placeholder="supplier@example.com"></div>
 <div><label class="small muted" for="rfqSubject">询价主题</label><input id="rfqSubject" placeholder="Shemagh & Ghutra RFQ"></div>
 <div><label class="small muted" for="rfqMessageId">外部邮件 / 会话 ID</label><input id="rfqMessageId" placeholder="Gmail message ID / 平台会话编号"></div>
@@ -1004,15 +1005,16 @@ async function loadSupplierRfqs(){
   for(const item of rows){
    const row=document.createElement("div");row.className="task";const details=document.createElement("div");
    const title=document.createElement("strong");title.textContent=item.rfq_no+" · "+(item.supplier_name||"供应商 #"+item.supplier_id)+" · "+(labels[item.status]||item.status);
-   const meta=document.createElement("div");meta.className="small muted";meta.textContent=[item.sku,item.channel,item.recipient,item.subject,item.external_message_id,item.sent_at,item.last_followup_at?("最近跟进 "+item.last_followup_at):null].filter(Boolean).join(" · ");
+   const meta=document.createElement("div");meta.className="small muted";meta.textContent=[item.sku,item.channel,item.contact_name,item.recipient,item.subject,item.external_message_id,item.sent_at,item.last_followup_at?("最近跟进 "+item.last_followup_at):null].filter(Boolean).join(" · ");
    const note=document.createElement("div");note.className="small muted";note.textContent=item.notes||"未填写跟进备注";details.append(title,meta,note);
    for(const ref of (item.attachment_refs||[])){const link=document.createElement("a");link.href=ref.url;link.textContent=ref.name||"附件证据";link.target="_blank";link.rel="noopener noreferrer";link.className="small";details.append(link)}
    const action=document.createElement("div");action.className="row";
    if(item.status!=="closed"){
     const select=document.createElement("select");for(const [value,label] of Object.entries(labels)){const option=new Option(label,value);option.selected=value===item.status;select.add(option)}
-    const save=document.createElement("button");save.className="secondary";save.textContent="更新状态";
-    save.onclick=async()=>{try{await api("/api/v1/supplier-rfqs/"+item.id+"/status",{method:"PATCH",body:JSON.stringify({status:select.value,external_message_id:item.external_message_id||null})});loadSupplierRfqs()}catch(e){alert(e.message)}};
-    action.append(select,save);
+    const save=document.createElement("button");save.className="secondary";save.textContent="保存状态/跟进";
+    const followup=document.createElement("textarea");followup.className="rfq-followup-notes";followup.setAttribute("aria-label","跟进备注");followup.rows=2;followup.value=item.notes||"";
+    save.onclick=async()=>{try{await api("/api/v1/supplier-rfqs/"+item.id+"/status",{method:"PATCH",body:JSON.stringify({status:select.value,external_message_id:item.external_message_id||null,notes:followup.value.trim()||null})});loadSupplierRfqs()}catch(e){alert(e.message)}};
+    action.append(select,followup,save);
    }
    row.append(details,action);box.append(row);
   }
@@ -1102,12 +1104,13 @@ $("rfqSave").onclick=async()=>{
   const supplierId=Number($("rfqSupplier").value),productValue=$("rfqProduct").value,rfqNo=$("rfqNumber").value.trim();
   if(!supplierId||!rfqNo)throw Error("请选择供应商并填写 RFQ 编号");
   const payload={rfq_no:rfqNo,supplier_id:supplierId,product_id:productValue?Number(productValue):null,
-   channel:$("rfqChannel").value,recipient:$("rfqRecipient").value.trim()||null,
+   channel:$("rfqChannel").value,contact_name:$("rfqContactName").value.trim()||null,
+   recipient:$("rfqRecipient").value.trim()||null,
    subject:$("rfqSubject").value.trim()||null,external_message_id:$("rfqMessageId").value.trim()||null,
    source_url:$("rfqSourceUrl").value.trim()||null,attachment_refs:$("rfqAttachmentRefs").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(url=>({name:url.split("/").pop()||"attachment",url})),notes:$("rfqNotes").value.trim()||null};
   await api("/api/v1/supplier-rfqs",{method:"POST",body:JSON.stringify(payload)});
   message.textContent="RFQ 草稿已保存；系统没有发送邮件或消息。";
-  for(const id of ["rfqNumber","rfqRecipient","rfqSubject","rfqMessageId","rfqSourceUrl","rfqAttachmentRefs","rfqNotes"])$(id).value="";
+  for(const id of ["rfqNumber","rfqContactName","rfqRecipient","rfqSubject","rfqMessageId","rfqSourceUrl","rfqAttachmentRefs","rfqNotes"])$(id).value="";
   await loadSupplierRfqs();
  }catch(e){message.textContent=e.message}
 };
