@@ -81,6 +81,7 @@ class SupplierQuote(Base):
     quote_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     supplier_id: Mapped[int] = mapped_column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
     product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    rfq_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("supplier_rfqs.id"), nullable=True, index=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="CNY")
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     moq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
