@@ -109,10 +109,14 @@ def ensure_supplier_rfq_quote_columns(connection) -> None:
         "packed_weight_kg": "NUMERIC(10, 3)",
         "country_of_origin": "VARCHAR(2)",
         "test_report_refs_json": "TEXT NOT NULL DEFAULT '[]'",
+        "rfq_id": "INTEGER REFERENCES supplier_rfqs(id)",
     }
     for name, sql_type in quote_additions.items():
         if name not in quote_columns:
             connection.exec_driver_sql(f"ALTER TABLE supplier_quotes ADD COLUMN {name} {sql_type}")
+    connection.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS ix_supplier_quotes_rfq_id ON supplier_quotes (rfq_id)"
+    )
 
 
 def ensure_supplier_qualification_columns(connection) -> None:
@@ -564,6 +568,7 @@ class SupplierQuoteCreate(BaseModel):
     quote_no: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     supplier_id: int = Field(gt=0)
     product_id: int = Field(gt=0)
+    rfq_id: int | None = Field(default=None, gt=0)
     currency: str = Field(default="CNY", pattern=r"^(CNY|SAR|AED|USD)$")
     unit_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
     moq: int = Field(default=1, gt=0, le=1000000)
@@ -1018,7 +1023,9 @@ def supplier_quote_dict(db: Session, row: SupplierQuote):
         "id": row.id, "quote_no": row.quote_no, "supplier_id": row.supplier_id,
         "supplier_name": supplier.name if supplier else None,
         "product_id": row.product_id, "sku": product.sku if product else None,
-        "product_name": product.name if product else None, "currency": row.currency,
+        "product_name": product.name if product else None, "rfq_id": row.rfq_id,
+        "rfq_no": db.get(SupplierRFQ, row.rfq_id).rfq_no if row.rfq_id and db.get(SupplierRFQ, row.rfq_id) else None,
+        "currency": row.currency,
         "unit_cost": str(row.unit_cost), "moq": row.moq,
         "lead_time_days": row.lead_time_days, "valid_until": row.valid_until,
         "status": row.status, "notes": row.notes,
@@ -1047,8 +1054,15 @@ def create_supplier_quote(body: SupplierQuoteCreate, db: Session = Depends(get_d
         raise HTTPException(status_code=404, detail="商品不存在")
     if body.valid_until is not None and body.valid_until < date.today():
         raise HTTPException(status_code=422, detail="报价有效期不能早于今天")
+    rfq = db.get(SupplierRFQ, body.rfq_id) if body.rfq_id is not None else None
+    if body.rfq_id is not None and rfq is None:
+        raise HTTPException(status_code=404, detail="关联 RFQ 不存在")
+    if rfq is not None and rfq.supplier_id != body.supplier_id:
+        raise HTTPException(status_code=422, detail="报价供应商必须与关联 RFQ 的供应商一致")
+    if rfq is not None and rfq.product_id is not None and rfq.product_id != body.product_id:
+        raise HTTPException(status_code=422, detail="报价 SKU 必须与关联 RFQ 的 SKU 一致")
     row = SupplierQuote(
-        quote_no=quote_no, supplier_id=body.supplier_id, product_id=body.product_id,
+        quote_no=quote_no, supplier_id=body.supplier_id, product_id=body.product_id, rfq_id=body.rfq_id,
         currency=body.currency, unit_cost=body.unit_cost, moq=body.moq,
         lead_time_days=body.lead_time_days, valid_until=body.valid_until, notes=body.notes,
         fiber_composition=body.fiber_composition, gsm=body.gsm, yarn_count=body.yarn_count,
@@ -1111,6 +1125,8 @@ def compare_supplier_quotes(product_id: int, db: Session = Depends(get_db)):
         quotes.sort(key=lambda row: (row.unit_cost, row.moq, row.lead_time_days, row.id))
         comparisons[currency] = [{
             "rank": index + 1, "quote_id": row.id, "quote_no": row.quote_no,
+            "rfq_id": row.rfq_id,
+            "rfq_no": db.get(SupplierRFQ, row.rfq_id).rfq_no if row.rfq_id and db.get(SupplierRFQ, row.rfq_id) else None,
             "supplier_id": row.supplier_id, "supplier_name": suppliers.get(row.supplier_id),
             "unit_cost": str(row.unit_cost), "moq": row.moq,
             "lead_time_days": row.lead_time_days, "valid_until": row.valid_until,
