@@ -159,6 +159,8 @@
 | 3 | Masarat Men's Shababi White Shemagh KY006 | 69 | 4.1 / 4 | 页面显示 white variant；卖家 Al Sanad | https://www.noon.com/saudi-en/shemagh-alshababi-white-ky006/Z70C6278618AFDD567FA5Z/p/ |
 | 4 | Royal Shemagh made from 100% natural cotton - White | 133.66 | 3.9 / 6 | 55/58/60；Noon Express | https://www.noon.com/saudi-en/royal-shemagh-made-from-100-natural-cotton-white/Z5DE643E2D5EAE0C606BBZ/p/ |
 | 5 | OARGZAM Men’s White Shemagh 510 W | 89 | 4.1 / 18 | 目录列表可见，页面商品详情链接尚未单独核验；价格/评分仅作候选线索 | https://www.noon.com/saudi-en/fashion/men-31225/clothing-16204/arabic-clothing-31226/category/ |
+| 6 | FIDCHY VE-VELTE 2026 Premium White Shemagh | 129.69 | 商品评分未显示 | 类目列表可见；独立商品详情页尚未核验，暂作候选 | https://www.noon.com/saudi-en/fashion/men-31225/clothing-16204/arabic-clothing-31226/fashion-men/?page=3 |
+| 7 | JALANSAW White Shemagh JA1003 W | 89 | 商品评分未显示 | 类目列表可见；独立商品详情页尚未核验，暂作候选 | https://www.noon.com/saudi-en/fashion/men-31225/clothing-16204/arabic-clothing-31226/generic/ |
 
 **白色品类结论：** 目前有 5 个页面明确称 Ghutra（其中 1 个为 agal 套装变体），另有 4 个可直接打开的白色 Shemagh 商品页及 1 个仅在类目列表中发现的候选。白色 Shemagh 候选尚未全部达到“商品详情页已核验”门槛，不能把它们混成“10 个白色 Ghutra”样本。Al Fanar 页面显示聚酯纤维，不能与 100% cotton Ghutra 放在同一材质档。
 
