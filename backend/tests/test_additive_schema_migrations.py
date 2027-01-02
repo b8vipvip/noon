@@ -131,10 +131,13 @@ def test_sqlite_supplier_rfq_quote_additive_migration_is_idempotent_and_preserve
             "SELECT rfq_no, notes, attachment_refs_json, last_followup_at FROM supplier_rfqs WHERE id=1"
         ).one()
         quote = connection.exec_driver_sql(
-            "SELECT quote_no, notes, fiber_composition, test_report_refs_json FROM supplier_quotes WHERE id=1"
+            "SELECT quote_no, notes, fiber_composition, test_report_refs_json, rfq_id FROM supplier_quotes WHERE id=1"
         ).one()
         assert rfq == ("RFQ-LEGACY-1", "keep this", "[]", None)
-        assert quote == ("QUOTE-LEGACY-1", "keep quote", None, "[]")
+        assert quote == ("QUOTE-LEGACY-1", "keep quote", None, "[]", None)
+        quote_columns = {c["name"] for c in inspect(connection).get_columns("supplier_quotes")}
+        assert "rfq_id" in quote_columns
+        assert "ix_supplier_quotes_rfq_id" in {i["name"] for i in inspect(connection).get_indexes("supplier_quotes")}
         before_rfq = {c["name"] for c in inspect(connection).get_columns("supplier_rfqs")}
         before_quote = {c["name"] for c in inspect(connection).get_columns("supplier_quotes")}
         ensure_supplier_rfq_quote_columns(connection)

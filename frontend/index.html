@@ -269,6 +269,7 @@ section[id]{scroll-margin-top:22px}
 <div class="form-pair">
 <div><label class="small muted" for="quoteSupplier">供应商</label><select id="quoteSupplier"><option value="">选择供应商</option></select></div>
 <div><label class="small muted" for="quoteProduct">商品 SKU</label><select id="quoteProduct"><option value="">选择商品 SKU</option></select></div>
+<div><label class="small muted" for="quoteRfq">来源 RFQ（可选）</label><select id="quoteRfq"><option value="">无关联 RFQ</option></select></div>
 <div><label class="small muted" for="quoteNumber">供应商报价编号</label><input id="quoteNumber" placeholder="供应商原始报价号或内部编号"></div>
 <div><label class="small muted" for="quoteCurrency">报价币种</label><select id="quoteCurrency"><option value="CNY">CNY · 人民币</option><option value="USD">USD · 美元</option><option value="SAR">SAR · 沙特里亚尔</option><option value="AED">AED · 阿联酋迪拉姆</option></select></div>
 <div><label class="small muted" for="quoteUnitCost">单件报价</label><input id="quoteUnitCost" type="number" min="0" step="0.0001" placeholder="供应商书面报价"></div>
@@ -992,7 +993,12 @@ $("poCreate").onclick=async()=>{try{const orderNo=$("poNumber").value.trim(),sup
 async function loadSupplierRfqs(){
  const box=$("rfqRecords");
  try{
-  const rows=await api("/api/v1/supplier-rfqs?limit=200");box.replaceChildren();
+  const rows=await api("/api/v1/supplier-rfqs?limit=200");
+  const rfqSelect=$("quoteRfq"),selectedRfq=rfqSelect.value;
+  rfqSelect.replaceChildren(new Option("无关联 RFQ",""));
+  for(const item of rows){const option=new Option(item.rfq_no+" · "+item.supplier_name+" · "+item.status,item.id);option.dataset.supplierId=String(item.supplier_id);rfqSelect.add(option)}
+  if(selectedRfq)rfqSelect.value=selectedRfq;
+  box.replaceChildren();
   if(!rows.length){box.textContent="暂无 RFQ 联系记录。";return}
   const labels={draft:"草稿",sent:"已发送",delivery_failed:"退信/递送失败",replied:"已回复",awaiting_documents:"待补文件",sample_requested:"已索样",sample_received:"已收样",sample_approved:"样品已验收",closed:"已关闭"};
   for(const item of rows){
@@ -1047,15 +1053,21 @@ async function loadSupplierQuotes(){
    const title=document.createElement("h4");title.textContent=currency+" 报价";box.append(title);
    const table=document.createElement("table");table.className="data-table";
    const thead=document.createElement("thead"),headRow=document.createElement("tr");
-   for(const label of ["排名","供应商","报价编号","单价","MOQ","交期","有效期","纺织规格 / 包装","备注"]){const th=document.createElement("th");th.textContent=label;headRow.append(th)}
+   for(const label of ["排名","供应商","报价编号","来源 RFQ","单价","MOQ","交期","有效期","纺织规格 / 包装","备注"]){const th=document.createElement("th");th.textContent=label;headRow.append(th)}
    thead.append(headRow);table.append(thead);
    const tbody=document.createElement("tbody");
-   for(const q of quotes){const tr=document.createElement("tr");for(const value of [q.rank,q.supplier_name,q.quote_no,q.unit_cost+" "+currency,q.moq,q.lead_time_days+" 天",q.valid_until||"未注明",[q.fiber_composition,q.gsm? q.gsm+" GSM":null,q.yarn_count,q.weave_finish,q.dimensions,q.country_of_origin,q.packed_weight_kg? q.packed_weight_kg+" kg":null,(q.packed_length_cm&&q.packed_width_cm&&q.packed_height_cm)?q.packed_length_cm+"×"+q.packed_width_cm+"×"+q.packed_height_cm+" cm":null].filter(Boolean).join(" · ")||"未提供",q.notes||"—"]){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}tbody.append(tr)}
+   for(const q of quotes){const tr=document.createElement("tr");for(const value of [q.rank,q.supplier_name,q.quote_no,q.rfq_no||"未关联",q.unit_cost+" "+currency,q.moq,q.lead_time_days+" 天",q.valid_until||"未注明",[q.fiber_composition,q.gsm? q.gsm+" GSM":null,q.yarn_count,q.weave_finish,q.dimensions,q.country_of_origin,q.packed_weight_kg? q.packed_weight_kg+" kg":null,(q.packed_length_cm&&q.packed_width_cm&&q.packed_height_cm)?q.packed_length_cm+"×"+q.packed_width_cm+"×"+q.packed_height_cm+" cm":null].filter(Boolean).join(" · ")||"未提供",q.notes||"—"]){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}tbody.append(tr)}
    table.append(tbody);box.append(table);
   }
   for(const note of (data.assumptions||[])){const p=document.createElement("p");p.className="small muted";p.textContent="• "+note;box.append(p)}
  }catch(e){box.textContent="报价比较读取失败："+e.message}
 }
+$("quoteSupplier").addEventListener("change",()=>{
+ const supplierId=$("quoteSupplier").value;
+ for(const option of $("quoteRfq").options){if(option.value)option.hidden=!!supplierId&&option.dataset.supplierId!==supplierId;}
+ if($("quoteRfq").selectedOptions[0]?.hidden)$("quoteRfq").value="";
+});
+
 $("quoteSave").onclick=async()=>{
  const message=$("quoteMessage");
  try{
@@ -1064,7 +1076,8 @@ $("quoteSave").onclick=async()=>{
   if(!supplierId||!productId||!quoteNo||unitCost==="")throw Error("请完整填写供应商、SKU、报价编号和单价");
   if(!Number.isInteger(moq)||moq<1||!Number.isInteger(lead)||lead<0)throw Error("MOQ 和交期必须是有效整数");
   await api("/api/v1/supplier-quotes",{method:"POST",body:JSON.stringify({
-   supplier_id:supplierId,product_id:productId,quote_no:quoteNo,currency:$("quoteCurrency").value,
+   supplier_id:supplierId,product_id:productId,rfq_id:$("quoteRfq").value?Number($("quoteRfq").value):null,
+   quote_no:quoteNo,currency:$("quoteCurrency").value,
    unit_cost:unitCost,moq,lead_time_days:lead,valid_until:$("quoteValidUntil").value||null,
    notes:$("quoteNotes").value.trim()||null,
    fiber_composition:$("quoteFiber").value.trim()||null,gsm:$("quoteGsm").value||null,
@@ -1077,6 +1090,7 @@ $("quoteSave").onclick=async()=>{
   })});
   message.textContent="正式报价已保存；仅作为供应商报价记录，不会创建采购单。";
   $("quoteNumber").value="";$("quoteUnitCost").value="";$("quoteValidUntil").value="";$("quoteNotes").value="";for(const id of ["quoteFiber","quoteGsm","quoteYarn","quoteWeave","quoteDimensions","quotePackLength","quotePackWidth","quotePackHeight","quotePackWeight","quoteTestReports"])$(id).value="";$("quoteOrigin").value="";
+  $("quoteRfq").value="";
   await loadSupplierQuotes();
   await loadTierQuotes();
  }catch(e){message.textContent=e.message}
