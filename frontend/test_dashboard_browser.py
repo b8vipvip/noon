@@ -129,7 +129,7 @@ def verify_browser(base, plan_id, playwright):
 
         page.locator("#quoteSupplier").select_option(label="Browser fixture supplier")
         page.locator("#quoteProduct").select_option(label="BROWSER-TRACE-SKU · Browser trace fixture")
-        page.locator("#quoteRfq").select_option(label="RFQ-BROWSER-20270101 · Browser fixture supplier · 已发送")
+        page.locator("#quoteRfq").select_option(label="RFQ-BROWSER-20270101 · Browser fixture supplier · sent")
         page.locator("#quoteNumber").fill("QUOTE-BROWSER-TEXTILE-01")
         page.locator("#quoteCurrency").select_option("CNY")
         page.locator("#quoteUnitCost").fill("32.50")
