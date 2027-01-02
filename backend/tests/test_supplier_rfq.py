@@ -190,3 +190,52 @@ def test_supplier_quote_compare_returns_textile_specs_and_test_report_refs(clien
     assert row["gsm"] == "118.00"
     assert row["packed_weight_kg"] == "0.320"
     assert row["test_report_refs"] == [evidence]
+
+
+def test_supplier_quote_is_traceable_to_matching_rfq_and_rejects_mismatch(client):
+    supplier, product = create_supplier_and_product(client)
+    other_supplier = client.post("/api/v1/suppliers", headers=admin_headers(), json={
+        "name": "Different RFQ Supplier", "country": "Pakistan"
+    }).json()
+    rfq = client.post("/api/v1/supplier-rfqs", headers=admin_headers(), json={
+        "rfq_no": "RFQ-PROVENANCE-01", "supplier_id": supplier["id"],
+        "product_id": product["id"], "channel": "email"
+    })
+    assert rfq.status_code == 201
+    rfq_id = rfq.json()["id"]
+    payload = {
+        "quote_no": "QUOTE-PROVENANCE-01", "supplier_id": supplier["id"],
+        "product_id": product["id"], "rfq_id": rfq_id,
+        "currency": "PKR", "unit_cost": "12.50", "moq": 10
+    }
+    # PKR is deliberately not an allowed reporting currency; provenance remains strict.
+    payload["currency"] = "SAR"
+    created = client.post("/api/v1/supplier-quotes", headers=admin_headers(), json=payload)
+    assert created.status_code == 201, created.text
+    assert created.json()["rfq_id"] == rfq_id
+    assert created.json()["rfq_no"] == "RFQ-PROVENANCE-01"
+
+    compared = client.get(f"/api/v1/supplier-quotes/compare?product_id={product['id']}",
+                          headers=admin_headers())
+    assert compared.status_code == 200
+    row = compared.json()["quotes_by_currency"]["SAR"][0]
+    assert row["rfq_id"] == rfq_id
+    assert row["rfq_no"] == "RFQ-PROVENANCE-01"
+
+    wrong_supplier = dict(payload, quote_no="QUOTE-PROVENANCE-02",
+                          supplier_id=other_supplier["id"])
+    assert client.post("/api/v1/supplier-quotes", headers=admin_headers(),
+                       json=wrong_supplier).status_code == 422
+
+    missing_rfq = dict(payload, quote_no="QUOTE-PROVENANCE-03", rfq_id=99999)
+    assert client.post("/api/v1/supplier-quotes", headers=admin_headers(),
+                       json=missing_rfq).status_code == 404
+
+    other_product = client.post("/api/v1/products", headers=admin_headers(), json={
+        "sku": "RFQ-TEST-WHITE-58", "name": "White Ghutra", "material": "cotton",
+        "size": "58", "color_or_pattern": "white"
+    }).json()
+    wrong_product = dict(payload, quote_no="QUOTE-PROVENANCE-04",
+                         product_id=other_product["id"])
+    assert client.post("/api/v1/supplier-quotes", headers=admin_headers(),
+                       json=wrong_product).status_code == 422
