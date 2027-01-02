@@ -158,9 +158,9 @@
 | 2 | Lebbson White Luxury Shemagh | 117.19 | 4.4 / 5 | 55/58/60；页面描述 cotton；卖家 Raweat Albalad | https://www.noon.com/saudi-en/lebbson-white-luxury-shemagh/ZA9475A0D5B7B56A293EAZ/p/ |
 | 3 | Masarat Men's Shababi White Shemagh KY006 | 69 | 4.1 / 4 | 页面显示 white variant；卖家 Al Sanad | https://www.noon.com/saudi-en/shemagh-alshababi-white-ky006/Z70C6278618AFDD567FA5Z/p/ |
 | 4 | Royal Shemagh made from 100% natural cotton - White | 133.66 | 3.9 / 6 | 55/58/60；Noon Express | https://www.noon.com/saudi-en/royal-shemagh-made-from-100-natural-cotton-white/Z5DE643E2D5EAE0C606BBZ/p/ |
-| 5 | Maya White Shemagh Scarf with Black Agal | 76.30 | 商品评分未显示 | 140×140cm；标题描述 cotton blend；作为配件套装/通用头巾，不等同于传统 Ghutra | https://www.noon.com/saudi-en/men-s-white-ghutra-shemagh-with-black-agal-traditional-saudi-head-cover-scarf/ZF731CB2064597C7A00B7Z/p/ |
+| 5 | OARGZAM Men’s White Shemagh 510 W | 89 | 4.1 / 18 | 目录列表可见，页面商品详情链接尚未单独核验；价格/评分仅作候选线索 | https://www.noon.com/saudi-en/fashion/men-31225/clothing-16204/arabic-clothing-31226/category/ |
 
-**白色品类结论：** 目前有 5 个页面明确称 Ghutra（其中 1 个为 agal 套装变体），另有 5 个白色 Shemagh 可比商品。不得把 10 个混成“10 个白色 Ghutra”样本。Al Fanar 页面显示聚酯纤维，不能与 100% cotton Ghutra 放在同一材质档。
+**白色品类结论：** 目前有 5 个页面明确称 Ghutra（其中 1 个为 agal 套装变体），另有 4 个可直接打开的白色 Shemagh 商品页及 1 个仅在类目列表中发现的候选。白色 Shemagh 候选尚未全部达到“商品详情页已核验”门槛，不能把它们混成“10 个白色 Ghutra”样本。Al Fanar 页面显示聚酯纤维，不能与 100% cotton Ghutra 放在同一材质档。
 
 ### 7.3 关键词与分类规则更新
 
