@@ -537,3 +537,35 @@ Saudi Industry Guide 的工厂记录将 SAUDI SHEMAGH FACTORY 列为 Verified Fa
 6. **Al Andalus Textile（China）**：因每款 2,400 件 MOQ 暂缓。
 
 所有新线索仍须通过营业主体、VAT/税务登记、正式报价、样品验收、规格和原产地六项证据门禁。没有任何新线索获得采购批准。
+
+
+## 19. 2027-01-02 Nashat Garments（UAE）制造商线索与 RFQ
+
+官网：https://nashatgarments.com/
+
+### 官方公开信息
+- 官网自述有 30+ 年 Shemagh/Ghutra 制造经验，产品使用 100% cotton yarn，并供应 Saudi Arabia 和其他 Gulf 品牌。
+- 官网产品页列出 Shemagh（含 English finish）和纯棉 Ghutra。
+- 官网 Contact 页面将 NASHAT GARMENTS FZC 列为 UAE factory & sales office，联系电话/WhatsApp：+971 50 644 3372，邮箱：contact@nashatgarments.com。
+- 同一 Contact 页面列出 associated UK factory：MYB Textiles，14 Stoneygate Road, Newmilns, Ayrshire, KA16 9AL，邮箱 scott@mybtextiles.com。
+- Ajman Chamber 2021 Exports Directory 曾列 NASHAT GARMENTS LLC，产品为 Yeshmag/Gotra，提及面向 Saudi brands 供货，并记载 Shemagh/Ghutra 生产能力各 1,000 pcs。该目录较旧，不能视为 2027 当前产能、MOQ 或 UAE 原产地证明。
+- 官方 Factory 页面自述具备织造、质量检查及后整理流程；但仍须核实哪些工序在 UAE、哪些在 UK 或其他关联工厂完成。
+
+### 试点适配
+- 产品匹配度：高（Shemagh + Ghutra，企业自述 100% cotton）。
+- 地理位置：UAE；发往 KSA 需核对跨境运输、原产地、出口主体、关税/VAT 和交货条款，不能当作 KSA 本地供应商。
+- MOQ：官网未公开；Ajman Chamber 旧目录记载的 1,000 pcs 是历史生产能力，不是 MOQ。当前 10/30/50/100 pcs MOQ 必须书面确认。
+- 资质：UAE FZC / UK associated factory 两个主体线索并存；报价、合同、发票、收款账户、制造地点、原产地证必须一致核对。
+
+### RFQ 已发送
+2027-01-02 已发送正式非约束性 RFQ 至 `contact@nashatgarments.com`，Gmail message ID `1a2d42dbcc0603d5`。
+询问红白 Saudi Shemagh、白色 Ghutra、English-finished 款式，10/30/50/100 件阶梯报价、MOQ、纱支/GSM/尺寸、测试报告、样品、包装、工厂主体/原产地、Incoterm、发往 Riyadh 的空海运费用。
+明确声明仅询价，不授权样品付款、库存预留、生产或发货。
+
+当前状态：`lead_only` / `rfq_sent`，尚无回复、报价或样品。不得采购。
+来源：
+- Official About：https://nashatgarments.com/about-us/
+- Official Products：https://nashatgarments.com/our-products/
+- Official Contact：https://nashatgarments.com/contact-us/
+- Official Factory：https://nashatgarments.com/factory/
+- Ajman Chamber 2021 Export Directory：https://www.ajmanchamber.ae/media/uploads/2021/11/10/Ajman_Exports_Directory.pdf#page=66
