@@ -113,3 +113,60 @@
 2. 每个样本记录抓取时间、URL、SKU/型号、品牌、卖家、商品评分/评价数、卖家评分、尺寸/颜色、材质、可见库存提示、配送承诺、退货提示、价格/折扣。
 3. 页面未显示包装、GSM、纱支、履约方式或销量时，记为“未提供”，不得从图片/标题推断。
 4. 每周复核价格和可售状态；价格快照不能长期沿用为当前价。
+
+
+## 7. 2027-01-02 Noon KSA 第二轮商品样本扩展
+
+> 本轮页面采样时间：2027-01-02（UTC）。页面促销价、库存、配送日期会随访问时间/地区/账号变化；不视为成交价或销量。商品评分与品牌评分必须分开记录。不同商品款式、尺码、颜色和 seller offer 可能是不同 SKU/offer，后续建档必须以 Noon 页面商品 ID 为主键，不能把同一产品的颜色/尺码 offer 重复当成独立产品。
+
+### 7.1 红白 Shemagh（扩展到至少 10 个不同商品 ID）
+
+| # | 商品 ID / 型号 | 商品 | 页面价（SAR） | 评分 | 卖家/备注 | 商品页 |
+|---:|---|---|---:|---|---|---|
+| 1 | N25968152V / Y17 | Alyashmac Cotton Shemagh Red/White | 130 | 4.3 / 9 | Al-Yashmac | https://www.noon.com/saudi-en/cotton-shemagh-red-white/N25968152V/p/ |
+| 2 | N25753452V / 6901155 | Alyashmac Formal Printed Shemagh Red/White | 120 | 4.6 / 7 | Al-Yashmac | https://www.noon.com/saudi-en/formal-printed-shemagh-red-white/N25753452V/p/ |
+| 3 | N46378632V / ST-6-Classic | BAIT AL KANDORA Classic Cotton Shemagh Red/White | 142 | 2.8 / 6 | 页面标注 100% cotton、原产地 Switzerland；卖家 Yynis | https://www.noon.com/saudi-en/classic-cotton-shemagh-red-white/N46378632V/p/ |
+| 4 | ZCAE04FADDB33488B07ABZ | Luis Figo Casual Shemagh Red and White | 115 | 3.9 / 7 | fan alshamagh | https://www.noon.com/saudi-en/luis-figo-casual-shemagh-red-and-white-excellent-material/ZCAE04FADDB33488B07ABZ/p/ |
+| 5 | N39513714V / 6902258 | Alyashmac Classic Shemagh Red/White | 120 | 商品独立评分未显示；页面显示品牌评分 4.2 | Al-Yashmac；One Size | https://www.noon.com/saudi-en/classic-shemagh-red-white/N39513714V/p/ |
+| 6 | N39513710V / 6902155 | Alyashmac Classic Shemagh Red/White | 149 | 商品独立评分未显示；页面显示品牌评分 4.2 | Al-Yashmac；One Size | https://www.noon.com/saudi-en/classic-shemagh-red-white/N39513710V/p/ |
+| 7 | N39513712V / 6902160 | Alyashmac Classic Shemagh Red/White | 149 | 商品独立评分未显示；页面显示品牌评分 4.2 | Al-Yashmac；One Size | https://www.noon.com/saudi-en/classic-shemagh-red-white/N39513712V/p/ |
+| 8 | N39513716V / 6902355 | Alyashmac Classic Shemagh Red/White | 130 | 商品独立评分未显示；页面显示品牌评分 4.2 | Al-Yashmac；One Size | https://www.noon.com/saudi-en/classic-shemagh-red-white/N39513716V/p/ |
+| 9 | N25753434V / 6700655 | Alyashmac Formal Printed Shemagh White/Red | 99 | 4.7 / 10 | Al-Yashmac；55/58/60/62 UK | https://www.noon.com/saudi-en/formal-printed-shemagh-white-red/N25753434V/p/ |
+| 10 | N25753428V / 6700458 | Alyashmac Formal Printed Shemagh Red/White | 90 | 4.9 / 9 | Al-Yashmac；58/60/62 UK | https://www.noon.com/saudi-en/formal-printed-shemagh-red-white/N25753428V/p/ |
+| 11 | ZB1AF5851088A396C1E6FZ | ELTON Red and White Saudi Shemagh | 275 | 商品评分未显示 | 页面描述 cotton；卖家 NinEx | https://www.noon.com/saudi-en/elton-red-and-white-saudi-shemagh-traditional-arabic-ghutra-with-classic-pattern/ZB1AF5851088A396C1E6FZ/p/ |
+| 12 | ZA6809D987AC120FE6824Z | Ozone Traditional Red & White Shemagh Scarf | 250 | 商品评分未显示；品牌评分 4.0 | 页面描述 premium cotton；卖家 NinEx | https://www.noon.com/saudi-en/traditional-red-white-shemagh-scarf-classic-saudi-checkered-headwear-1-pc/ZA6809D987AC120FE6824Z/p/ |
+
+**样本结论：** 已收集 12 个不同 Noon 商品 ID 的红白 Shemagh 页面。样本中 Al-Yashmac 商品较多，存在同一卖家/品牌的系列 SKU 集中问题，不能把它们当作 12 个独立品牌或 12 家独立供应商。页面价约 SAR 90–275；由于其中含高价品牌款、不同规格和礼盒/材质描述，暂不重新计算单一“市场均价”，应按同等级/同尺寸/同材质分层比较。
+
+### 7.2 白色 Ghutra 与白色 Shemagh（明确区分品类）
+
+**A. 页面明确称为 Ghutra 的商品**
+
+| # | 商品 | 页面价（SAR） | 商品评分 | 备注 | 商品页 |
+|---:|---|---:|---|---|---|
+| 1 | Lebbson Premium White Cotton Ghutra | 90 | 4.9 / 14 | 54/56/58/60；页面描述 100% cotton | https://www.noon.com/saudi-en/lebbson-premium-white-cotton-ghutra/Z00537F35D9B333B9767EZ/p/ |
+| 2 | Alyashmac Classic Style Cotton Ghatra White | 99 | 4.6 / 11 | 54/56/58/60 UK；cotton | https://www.noon.com/saudi-en/classic-style-cotton-ghatra-white/N20416141V/p/ |
+| 3 | Al Ruwais Qatari Ghutra, Pure White, Japanese Made | 99 | 4.5 / 9 | 54/56/58/60；页面宣称 premium cotton / Japanese standards；seller Ward Robe Foundation | https://www.noon.com/saudi-en/al-ruwais-qatari-ghutra-pure-white-japanese-made/ZACB20DF429A6A84B0ED3Z/p/ |
+| 4 | Al Fanar Kuwaiti Men's Ghutra | 89 | 3.8 / 4 | 页面描述 Japanese polyester，不是棉；54/56/58/60 | https://www.noon.com/saudi-en/al-fanar-kuwaiti-men-s-ghutra/Z7890E67CE741DDA42A8EZ/p/ |
+| 5 | Premium Arab Style Shemagh Wrap / White Ghutra variant with black agal | 114 | 4.8 / 5 | 变体选择包含 white ghutra；商品是头巾+黑色 agal 套装，不能与单件 Ghutra 直接同价比较 | https://www.noon.com/saudi-en/men-s-white-ghutra-shemagh-with-black-agal-traditional-saudi-head-cover-scarf/ZF731CB2064597C7A00B7Z/p/ |
+
+**B. 白色 Shemagh 可比商品（不是 Ghutra 直接样本）**
+
+| # | 商品 | 页面价（SAR） | 商品评分 | 备注 | 商品页 |
+|---:|---|---:|---|---|---|
+| 1 | Molteno Men's White MOLTENO Shemagh M214 W | 95 | 3.7 / 11 | 55/58/60；卖家 Al Sanad | https://www.noon.com/saudi-en/men-s-white-molteno-shemagh-m214-w/Z62C27BE1AD1AF926809FZ/p/ |
+| 2 | Lebbson White Luxury Shemagh | 117.19 | 4.4 / 5 | 55/58/60；页面描述 cotton；卖家 Raweat Albalad | https://www.noon.com/saudi-en/lebbson-white-luxury-shemagh/ZA9475A0D5B7B56A293EAZ/p/ |
+| 3 | Masarat Men's Shababi White Shemagh KY006 | 69 | 4.1 / 4 | 页面显示 white variant；卖家 Al Sanad | https://www.noon.com/saudi-en/shemagh-alshababi-white-ky006/Z70C6278618AFDD567FA5Z/p/ |
+| 4 | Royal Shemagh made from 100% natural cotton - White | 133.66 | 3.9 / 6 | 55/58/60；Noon Express | https://www.noon.com/saudi-en/royal-shemagh-made-from-100-natural-cotton-white/Z5DE643E2D5EAE0C606BBZ/p/ |
+| 5 | Maya White Shemagh Scarf with Black Agal | 76.30 | 商品评分未显示 | 140×140cm；标题描述 cotton blend；作为配件套装/通用头巾，不等同于传统 Ghutra | https://www.noon.com/saudi-en/men-s-white-ghutra-shemagh-with-black-agal-traditional-saudi-head-cover-scarf/ZF731CB2064597C7A00B7Z/p/ |
+
+**白色品类结论：** 目前有 5 个页面明确称 Ghutra（其中 1 个为 agal 套装变体），另有 5 个白色 Shemagh 可比商品。不得把 10 个混成“10 个白色 Ghutra”样本。Al Fanar 页面显示聚酯纤维，不能与 100% cotton Ghutra 放在同一材质档。
+
+### 7.3 关键词与分类规则更新
+
+- Arabic Ghutra：`غترة بيضاء`, `غترة قطن`, `غترة كويتية`, `غترة يابانية`, `غترة رجالية`, `غترة مع عقال`.
+- Arabic white shemagh：`شماغ أبيض`, `شماغ أبيض قطن`, `شماغ شبابي أبيض`.
+- Red/white shemagh：`شماغ أحمر وأبيض`, `شماغ سعودي أحمر`, `شماغ قطن أحمر أبيض`.
+- English：`white ghutra`, `white cotton ghutra`, `white shemagh`, `red white Saudi shemagh`, `Saudi cotton headscarf`.
+
+后续数据库应新增/规范化 `headwear_type`（ghutra / shemagh / set / other）、`color_variant`、`fiber_claim`、`seller_id/name`、`product_id`、`offer_variant` 字段；仅在同类型、相近材质、尺寸、套装构成可比时计算价格区间和中位数。搜索结果列表可用于发现候选，但最终录入必须以可打开的商品页为准。
